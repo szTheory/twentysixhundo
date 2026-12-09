@@ -1,0 +1,660 @@
+#include "internal/twx_internal.h"
+
+#include <string.h>
+
+#define TIA_VSYNC 0x00u
+#define TIA_WSYNC 0x02u
+#define TIA_AUDC0 0x15u
+#define TIA_AUDF0 0x17u
+#define TIA_AUDV0 0x19u
+#define TIA_AUDC1 0x16u
+#define TIA_AUDF1 0x18u
+#define TIA_AUDV1 0x1au
+#define VSYNC_MASK 0x02u
+#define VSYNC_REQUIRED_COMPLETE_LINES 3u
+#define VSYNC_REQUIRED_COLOR_LINE_STARTS 3u
+#define AUDIO_REFERENCE_PERIOD 114u
+#define AUDIO_MODE_SILENT 0u
+#define AUDIO_MODE_POLY4 1u
+#define AUDIO_MODE_PURE_TONE 4u
+#define AUDIO_MODE_POLY9 8u
+
+/* One visible line is 160 object-counter clocks. Kept local to this file;
+ * the public NTSC shape constant is TWX_COLOR_CLOCKS_PER_LINE. */
+enum { TIA_VISIBLE_CLOCKS = 160 };
+
+/* Documented reset-start x (0..159) for a RESP/RESM/RESBL write.
+ *
+ * Armed (visible) writes start `visible_latency` clocks after the write
+ * clock, measured from the visible origin at clock 68. Blank-armed writes
+ * (clock < blank_end) ignore the write clock and start `blank_latency`
+ * clocks after the current blank end, which is 68 normally and 76 on a
+ * combed line. The measured normal-line W=69 player-1x exception starts at
+ * x=7; it is frozen as a measured value, not a general formula. */
+static uint8_t object_reset_start(const twx_machine *machine, uint16_t clock,
+                                  uint8_t visible_latency,
+                                  uint8_t blank_latency,
+                                  bool one_clock_player)
+{
+    const uint8_t blank_end = machine->tia_hblank_clocks;
+    int start;
+
+    if (clock < (uint16_t)blank_end) {
+        start = (int)blank_end + (int)blank_latency -
+                (int)TWX_HBLANK_COLOR_CLOCKS;
+    } else {
+        start = (int)clock + (int)visible_latency -
+                (int)TWX_HBLANK_COLOR_CLOCKS;
+        if (one_clock_player && clock == 69u) {
+            start = 7; /* measured normal-line exception, player 1x only */
+        }
+    }
+    if (start < 0) {
+        start = 0;
+    }
+    if (start >= TIA_VISIBLE_CLOCKS) {
+        start = TIA_VISIBLE_CLOCKS - 1;
+    }
+    return (uint8_t)start;
+}
+
+/* Set an object phase from the reset start and the write clock. The phase is
+ * the object-relative visible counter: the object is lit while phase < its
+ * width. For a visible write at clock c the phase must be
+ * (c - 68 - start) mod 160, so that the first lit clock is c + latency. For
+ * a blank-armed write the object holds through HBLANK and the phase is
+ * (160 - start) mod 160. The phase-advance boundary stays clock 68 even on a
+ * combed line, because the comb widens blanking but does not move objects. */
+static void object_reset_phase(uint8_t *phase, uint16_t clock, uint8_t start)
+{
+    unsigned int value;
+
+    if (clock >= TWX_HBLANK_COLOR_CLOCKS) {
+        value = ((unsigned int)clock - TWX_HBLANK_COLOR_CLOCKS +
+                 (unsigned int)TIA_VISIBLE_CLOCKS - start) %
+                (unsigned int)TIA_VISIBLE_CLOCKS;
+    } else {
+        value = ((unsigned int)TIA_VISIBLE_CLOCKS - start) %
+                (unsigned int)TIA_VISIBLE_CLOCKS;
+    }
+    *phase = (uint8_t)value;
+}
+
+static bool audio_poly4_tick(twx_tia_audio_channel *channel)
+{
+    const uint8_t output = (uint8_t)(channel->poly4_state & 1u);
+    const uint16_t feedback =
+        (uint16_t)(((channel->poly4_state >> 1u) ^ channel->poly4_state) & 1u);
+
+    channel->poly4_state =
+        (uint16_t)((channel->poly4_state >> 1u) | (feedback << 3u));
+    return output != 0u;
+}
+
+static bool audio_poly9_tick(twx_tia_audio_channel *channel)
+{
+    const uint8_t output = (uint8_t)(channel->poly9_state & 1u);
+    const uint16_t feedback =
+        (uint16_t)(((channel->poly9_state >> 4u) ^ channel->poly9_state) & 1u);
+
+    channel->poly9_state =
+        (uint16_t)((channel->poly9_state >> 1u) | (feedback << 8u));
+    return output != 0u;
+}
+
+static bool player_pixel(const twx_machine *machine, size_t player_index)
+{
+    /* The frozen NUSIZ table: copy count and spacing in visible clocks,
+     * plus the double/quad horizontal scale. The player's phase is its
+     * object-relative visible counter, so copy starts are phase offsets;
+     * subtraction is modulo 160 to carry a copy across the line wrap. */
+    static const uint8_t copies_by_mode[8] = {1u, 2u, 2u, 3u,
+                                              2u, 1u, 3u, 1u};
+    static const uint8_t spacing_by_mode[8] = {0u, 16u, 32u, 16u,
+                                               64u, 0u, 32u, 0u};
+    static const uint8_t scale_by_mode[8] = {1u, 1u, 1u, 1u,
+                                             1u, 2u, 1u, 4u};
+    const twx_tia_player *player = &machine->tia_players[player_index];
+    const uint8_t mode =
+        (uint8_t)(machine->tia_registers[0x04u + player_index] & 7u);
+    const uint8_t graphics = player->old_graphics;
+    /* REFP D3 reverses the serialized bit order: D0 first when set. */
+    const bool reflected =
+        (machine->tia_registers[0x0bu + player_index] & 0x08u) != 0u;
+    const unsigned int copies = copies_by_mode[mode];
+    const unsigned int spacing = spacing_by_mode[mode];
+    const unsigned int scale = scale_by_mode[mode];
+    const unsigned int width = 8u * scale;
+    unsigned int copy;
+
+    for (copy = 0u; copy < copies; copy++) {
+        const unsigned int offset = copy * spacing;
+        const unsigned int relative =
+            (unsigned int)(player->phase + 160u - offset % 160u) % 160u;
+        if (relative < width) {
+            const unsigned int bit_index = relative / scale;
+            const unsigned int bit = reflected ? bit_index : 7u - bit_index;
+            if ((graphics & (1u << bit)) != 0u) return true;
+        }
+    }
+    return false;
+}
+
+static void object_tick(twx_tia_object *object, uint16_t horizontal_clock)
+{
+    /* The visible counter advances one phase per visible clock from clock 68
+     * and holds through HBLANK, so a positioned object keeps the same first
+     * pixel on consecutive lines. The boundary stays 68 on a combed line:
+     * the comb widens blanking but does not move the counter. */
+    unsigned int phase = object->phase;
+    if (horizontal_clock >= TWX_HBLANK_COLOR_CLOCKS) {
+        phase = (phase + 1u) % (unsigned int)TIA_VISIBLE_CLOCKS;
+    }
+    object->phase = (uint8_t)phase;
+}
+
+static void objects_tick(twx_machine *machine)
+{
+    size_t i;
+    for (i = 0u; i < 2u; i++) {
+        object_tick(&machine->tia_missiles[i], machine->horizontal_clock);
+    }
+    object_tick(&machine->tia_ball, machine->horizontal_clock);
+}
+
+static bool missile_pixel(const twx_machine *machine, size_t missile_index)
+{
+    /* NUSIZ D5:D4 encodes missile width as 00/01/10/11 = 1/2/4/8 clocks. */
+    static const uint8_t widths[4] = {1u, 2u, 4u, 8u};
+    const uint8_t nusiz = machine->tia_registers[0x04u + missile_index];
+    const unsigned int width_code = (nusiz >> 4u) & 3u;
+    const twx_tia_object *missile = &machine->tia_missiles[missile_index];
+    const uint8_t enable = machine->tia_registers[0x1du + missile_index];
+    return (enable & 2u) != 0u && missile->phase < widths[width_code];
+}
+
+static bool ball_pixel(const twx_machine *machine)
+{
+    static const uint8_t widths[4] = {1u, 2u, 4u, 8u};
+    const unsigned int width_code =
+        (machine->tia_registers[0x0au] >> 4u) & 3u;
+    return (machine->tia_ball.old_enable & 2u) != 0u &&
+           machine->tia_ball.phase < widths[width_code];
+}
+
+/* HMxx nibbles are two's complement: 0..7 move left, 8..15 move right. The
+ * returned value is the leftward displacement, so a negative value moves the
+ * object right. The documented pulse train is HMxx+8 pulses on the
+ * c = 1 (mod 4) grid from the first c >= W+7; each HBLANK pulse moves one
+ * pixel left, the early pulses fall inside the extended HBLANK, and only the
+ * net displacement is observable. The late k=74 intermediate staircase is
+ * labeled policy, not an exact silicon trace. */
+static int hmove_delta(uint8_t nibble)
+{
+    const int value = (int)(nibble & 0x0Fu);
+
+    return value < 8 ? value : value - 16;
+}
+
+static void hmove_apply_phase(uint8_t *phase, int delta)
+{
+    int value = (int)*phase + (int)TIA_VISIBLE_CLOCKS + delta;
+
+    value %= TIA_VISIBLE_CLOCKS;
+    if (value < 0) {
+        value += TIA_VISIBLE_CLOCKS;
+    }
+    *phase = (uint8_t)value;
+}
+
+static void hmove_apply(twx_tia_object *object, int delta)
+{
+    hmove_apply_phase(&object->phase, delta);
+}
+
+static void hmove_defer_fields(uint8_t *remaining, uint8_t *delay,
+                               bool *left, int delta)
+{
+    *remaining = (uint8_t)(delta < 0 ? -delta : delta);
+    *left = delta >= 0;
+    *delay = 1u; /* applied as an early HMOVE at the next line start */
+}
+
+static void hmove_defer(twx_tia_object *object, int delta)
+{
+    hmove_defer_fields(&object->motion_remaining, &object->motion_delay,
+                       &object->motion_left, delta);
+}
+
+static void hmove_apply_all(twx_machine *machine, const int delta[5])
+{
+    hmove_apply_phase(&machine->tia_players[0].phase, delta[0]);
+    hmove_apply_phase(&machine->tia_players[1].phase, delta[1]);
+    hmove_apply_phase(&machine->tia_missiles[0].phase, delta[2]);
+    hmove_apply_phase(&machine->tia_missiles[1].phase, delta[3]);
+    hmove_apply_phase(&machine->tia_ball.phase, delta[4]);
+}
+
+static void hmove_defer_all(twx_machine *machine, const int delta[5])
+{
+    hmove_defer_fields(&machine->tia_players[0].motion_remaining,
+                       &machine->tia_players[0].motion_delay,
+                       &machine->tia_players[0].motion_left, delta[0]);
+    hmove_defer_fields(&machine->tia_players[1].motion_remaining,
+                       &machine->tia_players[1].motion_delay,
+                       &machine->tia_players[1].motion_left, delta[1]);
+    hmove_defer_fields(&machine->tia_missiles[0].motion_remaining,
+                       &machine->tia_missiles[0].motion_delay,
+                       &machine->tia_missiles[0].motion_left, delta[2]);
+    hmove_defer_fields(&machine->tia_missiles[1].motion_remaining,
+                       &machine->tia_missiles[1].motion_delay,
+                       &machine->tia_missiles[1].motion_left, delta[3]);
+    hmove_defer_fields(&machine->tia_ball.motion_remaining,
+                       &machine->tia_ball.motion_delay,
+                       &machine->tia_ball.motion_left, delta[4]);
+}
+
+/* Apply every deferred (k=75/76) more-motion latch as an early HMOVE at the
+ * line wrap and return whether the comb is active on the new line. HMCLR
+ * leaves these latches untouched. */
+static bool hmove_apply_deferred(twx_machine *machine)
+{
+    bool comb = false;
+    size_t i;
+
+    for (i = 0u; i < 2u; i++) {
+        twx_tia_player *player = &machine->tia_players[i];
+        twx_tia_object *missile = &machine->tia_missiles[i];
+
+        if (player->motion_delay == 1u) {
+            const int delta = player->motion_left
+                ? (int)player->motion_remaining
+                : -(int)player->motion_remaining;
+            hmove_apply_phase(&player->phase, delta);
+            player->motion_remaining = 0u;
+            player->motion_delay = 0u;
+            comb = true;
+        }
+        if (missile->motion_delay == 1u) {
+            const int delta = missile->motion_left
+                ? (int)missile->motion_remaining
+                : -(int)missile->motion_remaining;
+            hmove_apply_phase(&missile->phase, delta);
+            missile->motion_remaining = 0u;
+            missile->motion_delay = 0u;
+            comb = true;
+        }
+    }
+    if (machine->tia_ball.motion_delay == 1u) {
+        const int delta = machine->tia_ball.motion_left
+            ? (int)machine->tia_ball.motion_remaining
+            : -(int)machine->tia_ball.motion_remaining;
+        hmove_apply_phase(&machine->tia_ball.phase, delta);
+        machine->tia_ball.motion_remaining = 0u;
+        machine->tia_ball.motion_delay = 0u;
+        comb = true;
+    }
+    return comb;
+}
+
+static void players_tick(twx_machine *machine)
+{
+    size_t i;
+    for (i = 0u; i < 2u; i++) {
+        twx_tia_player *player = &machine->tia_players[i];
+        unsigned int phase = player->phase;
+        if (machine->horizontal_clock >= TWX_HBLANK_COLOR_CLOCKS) {
+            phase = (phase + 1u) % (unsigned int)TIA_VISIBLE_CLOCKS;
+        }
+        player->phase = (uint8_t)phase;
+    }
+}
+
+uint8_t twx_tia_color(const twx_machine *machine)
+{
+    uint8_t color = machine->tia_registers[0x09u];
+    /* An early HMOVE extends blanking to clock 76 for the rest of the line,
+     * so the comb blanks visible playfield x 0-7. The playfield cell index
+     * still counts from clock 68: the extra eight clocks are blank, not a
+     * shift of the visible field. */
+    if (machine->horizontal_clock >= machine->tia_hblank_clocks) {
+        unsigned int cell =
+            (machine->horizontal_clock - TWX_HBLANK_COLOR_CLOCKS) / 4u;
+        unsigned int bit;
+        uint8_t graphics;
+        if (cell >= 20u) {
+            cell = (machine->tia_registers[0x0au] & 1u) != 0u
+                       ? 39u - cell : cell - 20u;
+        }
+        if (cell < 4u) {
+            graphics = machine->tia_registers[0x0du];
+            bit = cell + 4u;
+        } else if (cell < 12u) {
+            graphics = machine->tia_registers[0x0eu];
+            bit = 11u - cell;
+        } else {
+            graphics = machine->tia_registers[0x0fu];
+            bit = cell - 12u;
+        }
+        if ((graphics & (1u << bit)) != 0u) {
+            color = machine->tia_registers[0x08u];
+        }
+        if (ball_pixel(machine)) color = machine->tia_registers[0x08u];
+        if (missile_pixel(machine, 0u)) color = machine->tia_registers[0x06u];
+        if (missile_pixel(machine, 1u)) color = machine->tia_registers[0x07u];
+        /* Preserve the current player-over-object priority in this slice;
+         * CTRLPF priority/score overrides and collisions remain unmodeled. */
+        if (player_pixel(machine, 0u)) color = machine->tia_registers[0x06u];
+        else if (player_pixel(machine, 1u)) color = machine->tia_registers[0x07u];
+    }
+    return (uint8_t)(color >> 1);
+}
+
+static void twx_tia_audio_tick(twx_machine *machine)
+{
+    size_t channel_index;
+
+    machine->tia_audio_reference_phase++;
+    if (machine->tia_audio_reference_phase < AUDIO_REFERENCE_PERIOD) {
+        return;
+    }
+    machine->tia_audio_reference_phase = 0u;
+
+    for (channel_index = 0u; channel_index < 2u; channel_index++) {
+        twx_tia_audio_channel *channel =
+            &machine->tia_audio_channels[channel_index];
+
+        channel->effective_control = channel->pending_control;
+        channel->effective_frequency = channel->pending_frequency;
+        channel->effective_volume = channel->pending_volume;
+    }
+    for (channel_index = 0u; channel_index < 2u; channel_index++) {
+        twx_tia_audio_channel *channel =
+            &machine->tia_audio_channels[channel_index];
+
+        if (channel->effective_control == AUDIO_MODE_PURE_TONE) {
+            if (channel->divider == 0u) {
+                channel->waveform = !channel->waveform;
+                channel->divider = channel->effective_frequency;
+            } else {
+                channel->divider--;
+            }
+        } else if (machine->profile_id == TWX_PROFILE_NTSC_COLOR &&
+                   (channel->effective_control == AUDIO_MODE_POLY4 ||
+                    channel->effective_control == AUDIO_MODE_POLY9)) {
+            if (channel->divider == 0u) {
+                channel->waveform =
+                    channel->effective_control == AUDIO_MODE_POLY4
+                        ? audio_poly4_tick(channel)
+                        : audio_poly9_tick(channel);
+                channel->divider = channel->effective_frequency;
+            } else {
+                channel->divider--;
+            }
+        } else if (channel->effective_control != AUDIO_MODE_SILENT ||
+                   channel->effective_volume != 0u) {
+            /* Other sequences are deliberately unsupported. The scheduler
+             * observes this latch immediately after this TIA edge. */
+            machine->unsupported_execution = true;
+        }
+    }
+}
+
+void twx_tia_restart(twx_machine *machine)
+{
+    memset(machine->tia_registers, 0, sizeof(machine->tia_registers));
+    memset(machine->tia_audio_channels, 0,
+           sizeof(machine->tia_audio_channels));
+    {
+        size_t channel_index;
+        for (channel_index = 0u; channel_index < 2u; channel_index++) {
+            machine->tia_audio_channels[channel_index].poly4_state = 0x0fu;
+            machine->tia_audio_channels[channel_index].poly9_state = 0x1ffu;
+        }
+    }
+    memset(machine->tia_players, 0, sizeof(machine->tia_players));
+    memset(machine->tia_missiles, 0, sizeof(machine->tia_missiles));
+    memset(&machine->tia_ball, 0, sizeof(machine->tia_ball));
+    machine->tia_audio_reference_phase = 0u;
+    machine->horizontal_clock = 0u;
+    machine->tia_hblank_clocks = (uint8_t)TWX_HBLANK_COLOR_CLOCKS;
+    machine->tia_wsync_wait = false;
+    machine->vsync_complete_lines = 0u;
+    machine->vsync_color_line_starts = 0u;
+    machine->vsync_line_high_entire = false;
+    machine->frame_boundaries = 0u;
+}
+
+void twx_tia_tick(twx_machine *machine)
+{
+    const bool vsync_high =
+        (machine->tia_registers[TIA_VSYNC] & VSYNC_MASK) != 0u;
+
+    if (machine->profile_id == TWX_PROFILE_NTSC_COLOR) {
+        players_tick(machine);
+        objects_tick(machine);
+        if (!vsync_high) {
+            machine->vsync_color_line_starts = 0u;
+        } else if (machine->horizontal_clock == 0u &&
+                   machine->vsync_color_line_starts <
+                       VSYNC_REQUIRED_COLOR_LINE_STARTS) {
+            machine->vsync_color_line_starts++;
+        }
+    }
+
+    if (machine->horizontal_clock == TWX_COLOR_CLOCKS_PER_LINE - 1u) {
+        if (machine->profile_id != TWX_PROFILE_NTSC_COLOR && vsync_high) {
+            if (machine->vsync_line_high_entire &&
+                machine->vsync_complete_lines <
+                    VSYNC_REQUIRED_COMPLETE_LINES) {
+                machine->vsync_complete_lines++;
+            }
+        }
+        machine->horizontal_clock = 0u;
+        /* A deferred k=75/76 HMOVE runs as an early HMOVE at the line start;
+         * otherwise the new line begins with the normal 68-clock HBLANK. */
+        machine->tia_hblank_clocks = (uint8_t)TWX_HBLANK_COLOR_CLOCKS;
+        if (hmove_apply_deferred(machine)) {
+            machine->tia_hblank_clocks = 76u;
+        }
+        machine->tia_wsync_wait = false;
+        machine->vsync_line_high_entire =
+            (machine->tia_registers[TIA_VSYNC] & VSYNC_MASK) != 0u;
+    } else {
+        machine->horizontal_clock++;
+    }
+    twx_tia_audio_tick(machine);
+}
+
+void twx_tia_write(twx_machine *machine, uint8_t address, uint8_t value)
+{
+    const uint8_t index = (uint8_t)(address & 0x3fu);
+    twx_tia_audio_channel *channel = NULL;
+
+    if (machine->profile_id == TWX_PROFILE_NTSC_COLOR) {
+        if (index == 0x1bu) {
+            /* GRP0 loads the P0 new latch and, unless VDELP0 delays it, the
+             * P0 display latch. The same write cross-loads the P1 new latch
+             * into the P1 display latch when VDELP1 selects the old latch. */
+            twx_tia_player *p0 = &machine->tia_players[0];
+            p0->new_graphics = value;
+            if ((machine->tia_registers[0x25u] & 1u) == 0u) {
+                p0->old_graphics = value;
+            }
+            if ((machine->tia_registers[0x26u] & 1u) != 0u) {
+                machine->tia_players[1].old_graphics =
+                    machine->tia_players[1].new_graphics;
+            }
+        } else if (index == 0x1cu) {
+            /* GRP1 is symmetric, and additionally cross-loads the ball new
+             * enable into the ball display latch when VDELBL selects old. */
+            twx_tia_player *p1 = &machine->tia_players[1];
+            p1->new_graphics = value;
+            if ((machine->tia_registers[0x26u] & 1u) == 0u) {
+                p1->old_graphics = value;
+            }
+            if ((machine->tia_registers[0x25u] & 1u) != 0u) {
+                machine->tia_players[0].old_graphics =
+                    machine->tia_players[0].new_graphics;
+            }
+            if ((machine->tia_registers[0x27u] & 1u) != 0u) {
+                machine->tia_ball.old_enable = machine->tia_ball.new_enable;
+            }
+        } else if (index == 0x1fu) {
+            machine->tia_ball.new_enable = value;
+            if ((machine->tia_registers[0x27u] & 1u) == 0u) {
+                machine->tia_ball.old_enable = value;
+            }
+        } else if (index == 0x10u || index == 0x11u) {
+            /* Player reset: the armed first pixel is W+5 for one-clock
+             * copies and W+6 for the 2x/4x width modes (NUSIZ D2:D0 5/7);
+             * the blank-armed start is blank_end+3. The W=69 one-clock
+             * exception is measured, not a formula. */
+            const size_t player_index = (size_t)(index - 0x10u);
+            const uint8_t mode = (uint8_t)(
+                machine->tia_registers[0x04u + player_index] & 7u);
+            const bool wide = mode == 5u || mode == 7u;
+            const uint8_t start = object_reset_start(
+                machine, machine->horizontal_clock,
+                (uint8_t)(wide ? 6u : 5u), 3u, !wide);
+
+            object_reset_phase(&machine->tia_players[player_index].phase,
+                               machine->horizontal_clock, start);
+        } else if (index == 0x12u || index == 0x13u) {
+            /* Missile reset: armed W+4, blank-armed blank_end+2. */
+            const size_t missile_index = (size_t)(index - 0x12u);
+            const uint8_t start = object_reset_start(
+                machine, machine->horizontal_clock, 4u, 2u, false);
+
+            object_reset_phase(&machine->tia_missiles[missile_index].phase,
+                               machine->horizontal_clock, start);
+        } else if (index == 0x14u) {
+            /* Ball reset: armed W+4, blank-armed blank_end+2. */
+            const uint8_t start = object_reset_start(
+                machine, machine->horizontal_clock, 4u, 2u, false);
+
+            object_reset_phase(&machine->tia_ball.phase,
+                               machine->horizontal_clock, start);
+        } else if (index == 0x2au) {
+            /* HMOVE: read the five HMxx high nibbles and either apply the
+             * net displacement now or defer it to the next line start. An
+             * early HMOVE (any clock before k=74) also extends this line's
+             * HBLANK to 76, which blanks playfield x 0-7. A k=74 write has
+             * no comb and adds the late leftward 8. A k=75/76 write stores
+             * the more-motion latches for an early HMOVE on the next line. */
+            static const uint8_t hm_registers[5] = {
+                0x20u, 0x21u, 0x22u, 0x23u, 0x24u
+            };
+            int delta[5];
+            size_t i;
+
+            for (i = 0u; i < 5u; i++) {
+                delta[i] = hmove_delta((uint8_t)(
+                    machine->tia_registers[hm_registers[i]] >> 4u));
+            }
+            if (machine->horizontal_clock == 75u ||
+                machine->horizontal_clock == 76u) {
+                hmove_defer_all(machine, delta);
+            } else if (machine->horizontal_clock == 74u) {
+                for (i = 0u; i < 5u; i++) {
+                    delta[i] += 8;
+                }
+                hmove_apply_all(machine, delta);
+            } else {
+                hmove_apply_all(machine, delta);
+                machine->tia_hblank_clocks = 76u;
+            }
+        } else if (index == 0x2bu) {
+            /* HMCLR zeroes the five motion registers but leaves any deferred
+             * more-motion latch intact, so a k=75/76 move still applies. */
+            machine->tia_registers[0x20u] = 0u;
+            machine->tia_registers[0x21u] = 0u;
+            machine->tia_registers[0x22u] = 0u;
+            machine->tia_registers[0x23u] = 0u;
+            machine->tia_registers[0x24u] = 0u;
+        }
+    }
+
+    switch (index) {
+    case TIA_AUDC0:
+    case TIA_AUDF0:
+    case TIA_AUDV0:
+        channel = &machine->tia_audio_channels[0];
+        break;
+    case TIA_AUDC1:
+    case TIA_AUDF1:
+    case TIA_AUDV1:
+        channel = &machine->tia_audio_channels[1];
+        break;
+    default:
+        break;
+    }
+    if (channel != NULL) {
+        switch (index) {
+        case TIA_AUDC0:
+        case TIA_AUDC1:
+            channel->pending_control = (uint8_t)(value & 0x0fu);
+            break;
+        case TIA_AUDF0:
+        case TIA_AUDF1:
+            channel->pending_frequency = (uint8_t)(value & 0x1fu);
+            break;
+        case TIA_AUDV0:
+        case TIA_AUDV1:
+            channel->pending_volume = (uint8_t)(value & 0x0fu);
+            break;
+        default:
+            break;
+        }
+    }
+
+    if (index == TIA_VSYNC) {
+        const bool was_high =
+            (machine->tia_registers[TIA_VSYNC] & VSYNC_MASK) != 0u;
+        const bool will_be_high = (value & VSYNC_MASK) != 0u;
+        if (machine->profile_id == TWX_PROFILE_NTSC_COLOR) {
+            if (!was_high && will_be_high) {
+                machine->vsync_color_line_starts = 0u;
+            } else if (was_high && !will_be_high) {
+                if (machine->vsync_color_line_starts >=
+                    VSYNC_REQUIRED_COLOR_LINE_STARTS) {
+                    machine->frame_boundaries++;
+                }
+                machine->vsync_color_line_starts = 0u;
+            }
+        } else {
+            if (was_high != will_be_high) {
+                machine->vsync_line_high_entire =
+                    machine->horizontal_clock == 0u && will_be_high;
+            }
+            if (was_high && !will_be_high) {
+                if (machine->vsync_complete_lines >=
+                    VSYNC_REQUIRED_COMPLETE_LINES) {
+                    machine->frame_boundaries++;
+                }
+                machine->vsync_complete_lines = 0u;
+            } else if (!was_high && will_be_high) {
+                machine->vsync_complete_lines = 0u;
+            }
+        }
+    }
+    if (index == TIA_WSYNC) {
+        machine->tia_wsync_wait = true;
+    }
+    machine->tia_registers[index] = value;
+}
+
+uint8_t twx_tia_read(twx_machine *machine, uint8_t address)
+{
+    const uint8_t index = (uint8_t)(address & 0x3fu);
+
+    if (index == 0x0cu &&
+        (machine->tia_registers[0x01u] & 0x40u) == 0u) {
+        /* INPT4 bit 7 is live when VBLANK D6 input latching is disabled.
+         * Other undriven bits follow the profile's high-level policy. */
+        return machine->input_snapshot.joystick_fire ? 0x7fu : 0xffu;
+    }
+    /* INPT5/P1 remains disconnected, and unmodeled TIA input/collision reads
+     * use the profile's bounded high-level policy. */
+    return 0xffu;
+}

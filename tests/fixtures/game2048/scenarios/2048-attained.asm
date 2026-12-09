@@ -1,0 +1,25 @@
+    lda $CE
+    beq ScenarioInitialSeed
+    lda #AddingRandomTile
+    sta GameState
+    jmp StartFrame
+ScenarioInitialSeed:
+    lda #1
+    sta $CE
+    lda #WaitingJoyRelease
+    sta GameState
+    lda #OnePlayerGame
+    sta GameMode
+    lda #0
+    sta CurrentPlayer
+    sta LastSWCHB
+    sta P0ScoreBCD
+    sta P0ScoreBCD+1
+    sta P0ScoreBCD+2
+    sta P1ScoreBCD
+    sta P1ScoreBCD+1
+    sta P1ScoreBCD+2
+    lda #10
+    sta CellTable+5
+    sta CellTable+6
+    jmp StartFrame

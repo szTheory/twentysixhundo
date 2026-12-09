@@ -1,0 +1,216 @@
+# Installed SDL3 host local qualification
+
+The optional C17 SDL3 host consumes the relocated twentysixhundo 0.3.0 native
+package, API1. Local automated evidence covers bounded digital presentation,
+synthetic input, lifecycle, file admission, pacing, PCM and dummy SDL resources.
+The paired qualification recorded below ran against its package and the hidden
+SDL drivers. It does not establish hardware accuracy, behavior on other host
+platforms, or identical gameplay across emulator builds. Earlier measurements
+against the 0.2.0 package remain labeled as historical; the canonical check
+reruns the required lanes against the current package.
+
+The 2026-12-04 paired receipt predates native snapshot format 2 and format 3
+and records format-1 state files at 372 bytes. It remains historical evidence
+for that exact package and test set. The current pair below includes the current
+format-3 state-file lane.
+
+Run from the repository root with the admitted offline DASM archive:
+
+```sh
+cmake -DTWX_DASM_ARCHIVE=build/inputs/dasm-v2.20.18.tar.gz \
+  -DTWX_ENABLE_SDL3_HOST=ON -P scripts/check.cmake
+cmake -DTWX_DASM_ARCHIVE=build/inputs/dasm-v2.20.18.tar.gz \
+  -DTWX_ENABLE_SDL3_HOST=ON -P scripts/qualify.cmake
+```
+
+Full mode requires installed SDL3 CONFIG discovery and all 149 core plus 120
+external consumer and host identities: 97 consumer lanes and the 23 SDL3 host
+lanes. Only this route emits `FULL_HOST_CHECK_PASSED`. The paired driver
+requires that completion marker independently in fresh regular and ASan+UBSan
+runs and retains both transcripts under
+`build/qualification-<run-id>/{regular.log,asan-ubsan.log}`. Every mode uses one
+pinned tool provision, one admitted baseline/scenario set, one core build and
+one relocated external consumer build. It never installs or downloads SDL.
+
+Omitting the flag, or explicitly passing `OFF`, retains the SDL-free 149/97
+headless check and its `CHECK PASSED` marker. `ON` and `OFF` are the only
+accepted spellings. Full mode rejects focused, documentation, control and
+performance-handoff selectors; paired qualification owns both sanitizer modes.
+Focused checks remain development evidence and cannot satisfy full acceptance.
+
+| Required external host lane | Owning evidence and intended controls |
+|---|---|
+| `installed_sdl3_tracer` | Complete frame, bounded PCM submission, dummy drivers and cleanup |
+| `installed_sdl3_build_controls` | Exact package/version, missing SDL refusal, SDL-free root, interleaved contexts, retained-path ownership/FIFO/symlink/hard-link/canary controls and owned cleanup |
+| `installed_sdl3_presentation` | Containing-line/pending-edge parser, complete buffers, crop, palette literals, extents and canaries |
+| `installed_sdl3_source_pixels` | Independently derived P0/P1 score and all board-row glyph/pixel positions |
+| `installed_sdl3_video` | Hidden software upload/readback, nearest 4:3 bars, zero/minimized/resize bounds and resource failures |
+| `installed_sdl3_files` | All five board rows (spelling equals the core name, extent equals the core image size) at extent ±1, an oversized file read at most extent plus one bytes with a guard region past the 32769-byte buffer untouched, cross-board replacement of an F8 session refused with no native load and state preserved, regular-file/FIFO-safe opened-handle reads, refused replacement preservation |
+| `installed_sdl3_state_files` | Current-format bounded state admission and transactional write failures; interleaved replacement publishes complete snapshots. The 2026-12-04 historical receipt covered format-1 372-byte states |
+| `installed_sdl3_controls` | Guest snapshots, repeats, pause/focus/fresh presses, guest switches versus native lifecycle |
+| `installed_sdl3_events` | Zero initialization/window attempts before validation, positive startup spy control, exact bounded borrowed-drop/init recovery, pushed-event failures, bounded drain and partial cleanup; refused F7 preserves the current machine/session and continued guest execution |
+| `installed_sdl3_pcm` | Independent rational integration/count/filter/mix, literal intervals, split continuity and wrong-result controls |
+| `installed_sdl3_pacing` | Integer entitlement/debt, reversal/overflow, four bounded chunks, event/sleep and truthful stop prefixes |
+| `installed_sdl3_audio_queue` | Exact 19200-byte cap ±1, fake queue failures, real dummy copied submission, clear and teardown |
+| `installed_sdl3_perf_controls` | Six short board/score/RNG/progress/pixel/audio wrong-expectation cases plus exact snapshot-report parsing controls; no sustained timing |
+| `installed_sdl3_f8game` | The F8 game played for 90 calls through synthetic SDL key events handled by the production handler under the dummy drivers: RAM cells, hand-derived anchors, every crop pixel of each published frame and PCM against the model, plus seven perturbation controls (pixel position, score, one-row shift, color, band swap, empty presentation reported missing, wrong score in the RAM comparison); pass line `SDL3_F8GAME_PASS:` with `controls=7` |
+| `installed_sdl3_inventory_controls` | Empty/missing/duplicate/disabled/skipped/inverted/zero/aliased/tail results, wrong suite and missing markers; reversed/permuted success |
+
+The exact Beacon Relay route and control identities, receipts, and expected
+diagnostics are listed in the [Beacon Relay qualification matrix](qualification.md#beacon-relay-route-and-control-matrix).
+
+Registration discovery is CTest JSON data. Acceptance matches unique exact
+suite/name identities and numeric result IDs, independent of row order. Each
+host result needs its own numbered semantic output marker; a neighboring lane,
+name prefix, repeated ID or aggregate count cannot supply it. Synthetic controls
+exercise the same classifier with finite JSON/results and reject incompatible
+profile selectors before build work. They never rebuild the canonical pipeline
+per mutation or evaluate imported executable report code. The predecessor 27
+metadata rejection/canary cases and bounded 8 KiB finite ordered parser remain
+mandatory, alongside guest failure, timeout and harness controls.
+
+All staged executables are enumerated from CMake targets and hashed. Compile
+metadata verifies C17, relocated public headers, actual system SDL include
+directories and matching sanitizer flags; link metadata verifies the relocated
+core and SDL. The portable terminal-signal process guard is separately audited
+for C17/sanitizers: it intentionally uses neither core nor SDL APIs. The native
+core compile metadata, public header and installed export remain SDL-free;
+private sanitizer flags and source paths never enter its exported requirements.
+
+Every automated SDL launch forces both `SDL_VIDEO_DRIVER=dummy` and
+`SDL_AUDIO_DRIVER=dummy` before initialization, validates the actual drivers
+and requires hidden/software output. Wrong requested automation backends fail
+without desktop/audio fallback. Processes run in the background on the shared
+computer. Queue bytes describe stream input, never device latency.
+
+## Current paired qualification
+
+| Field | Observed value |
+|---|---|
+| Run token and UTC date | `2e3acfe90c2a98de609648ad`; 2026-12-08 |
+| Source identity | Base `a006b2e48fa3a8c7d7c78e83502b59beb46514eb`; source tree SHA-256 `b64de2d25295eb91bde1fc73cc360cea2f36f5ba3f921472d3fd3b1579a9fd1d`, identical in both transcripts |
+| Target and toolchain | Darwin/arm64; CMake/CTest 4.4.3; AppleClang 21.0.0.21000101; Unix Makefiles, Release, C17; SDL SDK/runtime 3.4.10 |
+| Automated SDL output | `SDL_VIDEO_DRIVER=dummy`, `SDL_AUDIO_DRIVER=dummy`; `SDL3_DUMMY_READY` reported hidden software rendering |
+| Required inventory | 149/149 core and 120/120 installed consumer/host lanes per mode (97 consumer and 23 SDL3 host lanes) |
+| Beacon routes | F6: 49 frames, 4 stages, 6 pictures, 5 cue samples; F4: 75 frames, 8 stages, 10 pictures, 5 cue samples; both receipts include `boundary_controls=pass` |
+| Regular | `FULL_HOST_CHECK_PASSED`; core CTest 4.20264 s, consumer/host CTest 8.68967 s, external build 7.46192 s, complete mode 30.1688 s |
+| ASan + UBSan | `FULL_HOST_CHECK_PASSED`; core CTest 18.4921 s, consumer/host CTest 22.106 s, external build 11.4952 s, complete mode 64.3307 s; no sanitizer finding |
+| Paired completion | `QUALIFICATION_PASSED: regular and ASan+UBSan canonical runs`; exit status 0; both modes stayed within the 180-second cap |
+| Retained transcripts | `build/qualification-2e3acfe90c2a98de609648ad/regular.log` and `build/qualification-2e3acfe90c2a98de609648ad/asan-ubsan.log` |
+
+Both transcripts include the Beacon model and F6/F4 core routes, installed
+native routes and mutation controls, SDL3 F6/F4 routes, all six SDL controls
+with distinct expected diagnostics, and the runtime generation/PCM endpoint
+boundary controls in both positive route receipts. Each positive SDL route uses
+a bounded wrapper that requires exit 0, its exact complete stdout (readiness plus
+board receipt), and empty stderr. The classifier control rejects a nonzero exit
+that emits the matching success receipt. Automated evidence is bounded to
+synthetic input, dummy-driver software picture output and submitted PCM. It does
+not establish behavior with physical devices, human perception, other
+platforms, toolchains or SDL versions. The [qualification record](qualification.md#current-paired-run)
+contains the stage timing breakdown and prior dated evidence.
+
+## Historical paired qualification: 2026-12-04
+
+The paired run of 2026-12-04 (token `428179a9df73c59e88218517`, source
+commit `df4ce7c`) passed all 140 core and 94 installed consumer/host identities
+in both modes, including the ten native profile/board continuation pairs, the
+skip-restore control, transactional state-file failures and F7 session
+preservation. The existing `installed_sdl3_perf_controls` lane also checked the
+historical snapshot report parser: one anchored report line had to contain the
+unique `status=PASS` and an exact format-1 372-byte size field. Six malformed
+report shapes were rejected. The current lane uses 386 bytes. Regular and ASan+UBSan canonical runs took 26.08 s and
+54.92 s, inside the 180-second bound, with `FULL_HOST_CHECK_PASSED` in both and
+no sanitizer finding. Toolchain, whole-route and added-lane costs are in the
+[qualification record](qualification.md). The [snapshot API guide](native-api.md),
+[wire format](snapshot-format.md) and [Release performance receipt](sdl3-performance.md)
+describe the contract and measurement separately. The measurements below are
+the earlier host qualification and stay historical.
+
+The previous 2026-12-02 run covered 131 core plus 82 consumer and host lanes;
+that inventory is retained only as historical v0.3 qualification evidence.
+
+On 2026-11-11 both fresh full modes passed every required identity and their
+completion marker. The measured toolchain was CMake/CTest 4.4.3, AppleClang
+21.0.0.21000101, Darwin/arm64 and installed SDL SDK/runtime 3.4.10. The driver
+hashes each current source/build/oracle input in sorted relative-path order;
+the SHA-256 of those `path:hash` rows was
+`3288d9c9f9834c6b76e23410269dc05df34dc2bac75d3edae58155fc4dcecf50`
+in both transcripts, at source base `e6cac38a5748ce718b293c49fa836f8b30c7f940`.
+The transcripts are retained in `build/qualification-b558fa29619f5ee1a332e759/`.
+The default SDL-free check independently passed the exact 36/20 inventory (the inventory at that time)
+before the host-only path guard change; its unchanged pipeline/classifier
+behavior is reused, with its earlier whole-tree fingerprint kept historical.
+
+| Artifact | Regular SHA-256 | ASan+UBSan SHA-256 |
+|---|---|---|
+| Fresh static core archive | `28b1629be4f747671059f3650b3ed6910ef0e29d43364c708de8e2e15a160cf0` | `57778c28d9405d069e1cfa2fd9102bfbdf27d93c033c82197f168cd04b123ed0` |
+| Product host | `99d5fbb37218c330344ddc0f883745c09e3261ea82c8dfd656751a87e01c77dd` | `37b109063ada8659831ed1d79b0a81206be6d41b0282fc226a6508cfbff5cd4f` |
+| Performance/control executable | `2b97917f7ffb160194b30606b0915bcba9e97ff44d38ffa628e169a933705a18` | `8f112af98b4333f2a88e93b028ea5710c57f42151d72ca625d94db6c0fb337c7` |
+
+| Observed qualification stage, seconds | Regular | ASan+UBSan |
+|---|---:|---:|
+| Pinned tool provisioning and adversarial controls | 1.343 | 1.275 |
+| Baseline admission | 0.428 | 0.333 |
+| Scenario admission, same tool/baseline | 0.165 | 0.157 |
+| Core configure / build | 0.512 / 4.699 | 0.624 / 5.895 |
+| Core CTest | 6.85 | 10.62 |
+| External consumer configure / build | 0.431 / 7.431 | 0.876 / 10.973 |
+| External consumer CTest | 13.61 | 22.38 |
+| Complete mode | 36.522 | 54.340 |
+
+These observations measure pipeline cost, not emulator throughput. Most added
+host cost lies in the one external build and consumer checks; tool/baseline
+reuse is preserved. Finite inventory/profile mutations require no nested core
+rebuild. No extra build matrix, cache, dependency or concurrency was introduced.
+
+The separate [performance receipt](sdl3-performance.md) retains the exact tested
+uninstrumented Release host and admitted ROM, their hashes and owner launch
+command. Qualification builds are fresh correctness evidence, not a replacement
+performance measurement. Accepted review fixes changed startup/refusal copy
+and strengthened path and test observations. A fresh bounded timing observation
+and retained artifact receipt replace the earlier current claim; the earlier
+receipt remains historical. The retained product/performance bytes match the
+fresh regular build. Installed archive identity is captured after relocation
+because installation can update its index timestamp. Source/tool/compiler and
+runtime identities remain checked.
+
+The four planning questions received **independent review**, with the scoped
+results below and no substitute backstop:
+
+| Question | Owning lanes/receipt |
+|---|---|
+| A-PRESENTATION | presentation/source_pixels/PCM/pacing/audio_queue and source derivations |
+| A-SDL | tracer/video/events/build_controls/audio_queue, actual dummy driver/hidden/resource path |
+| A-QUALIFICATION | exact current full regular/sanitizer receipts, installed audits and independent reviews |
+| A-MEASUREMENT | retained uninstrumented Release observation, source-correct workload and separate actual-site allocation/RSS receipts |
+
+Independent source, security, UI, validation and integration review is complete.
+All identified implementation and test-coverage findings were fixed and reviewed
+again, including retained-run symlink, FIFO and hard-link controls. Earlier native
+phase reports received SDK-owned compatibility refreshes against final inputs.
+The selected digital contracts and measurement distinctions are supported;
+physical-device and broader accuracy claims below remain unobserved. Prior
+implementation and measurement receipts stay historical; passing tests alone
+do not refresh review seals.
+
+Physical display, audibility, keyboard/controller behavior and latency, real
+windows and audio devices, human perception of picture and sound, real
+hardware, analog/silicon accuracy, other OS/toolchains, minimum CMake/SDL versions
+and remote CI remain unrun. Local SDL SDK/runtime 3.4.10 is an observation, not
+a tested minimum-version claim. No publication, bundled SDL, license grant or
+later milestone follows from this record.
+
+The admitted cartridge/source/generated-byte rights and exclusions are in the
+[fixture notice](../tests/fixtures/game2048/NOTICE.md) and
+[provenance index](../tests/fixtures/PROVENANCE.md), grounded in the pinned
+[public 2048 source](https://github.com/chesterbr/2048-2600/tree/35de3c1b3b7bc4c3aadc8cf7fe630050a6984761).
+The authored integer palette and crop policy are explained in the
+[host guide](../hosts/sdl3/README.md) and source expectation header; no third-party
+palette is copied and no measured composite/CRT color is claimed. SDL is a
+system dependency under its [zlib license](https://github.com/libsdl-org/SDL/blob/release-3.4.10/LICENSE.txt).
+Integration follows SDL's official [CMake guide](https://wiki.libsdl.org/SDL3/README-cmake),
+[driver environment contract](https://wiki.libsdl.org/SDL3/EnvironmentVariables),
+[event injection semantics](https://wiki.libsdl.org/SDL3/SDL_PushEvent),
+[borrowed drop data](https://wiki.libsdl.org/SDL3/SDL_DropEvent) and
+[queued input-byte contract](https://wiki.libsdl.org/SDL3/SDL_GetAudioStreamQueued).

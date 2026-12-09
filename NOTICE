@@ -1,0 +1,24 @@
+twentysixhundo
+Copyright 2026 the twentysixhundo contributors
+
+This product includes material from the following third-party sources. Each
+retains its own license; the Apache License 2.0 in LICENSE covers the
+project-authored code only.
+
+1. Corrected one-player NTSC 2048 Atari 2600 derivative
+   Source: a reviewed MIT-licensed 2048 implementation by Chester Brzostowski
+   (cd@pobox.com, @chesterbr, https://chester.me). The admitted derivative,
+   its provenance and its redistribution basis are recorded in
+   tests/fixtures/game2048/NOTICE.md.
+
+2. SingleStepTests 65x02 instruction vectors
+   Source: https://github.com/SingleStepTests/65x02, MIT-licensed. The admitted
+   NMOS subset and its provenance are recorded in
+   tests/fixtures/sst6502/NOTICE.md and tests/fixtures/sst6502/LICENSE-MIT.
+
+3. DASM assembler
+   Not redistributed. The build provisions a pinned archive from its upstream
+   source and verifies its digest; see docs/qualification.md.
+
+The project-authored Beacon Relay fixtures and the TIA object model are
+original to this project.

@@ -1,0 +1,130 @@
+#include "internal/twx_internal.h"
+
+static void trace_bus(twx_machine *machine,
+                      uint16_t address,
+                      uint8_t value,
+                      twx_bus_device device,
+                      bool write)
+{
+#ifdef TWX_TEST_TRACE
+    if (machine->test_trace_count < 4096u) {
+        twx_bus_trace_record *record =
+            &machine->test_trace_records[machine->test_trace_count++];
+        record->cycle = machine->cpu_cycle_count;
+        record->address = address;
+        record->value = value;
+        record->device = device;
+        record->write = write;
+    } else {
+        machine->test_trace_overflow = true;
+    }
+#else
+    (void)machine;
+    (void)address;
+    (void)value;
+    (void)device;
+    (void)write;
+#endif
+}
+
+static twx_bus_device decode_device(uint16_t address)
+{
+    if ((address & 0x1000u) != 0u) {
+        return TWX_BUS_CARTRIDGE;
+    }
+    if ((address & 0x0080u) == 0u) {
+        return TWX_BUS_TIA;
+    }
+    if ((address & 0x0200u) == 0u) {
+        return TWX_BUS_RIOT_RAM;
+    }
+    return TWX_BUS_RIOT_IO;
+}
+
+/* One range-guarded compare: an access whose folded address lies in the
+ * board's hotspot window selects the bank numbered by its distance from the
+ * first hotspot. Boards without a window have hotspot_count 0, so the
+ * unsigned difference never passes. Only guest bus traffic reaches this. */
+static void cartridge_hotspot(twx_machine *machine, uint16_t physical_address)
+{
+    const uint16_t index =
+        (uint16_t)(physical_address - machine->cart_state.hotspot_first);
+
+    if (index < machine->cart_state.hotspot_count) {
+        machine->cart_state.bank = (uint8_t)index;
+        machine->cart_state.bank_offset = (uint16_t)(index << 12);
+    }
+}
+
+uint8_t twx_bus_read(twx_machine *machine, uint16_t address)
+{
+    const uint16_t physical_address = (uint16_t)(address & 0x1fffu);
+    const twx_bus_device device = decode_device(physical_address);
+    uint8_t value;
+
+    switch (device) {
+    case TWX_BUS_CARTRIDGE:
+        cartridge_hotspot(machine, physical_address);
+        value = machine->cartridge[machine->cart_state.bank_offset +
+                                   (physical_address & machine->cartridge_mask)];
+        break;
+    case TWX_BUS_TIA:
+        value = twx_tia_read(machine, (uint8_t)physical_address);
+        break;
+    case TWX_BUS_RIOT_RAM:
+    case TWX_BUS_RIOT_IO:
+        value = twx_riot_read(machine, physical_address);
+        break;
+    default:
+        value = 0xffu;
+        break;
+    }
+    trace_bus(machine, physical_address, value, device, false);
+    return value;
+}
+
+void twx_bus_write(twx_machine *machine, uint16_t address, uint8_t value)
+{
+    const uint16_t physical_address = (uint16_t)(address & 0x1fffu);
+    const twx_bus_device device = decode_device(physical_address);
+
+    switch (device) {
+    case TWX_BUS_TIA:
+        twx_tia_write(machine, (uint8_t)physical_address, value);
+        break;
+    case TWX_BUS_RIOT_RAM:
+    case TWX_BUS_RIOT_IO:
+        twx_riot_write(machine, physical_address, value);
+        break;
+    case TWX_BUS_CARTRIDGE:
+        cartridge_hotspot(machine, physical_address);
+        break;
+    default:
+        break;
+    }
+    trace_bus(machine, physical_address, value, device, true);
+}
+
+#ifdef TWX_TEST_TRACE
+void twx_test_trace_clear(twx_machine *machine)
+{
+    machine->test_trace_count = 0u;
+    machine->test_trace_overflow = false;
+}
+
+size_t twx_test_trace_count(const twx_machine *machine)
+{
+    return machine->test_trace_count;
+}
+
+bool twx_test_trace_get(const twx_machine *machine,
+                        size_t index,
+                        twx_bus_trace_record *record)
+{
+    if (record == NULL || index >= machine->test_trace_count) {
+        return false;
+    }
+    *record = machine->test_trace_records[index];
+    return true;
+}
+#endif

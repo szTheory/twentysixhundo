@@ -1,0 +1,314 @@
+#include "host.h"
+#include <stdio.h>
+#include <string.h>
+#include <SDL3/SDL_filesystem.h>
+#include <SDL3/SDL_scancode.h>
+
+static void clear_restore_pending(twx_host *h)
+{
+    h->first_advance_input=(twx_input){0};
+    h->first_advance_pending=false;
+    h->guest_clock_pending=false;
+    h->held_key_suppression=0;
+}
+
+static const char *state_directory(twx_host *h,char **owned_directory)
+{
+    *owned_directory=NULL;
+    if(h->state_directory) return h->state_directory;
+    *owned_directory=SDL_GetPrefPath("twentysixhundo","twentysixhundo");
+    return *owned_directory;
+}
+
+static bool supported_snapshot_extent(size_t size)
+{
+    return size==TWX_HOST_STATE_SIZE_V1 || size==TWX_HOST_STATE_SIZE_V2 ||
+        size==TWX_HOST_STATE_SIZE_V3;
+}
+
+static twx_input snapshot_input(const uint8_t *bytes)
+{
+    return (twx_input){bytes[364]!=0,bytes[365]!=0,bytes[366]!=0,
+        bytes[367]!=0,bytes[368]!=0,bytes[369]!=0,bytes[370]!=0};
+}
+
+bool twx_host_open(twx_host *h, const char *path, twx_cartridge_id board)
+{
+    uint8_t bytes[TWX_ROM_BUFFER];
+    memset(h, 0, sizeof(*h));
+    h->board=board; h->files=twx_file_defaults(); h->load=twx_machine_load_cartridge;
+    h->advance=twx_machine_advance; h->reset=twx_machine_reset;
+    size_t n=0;
+    h->rom_result=twx_rom_read(path,board,bytes,&n,&h->files);
+    if(h->rom_result!=TWX_ROM_OK) return false;
+    if(twx_machine_create(TWX_PROFILE_NTSC_COLOR, &h->machine) != TWX_OK) { h->rom_result=TWX_ROM_NATIVE; return false; }
+    if (h->load(h->machine, board, bytes, n) != TWX_OK) {
+        h->rom_result=TWX_ROM_NATIVE;
+        twx_host_close(h); return false;
+    }
+    return true;
+}
+bool twx_host_replace(twx_host *h,const char *path)
+{
+    uint8_t bytes[TWX_ROM_BUFFER]; size_t n=0;
+    h->state_action=TWX_HOST_STATE_NONE;
+    h->rom_result=twx_rom_read(path,h->board,bytes,&n,&h->files);
+    if(h->rom_result!=TWX_ROM_OK) { h->refused=true; return false; }
+    if(h->load(h->machine,h->board,bytes,n)!=TWX_OK) { h->rom_result=TWX_ROM_NATIVE; h->refused=true; return false; }
+    clear_restore_pending(h);
+    h->physical_down=0;
+    h->input=(twx_input){0}; h->guest_cc=h->calls=h->native_boundaries=0;
+    h->debt=h->remainder=0; h->clock_initialized=false;
+    twx_presentation_reset(&h->presentation); ++h->audio_epoch;
+    h->refused=false; h->stopped=false; h->error=TWX_HOST_OK;
+    return true;
+}
+static bool stop(twx_host *h,twx_host_error error)
+{
+    clear_restore_pending(h);
+    h->error=error; h->stopped=true; h->debt=h->remainder=0;
+    h->input=(twx_input){0}; twx_pcm_reset(&h->presentation); ++h->audio_epoch;
+    return false;
+}
+bool twx_host_advance(twx_host *h, uint64_t budget)
+{
+    twx_av_sample samples[TWX_HOST_CHUNK];
+    twx_output_buffers output = {samples, TWX_HOST_CHUNK, TWX_CAPTURE_VIDEO | TWX_CAPTURE_AUDIO};
+    twx_advance_result r={0};
+    if (!budget || budget > TWX_HOST_CHUNK) return false;
+    if(h->stopped) return false;
+    if(h->paused || h->quit) return true;
+    if((!h->guest_clock_pending && h->guest_cc>UINT64_MAX-budget) ||
+        h->calls==UINT64_MAX) return stop(h,TWX_HOST_ORACLE_MISMATCH);
+    memset(samples,0xa5,sizeof samples);
+    const twx_input input_snapshot=h->first_advance_pending?h->first_advance_input:h->input;
+    if(h->advance(h->machine,&input_snapshot,budget,&output,&r)!=TWX_OK) return stop(h,TWX_HOST_HARNESS_FAILURE);
+    if (r.requested_color_clocks != budget || r.consumed_color_clocks > budget ||
+        (h->guest_clock_pending ? r.guest_color_clock_after<r.consumed_color_clocks :
+            r.guest_color_clock_after != h->guest_cc + r.consumed_color_clocks) ||
+        r.samples_written != r.consumed_color_clocks ||
+        r.valid_channels != (TWX_CAPTURE_VIDEO | TWX_CAPTURE_AUDIO) ||
+        (r.stop_reason!=TWX_STOP_BUDGET_EXHAUSTED && r.stop_reason!=TWX_STOP_UNSUPPORTED_EXECUTION && r.stop_reason!=TWX_STOP_GUEST_FAULT) ||
+        h->native_boundaries>UINT64_MAX-r.observed_frame_boundaries) return stop(h,TWX_HOST_ORACLE_MISMATCH);
+    for(size_t i=r.samples_written;i<TWX_HOST_CHUNK;++i) {
+        const twx_av_sample canary={0xa5,0xa5,0xa5,0xa5};
+        if(memcmp(samples+i,&canary,sizeof canary))return stop(h,TWX_HOST_ORACLE_MISMATCH);
+    }
+    if(r.samples_written && !twx_presentation_consume(&h->presentation,samples,r.samples_written)) return stop(h,TWX_HOST_ORACLE_MISMATCH);
+    h->guest_cc=r.guest_color_clock_after;
+    h->guest_clock_pending=false;
+    h->first_advance_pending=false;
+    h->first_advance_input=(twx_input){0};
+    ++h->calls; h->native_boundaries += r.observed_frame_boundaries;
+    if(h->native_boundaries < h->presentation.boundaries ||
+        h->native_boundaries - h->presentation.boundaries > 1) return stop(h,TWX_HOST_ORACLE_MISMATCH);
+    if(r.stop_reason==TWX_STOP_UNSUPPORTED_EXECUTION) return stop(h,TWX_HOST_UNSUPPORTED);
+    if(r.stop_reason==TWX_STOP_GUEST_FAULT) return stop(h,TWX_HOST_FAULT);
+    if(!r.consumed_color_clocks) return stop(h,TWX_HOST_NO_PROGRESS);
+    if(r.consumed_color_clocks!=budget) return stop(h,TWX_HOST_ORACLE_MISMATCH);
+    return true;
+}
+static void clear_controls(twx_host *h,uint64_t now)
+{
+    if(!h->first_advance_pending) h->input=(twx_input){0};
+    twx_host_rebase(h,now);
+    twx_pcm_reset(&h->presentation); ++h->audio_epoch;
+}
+
+static bool resume_state(twx_host *h)
+{
+    uint8_t bytes[TWX_HOST_STATE_SIZE_MAX+1];
+    size_t current_size=0,size=0;
+    char *owned_directory=NULL;
+    const char *directory=NULL;
+
+    if(h->audio_epoch==UINT64_MAX ||
+        twx_machine_snapshot_size(h->machine,&current_size)!=TWX_OK ||
+        current_size!=TWX_HOST_STATE_SIZE_CURRENT) {
+        h->state_action=TWX_HOST_STATE_RESUME_FAILED;
+        return true;
+    }
+    directory=state_directory(h,&owned_directory);
+    twx_state_file_result file_result=directory?
+        twx_state_file_read_bounded(directory,bytes,sizeof bytes,&size,h->state_ops):
+        TWX_STATE_FILE_REFUSED;
+    SDL_free(owned_directory);
+    if(file_result==TWX_STATE_FILE_MISSING) {
+        h->state_action=TWX_HOST_STATE_MISSING;
+        return true;
+    }
+    if(file_result!=TWX_STATE_FILE_OK || !supported_snapshot_extent(size) ||
+        twx_machine_restore_snapshot(h->machine,bytes,size)!=TWX_OK) {
+        h->state_action=TWX_HOST_STATE_RESUME_FAILED;
+        return true;
+    }
+
+    const twx_input restored_input=snapshot_input(bytes);
+    twx_presentation_reset(&h->presentation);
+    h->input=restored_input;
+    h->first_advance_input=restored_input;
+    h->first_advance_pending=true;
+    h->guest_clock_pending=true;
+    h->held_key_suppression=h->physical_down;
+    h->guest_cc=h->calls=h->native_boundaries=0;
+    h->now_ns=h->remainder=h->debt=0;
+    h->clock_initialized=false;
+    ++h->audio_epoch;
+    h->refused=false;
+    h->stopped=false;
+    h->error=TWX_HOST_OK;
+    h->state_action=TWX_HOST_STATE_RESUMED;
+    return true;
+}
+
+static bool *mapped_control(twx_input *input,int scancode,uint8_t *bit)
+{
+    switch(scancode) {
+    case SDL_SCANCODE_UP:      *bit=1u<<0; return &input->joystick_up;
+    case SDL_SCANCODE_DOWN:    *bit=1u<<1; return &input->joystick_down;
+    case SDL_SCANCODE_LEFT:    *bit=1u<<2; return &input->joystick_left;
+    case SDL_SCANCODE_RIGHT:   *bit=1u<<3; return &input->joystick_right;
+    case SDL_SCANCODE_SPACE:   *bit=1u<<4; return &input->joystick_fire;
+    case SDL_SCANCODE_R:       *bit=1u<<5; return &input->console_reset;
+    case SDL_SCANCODE_S:       *bit=1u<<6; return &input->console_select;
+    default: *bit=0; return NULL;
+    }
+}
+
+bool twx_host_key(twx_host *h,int scancode,bool down,bool repeat,uint64_t now)
+{
+    if(down && repeat) return true;
+    if(down && scancode==SDL_SCANCODE_ESCAPE) { h->quit=true; return true; }
+    if(down && scancode==SDL_SCANCODE_P) {
+        h->state_action=TWX_HOST_STATE_NONE;
+        h->paused=!h->paused; h->focus_lost=false; h->refused=false;
+        clear_controls(h,now); return true;
+    }
+    if(down && scancode==SDL_SCANCODE_F5) {
+        h->state_action=TWX_HOST_STATE_NONE;
+        if(h->reset(h->machine)!=TWX_OK) return stop(h,TWX_HOST_HARNESS_FAILURE);
+        clear_restore_pending(h);
+        h->physical_down=0;
+        clear_controls(h,now); twx_presentation_reset(&h->presentation);
+        h->guest_cc=h->calls=h->native_boundaries=0;
+        h->stopped=false; h->error=TWX_HOST_OK; h->refused=false;
+        return true;
+    }
+    if(down && scancode==SDL_SCANCODE_F7) {
+        return resume_state(h);
+    }
+    if(down && scancode==SDL_SCANCODE_F6) {
+        uint8_t bytes[TWX_HOST_STATE_SIZE_MAX];
+        size_t size=0,written=0;
+        bool ok=twx_machine_snapshot_size(h->machine,&size)==TWX_OK &&
+            size==TWX_HOST_STATE_SIZE_CURRENT && size<=sizeof bytes &&
+            twx_machine_save_snapshot(h->machine,bytes,sizeof bytes,&written)==TWX_OK &&
+            written==size;
+        char *owned_directory=NULL;
+        const char *directory=ok?state_directory(h,&owned_directory):NULL;
+        if(ok) ok=directory!=NULL;
+        if(ok) ok=twx_state_file_write(directory,bytes,size,h->state_ops);
+        SDL_free(owned_directory);
+        h->refused=false;
+        h->state_action=ok?TWX_HOST_STATE_SAVED:TWX_HOST_STATE_SAVE_FAILED;
+        return true;
+    }
+
+    uint8_t bit=0;
+    bool *control=mapped_control(&h->input,scancode,&bit);
+    if(control) {
+        if(down) {
+            if(h->physical_down&bit) return true;
+            h->physical_down|=bit;
+        } else {
+            if(!(h->physical_down&bit)) return true;
+            h->physical_down&=(uint8_t)~bit;
+            if(h->held_key_suppression&bit) {
+                h->held_key_suppression&=(uint8_t)~bit;
+                return true;
+            }
+        }
+        if(h->paused) return true;
+        *control=down;
+    }
+    return true;
+}
+void twx_host_focus(twx_host *h,bool gained,uint64_t now)
+{
+    h->state_action=TWX_HOST_STATE_NONE;
+    if(!gained) { h->paused=true; h->focus_lost=true; h->refused=false; clear_controls(h,now); }
+}
+const char *twx_host_title(const twx_host *h)
+{
+    if(h->state_action==TWX_HOST_STATE_SAVED) return "twentysixhundo — State saved";
+    if(h->state_action==TWX_HOST_STATE_SAVE_FAILED) return "twentysixhundo — Save failed; previous state kept";
+    if(h->state_action==TWX_HOST_STATE_RESUMED) return "twentysixhundo — State resumed";
+    if(h->state_action==TWX_HOST_STATE_MISSING) return "twentysixhundo — No saved state — press F6 to save";
+    if(h->state_action==TWX_HOST_STATE_RESUME_FAILED) return "twentysixhundo — Resume refused; game unchanged";
+    if(h->refused) return "twentysixhundo — ROM replacement refused.";
+    if(h->focus_lost) return "twentysixhundo — Paused after focus loss — press P to resume";
+    return h->paused?"twentysixhundo — Paused — press P to resume":"twentysixhundo — Running";
+}
+const char *twx_host_error_message(twx_host_error e)
+{
+    switch(e) {
+    case TWX_HOST_UNSUPPORTED: return "Guest stopped: unsupported execution. Use a supported ROM for the selected board.";
+    case TWX_HOST_FAULT: return "Guest stopped: guest fault. Restart with the admitted NTSC ROM; retain this error if it repeats.";
+    case TWX_HOST_NO_PROGRESS: return "Guest stopped: no progress. Restart the host; retain this error if it repeats.";
+    case TWX_HOST_ORACLE_MISMATCH: return "Host stopped: invalid native output. Restart the host; retain this error if it repeats.";
+    case TWX_HOST_CLOCK_FAILURE: return "Host stopped: monotonic clock failed or reversed. Restart the host.";
+    default: return "Host stopped: native operation failed. Restart the host; retain this error if it repeats.";
+    }
+}
+void twx_host_rebase(twx_host *h, uint64_t now)
+{
+    h->now_ns = now; h->clock_initialized = true; h->debt = h->remainder = 0;
+}
+bool twx_host_clock(twx_host *h, uint64_t now)
+{
+    if (!h->clock_initialized || h->paused) { twx_host_rebase(h, now); return true; }
+    if (now < h->now_ns || h->remainder>=UINT64_C(11000000000)) return stop(h,TWX_HOST_CLOCK_FAILURE);
+    uint64_t delta = now - h->now_ns; h->now_ns = now;
+    if (delta > 100000000) {
+        if(h->overruns==UINT64_MAX) return stop(h,TWX_HOST_CLOCK_FAILURE);
+        ++h->overruns; twx_host_rebase(h, now); twx_pcm_reset(&h->presentation); ++h->audio_epoch; return true;
+    }
+    uint64_t numerator = h->remainder + delta * 39375000;
+    uint64_t entitlement=numerator/UINT64_C(11000000000);
+    if(h->debt>UINT64_MAX-entitlement) return stop(h,TWX_HOST_CLOCK_FAILURE);
+    h->debt += entitlement;
+    h->remainder = numerator % 11000000000ULL;
+    if (h->debt > 357954) {
+        if(h->overruns==UINT64_MAX) return stop(h,TWX_HOST_CLOCK_FAILURE);
+        ++h->overruns; twx_host_rebase(h, now); twx_pcm_reset(&h->presentation); ++h->audio_epoch;
+    }
+    return true;
+}
+bool twx_host_turn(twx_host *h,const twx_turn_ops *ops)
+{
+    if(!ops || !ops->now_ns || !ops->frequency || !ops->events || !ops->audio ||
+        !ops->sleep_ns || !ops->frequency(ops->context)) return stop(h,TWX_HOST_CLOCK_FAILURE);
+    if(h->stopped)return false;
+    if(!ops->events(ops->context,h))return false;
+    if(h->quit)return true;
+    if(!twx_host_clock(h,ops->now_ns(ops->context)))return false;
+    if(!ops->audio(ops->context,h,false))return false;
+    for(unsigned chunk=0;chunk<4 && h->debt && !h->quit;++chunk) {
+        if(!ops->events(ops->context,h))return false;
+        if(h->quit || h->paused || !h->debt)break;
+        uint64_t budget=h->debt>TWX_HOST_CHUNK?TWX_HOST_CHUNK:h->debt;
+        if(!twx_host_advance(h,budget)) {
+            /* A truthful stopped prefix has already been parsed. Discard all
+             * pending PCM and notify the device path before returning. */
+            (void)ops->audio(ops->context,h,false);return false;
+        }
+        h->debt-=budget;
+        if(!ops->audio(ops->context,h,true))return false;
+    }
+    if(!h->debt && !h->quit)ops->sleep_ns(ops->context,2000000);
+    return true;
+}
+void twx_host_close(twx_host *h)
+{
+    twx_machine_destroy(h->machine); h->machine = NULL;
+}

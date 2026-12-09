@@ -1,0 +1,125 @@
+cmake_minimum_required(VERSION 3.21)
+project(twentysixhundo VERSION 0.3.0 LANGUAGES C)
+
+include(CTest)
+include(CMakePackageConfigHelpers)
+
+option(TWX_ENABLE_SANITIZERS
+  "Build the core and test executables with AddressSanitizer and UBSan"
+  OFF
+)
+set(TWX_SANITIZER_COMPILE_OPTIONS "")
+set(TWX_SANITIZER_LINK_OPTIONS "")
+if(TWX_ENABLE_SANITIZERS)
+  if(NOT CMAKE_C_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
+    message(FATAL_ERROR
+      "TWX_ENABLE_SANITIZERS=ON is unsupported with C compiler "
+      "${CMAKE_C_COMPILER_ID}; use a GNU or Clang-family compiler")
+  endif()
+  include(CheckCCompilerFlag)
+  set(CMAKE_REQUIRED_LINK_OPTIONS -fsanitize=address,undefined)
+  check_c_compiler_flag("-fsanitize=address,undefined"
+    TWX_HAS_ADDRESS_AND_UNDEFINED_SANITIZERS)
+  unset(CMAKE_REQUIRED_LINK_OPTIONS)
+  if(NOT TWX_HAS_ADDRESS_AND_UNDEFINED_SANITIZERS)
+    message(FATAL_ERROR
+      "TWX_ENABLE_SANITIZERS=ON is unsupported because ${CMAKE_C_COMPILER_ID} "
+      "cannot compile and link with -fsanitize=address,undefined")
+  endif()
+  set(TWX_SANITIZER_COMPILE_OPTIONS
+    -fsanitize=address,undefined
+    -fno-omit-frame-pointer
+  )
+  set(TWX_SANITIZER_LINK_OPTIONS -fsanitize=address,undefined)
+endif()
+
+set(TWX_CORE_SOURCES
+  src/twx_api.c
+  src/sha256.c
+  src/cartridge_4k.c
+  src/machine.c
+  src/cpu6507.c
+  src/bus.c
+  src/tia.c
+  src/riot.c
+  src/snapshot.c
+)
+
+add_library(twentysixhundo STATIC ${TWX_CORE_SOURCES})
+add_library(twentysixhundo::core ALIAS twentysixhundo)
+set_target_properties(twentysixhundo PROPERTIES
+  EXPORT_NAME core
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO
+  POSITION_INDEPENDENT_CODE YES
+)
+target_include_directories(twentysixhundo PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include>
+)
+if(TWX_ENABLE_SANITIZERS)
+  target_compile_options(twentysixhundo PRIVATE
+    ${TWX_SANITIZER_COMPILE_OPTIONS})
+endif()
+
+if(BUILD_TESTING)
+  add_library(twx_test_core STATIC ${TWX_CORE_SOURCES})
+  target_include_directories(twx_test_core PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+  )
+  target_compile_definitions(twx_test_core PRIVATE TWX_TEST_TRACE=1)
+  if(TWX_ENABLE_SANITIZERS)
+    target_compile_options(twx_test_core PRIVATE
+      ${TWX_SANITIZER_COMPILE_OPTIONS})
+  endif()
+  set_target_properties(twx_test_core PROPERTIES
+    C_STANDARD 17
+    C_STANDARD_REQUIRED YES
+    C_EXTENSIONS NO
+  )
+
+  add_executable(diagnostic_recipe tests/fixtures/diagnostic_recipe.c)
+  set_target_properties(diagnostic_recipe PROPERTIES
+    C_STANDARD 17
+    C_STANDARD_REQUIRED YES
+    C_EXTENSIONS NO
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+    RUNTIME_OUTPUT_DIRECTORY_DEBUG "${CMAKE_BINARY_DIR}/bin"
+    RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/bin"
+    RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO "${CMAKE_BINARY_DIR}/bin"
+    RUNTIME_OUTPUT_DIRECTORY_MINSIZEREL "${CMAKE_BINARY_DIR}/bin"
+  )
+  if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/CMakeLists.txt")
+    add_subdirectory(tests)
+  endif()
+endif()
+
+install(TARGETS twentysixhundo
+  EXPORT twentysixhundoTargets
+  ARCHIVE DESTINATION lib
+  INCLUDES DESTINATION include
+)
+install(DIRECTORY include/ DESTINATION include)
+install(EXPORT twentysixhundoTargets
+  FILE twentysixhundoTargets.cmake
+  NAMESPACE twentysixhundo::
+  DESTINATION lib/cmake/twentysixhundo
+)
+
+configure_package_config_file(
+  "${CMAKE_CURRENT_SOURCE_DIR}/cmake/twentysixhundoConfig.cmake.in"
+  "${CMAKE_CURRENT_BINARY_DIR}/twentysixhundoConfig.cmake"
+  INSTALL_DESTINATION lib/cmake/twentysixhundo
+)
+write_basic_package_version_file(
+  "${CMAKE_CURRENT_BINARY_DIR}/twentysixhundoConfigVersion.cmake"
+  VERSION ${PROJECT_VERSION}
+  COMPATIBILITY ExactVersion
+)
+install(FILES
+  "${CMAKE_CURRENT_BINARY_DIR}/twentysixhundoConfig.cmake"
+  "${CMAKE_CURRENT_BINARY_DIR}/twentysixhundoConfigVersion.cmake"
+  DESTINATION lib/cmake/twentysixhundo
+)

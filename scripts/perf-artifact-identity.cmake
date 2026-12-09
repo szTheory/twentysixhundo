@@ -1,0 +1,31 @@
+cmake_minimum_required(VERSION 3.21)
+# Compare public preprocessed source, so trace-only additions may reuse the
+# same production archive while a real core/header change refuses stale work.
+function(twx_perf_production_identity COMPILER OUTPUT)
+  set(IDENTITY "")
+  foreach(SOURCE src/twx_api.c src/cartridge_4k.c src/machine.c src/cpu6507.c src/bus.c src/tia.c src/riot.c)
+    execute_process(COMMAND "${COMPILER}" -E -P -std=c17 -DNDEBUG -fPIC
+      "-I${TWX_PROJECT_ROOT}/include" "-I${TWX_PROJECT_ROOT}/src" "${TWX_PROJECT_ROOT}/${SOURCE}"
+      RESULT_VARIABLE RESULT OUTPUT_VARIABLE TEXT ERROR_VARIABLE ERROR TIMEOUT 90)
+    if(NOT RESULT STREQUAL "0")
+      message(FATAL_ERROR "PERF_IDENTITY_FAILURE: public source preprocessing failed")
+    endif()
+    string(SHA256 HASH "${TEXT}")
+    string(APPEND IDENTITY "${SOURCE} sha256=${HASH}\n")
+  endforeach()
+  set(${OUTPUT} "${IDENTITY}" PARENT_SCOPE)
+endfunction()
+
+function(twx_perf_check_identity PATH ACTUAL)
+  if(NOT EXISTS "${PATH}" OR IS_SYMLINK "${PATH}")
+    message(FATAL_ERROR "PERF_STALE_HANDOFF: missing/symlink source identity")
+  endif()
+  file(SIZE "${PATH}" SIZE)
+  if(SIZE GREATER 8192)
+    message(FATAL_ERROR "PERF_STALE_HANDOFF: oversized identity")
+  endif()
+  file(READ "${PATH}" EXPECTED)
+  if(NOT EXPECTED STREQUAL ACTUAL)
+    message(FATAL_ERROR "PERF_STALE_HANDOFF: production source or artifact changed; start a fresh receipt")
+  endif()
+endfunction()

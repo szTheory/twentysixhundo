@@ -1,0 +1,948 @@
+add_executable(fixture_rebuild machine/test_fixture_rebuild.c)
+set_target_properties(fixture_rebuild PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO
+)
+target_link_libraries(fixture_rebuild PRIVATE twentysixhundo::core)
+
+function(twx_enable_test_sanitizers target_name)
+  if(TWX_ENABLE_SANITIZERS)
+    target_compile_options(${target_name} PRIVATE
+      ${TWX_SANITIZER_COMPILE_OPTIONS})
+    target_link_options(${target_name} PRIVATE
+      ${TWX_SANITIZER_LINK_OPTIONS})
+  endif()
+endfunction()
+twx_enable_test_sanitizers(fixture_rebuild)
+
+add_executable(fixture_layout_validation
+  unit/test_fixture_layout_validation.c
+  fixtures/diagnostic_recipe.c
+)
+set_target_properties(fixture_layout_validation PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO
+)
+target_include_directories(fixture_layout_validation PRIVATE
+  "${PROJECT_SOURCE_DIR}/tests/fixtures"
+)
+target_compile_definitions(fixture_layout_validation PRIVATE
+  TWX_FIXTURE_NO_MAIN=1
+)
+twx_enable_test_sanitizers(fixture_layout_validation)
+add_test(NAME fixture_layout_validation COMMAND fixture_layout_validation)
+set_tests_properties(fixture_layout_validation PROPERTIES TIMEOUT 10)
+
+add_executable(fseries_fixture_layout
+  unit/test_fseries_fixture_layout.c
+  fixtures/diagnostic_recipe.c
+)
+set_target_properties(fseries_fixture_layout PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO
+)
+target_include_directories(fseries_fixture_layout PRIVATE
+  "${PROJECT_SOURCE_DIR}/tests/fixtures"
+)
+target_compile_definitions(fseries_fixture_layout PRIVATE
+  TWX_FIXTURE_NO_MAIN=1
+)
+twx_enable_test_sanitizers(fseries_fixture_layout)
+add_test(NAME fseries_fixture_layout COMMAND fseries_fixture_layout)
+set_tests_properties(fseries_fixture_layout PROPERTIES TIMEOUT 10)
+add_test(NAME fseries_fixture_layout_wrong_expectation
+  COMMAND fseries_fixture_layout --wrong-expectation)
+set_tests_properties(fseries_fixture_layout_wrong_expectation PROPERTIES
+  TIMEOUT 10
+  PASS_REGULAR_EXPRESSION "ORACLE_MISMATCH: fseries layout")
+
+set(TWX_FIXTURE_REBUILD_ROOT
+  "${CMAKE_CURRENT_BINARY_DIR}/fixture rebuild $(touch shell-injection-marker)")
+file(MAKE_DIRECTORY "${TWX_FIXTURE_REBUILD_ROOT}")
+add_test(NAME fixture_rebuild
+  COMMAND "${CMAKE_COMMAND}"
+    "-DTWX_FIXTURE_REBUILD_ROOT=${TWX_FIXTURE_REBUILD_ROOT}"
+    "-DTWX_FIXTURE_BUILDER=$<TARGET_FILE:diagnostic_recipe>"
+    "-DTWX_FIXTURE_CHECKER=$<TARGET_FILE:fixture_rebuild>"
+    "-DTWX_FIXTURE_LAYOUT_TEST=$<TARGET_FILE:fixture_layout_validation>"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/fixture_rebuild.cmake"
+)
+set_tests_properties(fixture_rebuild PROPERTIES
+  WORKING_DIRECTORY "${TWX_FIXTURE_REBUILD_ROOT}"
+  TIMEOUT 10
+)
+
+add_test(NAME game2048_content
+  COMMAND "${CMAKE_COMMAND}"
+    "-DTWX_GAME2048_CONTROL=verify"
+    "-DTWX_GAME2048_REPORT=${TWX_GAME2048_REPORT}"
+    -P "${PROJECT_SOURCE_DIR}/tests/game2048_content_controls.cmake"
+)
+set_tests_properties(game2048_content PROPERTIES TIMEOUT 30)
+
+add_test(NAME game2048_replay_static
+  COMMAND "${CMAKE_COMMAND}"
+    "-DTWX_DASM_ARCHIVE=${TWX_DASM_ARCHIVE}"
+    "-DTWX_GAME2048_ADMISSION_REPORT=${TWX_GAME2048_REPORT}"
+    "-DTWX_GAME2048_LISTING=${TWX_GAME2048_LISTING}"
+    "-DTWX_DASM_EXECUTABLE=${TWX_GAME2048_TOOL}"
+    "-DTWX_DASM_PROVENANCE=${TWX_GAME2048_PROVENANCE}"
+    -P "${PROJECT_SOURCE_DIR}/tests/game2048_replay_controls.cmake")
+set_tests_properties(game2048_replay_static PROPERTIES TIMEOUT 30)
+add_test(NAME game2048_oracle
+  COMMAND "${CMAKE_COMMAND}"
+    -P "${PROJECT_SOURCE_DIR}/tests/game2048_oracle_check.cmake")
+set_tests_properties(game2048_oracle PROPERTIES TIMEOUT 60)
+
+add_test(NAME game2048_scenarios
+  COMMAND "${CMAKE_COMMAND}" "-DTWX_SCENARIO_CONTROL_CASE=verify"
+    "-DTWX_GAME2048_ROOT=${PROJECT_SOURCE_DIR}"
+    "-DTWX_DASM_ARCHIVE=${TWX_DASM_ARCHIVE}"
+    "-DTWX_SCENARIO_REPORT=${TWX_SCENARIO_REPORT}"
+    -P "${PROJECT_SOURCE_DIR}/tests/game2048_scenario_controls.cmake")
+add_test(NAME game2048_scenario_controls
+  COMMAND "${CMAKE_COMMAND}" "-DTWX_GAME2048_ROOT=${PROJECT_SOURCE_DIR}"
+    "-DTWX_DASM_ARCHIVE=${TWX_DASM_ARCHIVE}"
+    "-DTWX_SCENARIO_REPORT=${TWX_SCENARIO_REPORT}"
+    -P "${PROJECT_SOURCE_DIR}/tests/game2048_scenario_controls.cmake")
+set_tests_properties(game2048_scenarios game2048_scenario_controls PROPERTIES TIMEOUT 30)
+
+add_test(NAME game2048_content_controls
+  COMMAND "${CMAKE_COMMAND}"
+    "-DTWX_GAME2048_CONTROL=all"
+    "-DTWX_GAME2048_ROOT=${PROJECT_SOURCE_DIR}"
+    "-DTWX_GAME2048_TOOL=${TWX_GAME2048_TOOL}"
+    "-DTWX_GAME2048_PROVENANCE=${TWX_GAME2048_PROVENANCE}"
+    "-DTWX_GAME2048_REFERENCE_IMAGE=${TWX_GAME2048_IMAGE}"
+    "-DTWX_GAME2048_REFERENCE_LISTING=${TWX_GAME2048_LISTING}"
+    "-DTWX_GAME2048_REFERENCE_SYMBOLS=${TWX_GAME2048_SYMBOLS}"
+    "-DTWX_GAME2048_CONTROLS_ROOT=${TWX_GAME2048_CONTROLS_ROOT}"
+    -P "${PROJECT_SOURCE_DIR}/tests/game2048_content_controls.cmake"
+)
+set_tests_properties(game2048_content_controls PROPERTIES TIMEOUT 30)
+
+add_test(NAME f8game_content
+  COMMAND "${CMAKE_COMMAND}"
+    "-DTWX_F8GAME_CONTROL=verify"
+    "-DTWX_F8GAME_REPORT=${TWX_F8GAME_REPORT}"
+    "-DTWX_F8GAME_ROOT=${PROJECT_SOURCE_DIR}"
+    -P "${PROJECT_SOURCE_DIR}/tests/f8game_content_controls.cmake"
+)
+set_tests_properties(f8game_content PROPERTIES TIMEOUT 30)
+
+add_test(NAME f8game_content_controls
+  COMMAND "${CMAKE_COMMAND}"
+    "-DTWX_F8GAME_CONTROL=all"
+    "-DTWX_F8GAME_ROOT=${PROJECT_SOURCE_DIR}"
+    "-DTWX_F8GAME_TOOL=${TWX_GAME2048_TOOL}"
+    "-DTWX_F8GAME_PROVENANCE=${TWX_GAME2048_PROVENANCE}"
+    "-DTWX_F8GAME_REFERENCE_IMAGE=${TWX_F8GAME_IMAGE}"
+    "-DTWX_F8GAME_REFERENCE_SYMBOLS=${TWX_F8GAME_SYMBOLS}"
+    "-DTWX_F8GAME_CONTROLS_ROOT=${TWX_F8GAME_CONTROLS_ROOT}"
+    -P "${PROJECT_SOURCE_DIR}/tests/f8game_content_controls.cmake"
+)
+set_tests_properties(f8game_content_controls PROPERTIES TIMEOUT 60)
+
+add_test(NAME provision_dasm_controls
+  COMMAND "${CMAKE_COMMAND}"
+    "-DTWX_PROVISION_CONTROL=verify"
+    "-DTWX_PROVISION_REPORT=${TWX_DASM_PROVISION_REPORT}"
+    -P "${PROJECT_SOURCE_DIR}/tests/provision_dasm_controls.cmake"
+)
+set_tests_properties(provision_dasm_controls PROPERTIES TIMEOUT 10)
+
+add_executable(cpu_bus_oracle unit/test_cpu_bus_oracle.c)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/unit/test_cpu_bus_oracle.c"
+)
+file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/unit/test_cpu_bus_oracle.c"
+  TWX_CPU_ORACLE_SOURCE_SHA256
+)
+set_target_properties(cpu_bus_oracle PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO
+)
+target_compile_definitions(cpu_bus_oracle PRIVATE
+  TWX_TEST_TRACE=1
+  TWX_ORACLE_SOURCE_SHA256="${TWX_CPU_ORACLE_SOURCE_SHA256}"
+)
+target_link_libraries(cpu_bus_oracle PRIVATE twx_test_core)
+twx_enable_test_sanitizers(cpu_bus_oracle)
+add_test(NAME cpu_bus_oracle COMMAND cpu_bus_oracle)
+set_tests_properties(cpu_bus_oracle PROPERTIES TIMEOUT 10)
+add_test(NAME cpu_bus_oracle_wrong_cycle
+  COMMAND cpu_bus_oracle --wrong-cycle
+)
+set_tests_properties(cpu_bus_oracle_wrong_cycle PROPERTIES
+  TIMEOUT 10
+  PASS_REGULAR_EXPRESSION "ORACLE_MISMATCH"
+)
+
+add_executable(cpu_edge_vectors unit/test_cpu_edge_vectors.c)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/unit/test_cpu_edge_vectors.c"
+)
+file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/unit/test_cpu_edge_vectors.c"
+  TWX_CPU_EDGE_SOURCE_SHA256
+)
+set_target_properties(cpu_edge_vectors PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO
+)
+target_compile_definitions(cpu_edge_vectors PRIVATE
+  TWX_TEST_TRACE=1
+  TWX_EDGE_SOURCE_SHA256="${TWX_CPU_EDGE_SOURCE_SHA256}"
+)
+target_link_libraries(cpu_edge_vectors PRIVATE twx_test_core)
+twx_enable_test_sanitizers(cpu_edge_vectors)
+add_test(NAME cpu_edge_vectors COMMAND cpu_edge_vectors)
+set_tests_properties(cpu_edge_vectors PROPERTIES
+  TIMEOUT 10
+  FAIL_REGULAR_EXPRESSION "not ok"
+)
+# Each control perturbs the field its vector exists to discriminate; the
+# regex pins that field so a control cannot pass for an unrelated reason.
+foreach(TWX_EDGE_PAIR IN ITEMS
+    "brk_vector_fold|trace\\[9\\]\\.address"
+    "jmp_indirect_wrap_fold|trace\\[4\\]\\.address"
+    "izx_wrap_and_fold|trace\\[3\\]\\.address"
+    "stack_fold_pha|trace\\[2\\]\\.address"
+    "rmw_abs_hotspot_order|trace\\[4\\]\\.value"
+    "rmw_absx_page_cross|trace\\[3\\]\\.address"
+    "rmw_ram_mirror|trace\\[4\\]\\.value"
+)
+  string(REPLACE "|" ";" TWX_EDGE_PAIR_LIST "${TWX_EDGE_PAIR}")
+  list(GET TWX_EDGE_PAIR_LIST 0 TWX_EDGE_VECTOR)
+  list(GET TWX_EDGE_PAIR_LIST 1 TWX_EDGE_FIELD)
+  add_test(NAME cpu_edge_vectors_wrong_${TWX_EDGE_VECTOR}
+    COMMAND cpu_edge_vectors --control=${TWX_EDGE_VECTOR}
+  )
+  set_tests_properties(cpu_edge_vectors_wrong_${TWX_EDGE_VECTOR} PROPERTIES
+    TIMEOUT 10
+    PASS_REGULAR_EXPRESSION "ORACLE_MISMATCH: ${TWX_EDGE_VECTOR} field=${TWX_EDGE_FIELD}"
+  )
+endforeach()
+
+add_executable(cpu_2048 unit/test_cpu_2048.c)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/unit/test_cpu_2048.c"
+)
+file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/unit/test_cpu_2048.c"
+  TWX_CPU_2048_SOURCE_SHA256
+)
+set_target_properties(cpu_2048 PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO
+)
+target_compile_definitions(cpu_2048 PRIVATE
+  TWX_TEST_TRACE=1
+  TWX_CPU_2048_SOURCE_SHA256="${TWX_CPU_2048_SOURCE_SHA256}"
+)
+target_link_libraries(cpu_2048 PRIVATE twx_test_core)
+twx_enable_test_sanitizers(cpu_2048)
+add_test(NAME cpu_2048_direct COMMAND cpu_2048)
+set_tests_properties(cpu_2048_direct PROPERTIES TIMEOUT 10)
+add_test(NAME cpu_2048_indexed COMMAND cpu_2048 --case=indexed)
+set_tests_properties(cpu_2048_indexed PROPERTIES TIMEOUT 10)
+add_test(NAME cpu_2048_floor
+  COMMAND "${CMAKE_COMMAND}"
+    "-DTWX_CPU_2048_EXECUTABLE=$<TARGET_FILE:cpu_2048>"
+    "-DTWX_CPU_MANIFEST=${PROJECT_SOURCE_DIR}/tests/fixtures/game2048/cpu-manifest.json"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/cpu_2048_floor.cmake"
+)
+set_tests_properties(cpu_2048_floor PROPERTIES TIMEOUT 10)
+add_test(NAME cpu_2048_direct_wrong_result
+  COMMAND cpu_2048 --control=wrong-result
+)
+set_tests_properties(cpu_2048_direct_wrong_result PROPERTIES
+  TIMEOUT 10
+  PASS_REGULAR_EXPRESSION "ORACLE_MISMATCH: ADC immediate binary overflow"
+)
+add_test(NAME cpu_2048_direct_wrong_cycle
+  COMMAND cpu_2048 --control=wrong-cycle
+)
+set_tests_properties(cpu_2048_direct_wrong_cycle PROPERTIES
+  TIMEOUT 10
+  PASS_REGULAR_EXPRESSION "ORACLE_MISMATCH: ADC immediate binary overflow"
+)
+add_test(NAME cpu_2048_controls
+  COMMAND "${CMAKE_COMMAND}"
+    "-DTWX_CPU_2048_EXECUTABLE=$<TARGET_FILE:cpu_2048>"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/cpu_2048_controls.cmake"
+)
+set_tests_properties(cpu_2048_controls PROPERTIES TIMEOUT 10)
+
+add_executable(cartridge_2k unit/test_cartridge_2k.c)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/unit/test_cartridge_2k.c"
+)
+file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/unit/test_cartridge_2k.c"
+  TWX_CARTRIDGE_2K_SOURCE_SHA256
+)
+set_target_properties(cartridge_2k PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO
+)
+target_compile_definitions(cartridge_2k PRIVATE
+  TWX_TEST_TRACE=1
+  TWX_CARTRIDGE_2K_SOURCE_SHA256="${TWX_CARTRIDGE_2K_SOURCE_SHA256}"
+)
+target_link_libraries(cartridge_2k PRIVATE twx_test_core)
+twx_enable_test_sanitizers(cartridge_2k)
+add_test(NAME cartridge_2k COMMAND cartridge_2k)
+set_tests_properties(cartridge_2k PROPERTIES TIMEOUT 10)
+add_test(NAME cartridge_2k_wrong_marker COMMAND cartridge_2k --wrong-marker)
+set_tests_properties(cartridge_2k_wrong_marker PROPERTIES
+  TIMEOUT 10
+  PASS_REGULAR_EXPRESSION "ORACLE_MISMATCH: guest startup marker"
+)
+
+add_executable(f8game_oracle unit/test_f8game_oracle.c)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/unit/test_f8game_oracle.c"
+  "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/f8game_oracle.h"
+  "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/f8game_expectations.h"
+)
+set_target_properties(f8game_oracle PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO
+)
+target_include_directories(f8game_oracle PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+)
+twx_enable_test_sanitizers(f8game_oracle)
+add_test(NAME f8game_oracle COMMAND f8game_oracle)
+set_tests_properties(f8game_oracle PROPERTIES
+  TIMEOUT 10
+  PASS_REGULAR_EXPRESSION "F8GAME_ORACLE_PASS"
+)
+add_test(NAME f8game_oracle_wrong_expectation
+  COMMAND f8game_oracle --wrong-expectation)
+set_tests_properties(f8game_oracle_wrong_expectation PROPERTIES
+  TIMEOUT 10
+  PASS_REGULAR_EXPRESSION "ORACLE_MISMATCH: f8game anchor"
+)
+add_test(NAME f8game_oracle_wrong_picture
+  COMMAND f8game_oracle --wrong-picture)
+set_tests_properties(f8game_oracle_wrong_picture PROPERTIES
+  TIMEOUT 10
+  PASS_REGULAR_EXPRESSION "ORACLE_MISMATCH: f8game picture"
+)
+
+add_executable(beacon_relay_model unit/test_beacon_relay_model.c)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/unit/test_beacon_relay_model.c"
+  "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/beacon_relay/route_contract.h"
+  "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/beacon_relay/route_model.h"
+)
+set_target_properties(beacon_relay_model PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO
+)
+target_include_directories(beacon_relay_model PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/beacon_relay"
+)
+twx_enable_test_sanitizers(beacon_relay_model)
+add_test(NAME beacon_relay_model COMMAND beacon_relay_model)
+set_tests_properties(beacon_relay_model PROPERTIES
+  TIMEOUT 10
+  PASS_REGULAR_EXPRESSION "BEACON_MODEL_PASS: f6-16k and f4-32k routes, raster and PCM anchors"
+  FAIL_REGULAR_EXPRESSION "BEACON_MODEL_FAIL|ORACLE_MISMATCH"
+)
+foreach(TWX_BEACON_CONTROL IN ITEMS
+    "state|beacon state field=cursor"
+    "raster|beacon raster field=first_collection_pixel"
+    "pcm|beacon pcm field=row140_sample")
+  string(REPLACE "|" ";" TWX_BEACON_CONTROL_LIST "${TWX_BEACON_CONTROL}")
+  list(GET TWX_BEACON_CONTROL_LIST 0 TWX_BEACON_CONTROL_NAME)
+  list(GET TWX_BEACON_CONTROL_LIST 1 TWX_BEACON_CONTROL_DIAGNOSTIC)
+  add_test(NAME beacon_relay_model_wrong_${TWX_BEACON_CONTROL_NAME}
+    COMMAND "${CMAKE_COMMAND}"
+      "-DTWX_BEACON_MODEL_EXECUTABLE=$<TARGET_FILE:beacon_relay_model>"
+      "-DTWX_BEACON_MODEL_CONTROL=${TWX_BEACON_CONTROL_NAME}"
+      "-DTWX_BEACON_MODEL_EXPECTED_DIAGNOSTIC=${TWX_BEACON_CONTROL_DIAGNOSTIC}"
+      -P "${PROJECT_SOURCE_DIR}/tests/beacon_relay_model_control.cmake")
+  set_tests_properties(beacon_relay_model_wrong_${TWX_BEACON_CONTROL_NAME}
+    PROPERTIES
+      TIMEOUT 10)
+endforeach()
+
+add_test(NAME beacon_live_rows_independence
+  COMMAND "${CMAKE_COMMAND}"
+    "-DTWX_BEACON_LIVE_BASELINE=706798828fcf3eb50a311d738e1a1dcd201ab0bd"
+    "-DTWX_BEACON_LIVE_COMMIT=06d4b4167710d4b07e2eaf72aaf6aaf7f7c5d6a9"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/beacon_live_rows_independence.cmake")
+set_tests_properties(beacon_live_rows_independence PROPERTIES
+  TIMEOUT 10
+  PASS_REGULAR_EXPRESSION "BEACON_LIVE_ROWS_INDEPENDENCE_PASS"
+  FAIL_REGULAR_EXPRESSION "BEACON_LIVE_ROWS_INDEPENDENCE_FAIL"
+)
+
+add_executable(tia_object_model machine/test_tia_object_model.c)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/machine/test_tia_object_model.c"
+  "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/tia_object_model.h"
+  "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/tia_object_anchors.h"
+  "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/tia_object_scenarios.h"
+)
+set_target_properties(tia_object_model PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO
+)
+target_include_directories(tia_object_model PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+)
+file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/tia_object_model.h"
+  TWX_TIA_OBJECT_MODEL_SHA256)
+file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/tia_object_anchors.h"
+  TWX_TIA_OBJECT_ANCHORS_SHA256)
+file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/tia_object_scenarios.h"
+  TWX_TIA_OBJECT_SCENARIOS_SHA256)
+target_compile_definitions(tia_object_model PRIVATE
+  TWX_TIA_OBJECT_MODEL_SHA256="${TWX_TIA_OBJECT_MODEL_SHA256}"
+  TWX_TIA_OBJECT_ANCHORS_SHA256="${TWX_TIA_OBJECT_ANCHORS_SHA256}"
+  TWX_TIA_OBJECT_SCENARIOS_SHA256="${TWX_TIA_OBJECT_SCENARIOS_SHA256}"
+)
+twx_enable_test_sanitizers(tia_object_model)
+add_test(NAME tia_object_model_freeze
+  COMMAND "${CMAKE_COMMAND}"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/tia_object_model_freeze.cmake")
+set_tests_properties(tia_object_model_freeze PROPERTIES TIMEOUT 5)
+add_test(NAME tia_object_model COMMAND tia_object_model)
+set_tests_properties(tia_object_model PROPERTIES
+  TIMEOUT 10
+  PASS_REGULAR_EXPRESSION "TIA_OBJECT_MODEL_PASS"
+  FAIL_REGULAR_EXPRESSION "TIA_OBJECT_MODEL_FAIL|ORACLE_MISMATCH"
+  DEPENDS tia_object_model_freeze
+)
+add_test(NAME tia_object_model_controls COMMAND tia_object_model --controls)
+set_tests_properties(tia_object_model_controls PROPERTIES
+  TIMEOUT 10
+  PASS_REGULAR_EXPRESSION "TIA_OBJECT_MODEL_CONTROLS_PASS"
+  FAIL_REGULAR_EXPRESSION "CONTROL_ACCEPTED"
+  DEPENDS tia_object_model_freeze
+)
+add_test(NAME tia_object_model_independence
+  COMMAND "${CMAKE_COMMAND}"
+    "-DTWX_TIA_OBJECT_BASELINE=c3857fffb540ba680ccdbce8f94f888d528c91f8"
+    "-DTWX_TIA_OBJECT_MODEL_COMMIT=56eda425d5648658681874afc1c507cd678d9614"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/tia_object_model_independence.cmake")
+set_tests_properties(tia_object_model_independence PROPERTIES
+  TIMEOUT 10
+  PASS_REGULAR_EXPRESSION "TIA_OBJECT_MODEL_INDEPENDENCE_PASS"
+  FAIL_REGULAR_EXPRESSION "TIA_OBJECT_MODEL_INDEPENDENCE_FAIL"
+)
+
+add_executable(tia_object_compositor machine/test_tia_object_compositor.c)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/machine/test_tia_object_compositor.c"
+  "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/tia_object_model.h"
+  "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/tia_object_anchors.h"
+  "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/tia_object_scenarios.h"
+)
+set_target_properties(tia_object_compositor PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO
+)
+target_include_directories(tia_object_compositor PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+)
+file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/tia_object_model.h"
+  TWX_OBJECT_COMPOSITOR_MODEL_SHA256)
+file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/tia_object_anchors.h"
+  TWX_OBJECT_COMPOSITOR_ANCHORS_SHA256)
+file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/tia_object_scenarios.h"
+  TWX_OBJECT_COMPOSITOR_SCENARIOS_SHA256)
+target_compile_definitions(tia_object_compositor PRIVATE
+  TWX_TIA_OBJECT_MODEL_SHA256="${TWX_OBJECT_COMPOSITOR_MODEL_SHA256}"
+  TWX_TIA_OBJECT_ANCHORS_SHA256="${TWX_OBJECT_COMPOSITOR_ANCHORS_SHA256}"
+  TWX_TIA_OBJECT_SCENARIOS_SHA256="${TWX_OBJECT_COMPOSITOR_SCENARIOS_SHA256}"
+)
+target_link_libraries(tia_object_compositor PRIVATE twx_test_core)
+twx_enable_test_sanitizers(tia_object_compositor)
+add_test(NAME tia_object_compositor COMMAND tia_object_compositor)
+set_tests_properties(tia_object_compositor PROPERTIES
+  TIMEOUT 20
+  PASS_REGULAR_EXPRESSION "TIA_OBJECT_COMPOSITOR_PASS"
+  FAIL_REGULAR_EXPRESSION "TIA_OBJECT_COMPOSITOR_FAIL|ORACLE_MISMATCH"
+)
+add_test(NAME tia_object_compositor_controls
+  COMMAND tia_object_compositor --controls)
+set_tests_properties(tia_object_compositor_controls PROPERTIES
+  TIMEOUT 20
+  PASS_REGULAR_EXPRESSION "TIA_OBJECT_COMPOSITOR_CONTROLS_PASS"
+  FAIL_REGULAR_EXPRESSION "CONTROL_ACCEPTED"
+)
+
+add_executable(beacon_relay_fixture_run machine/test_beacon_relay.c)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/machine/test_beacon_relay.c"
+  "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/beacon_relay/route_contract.h"
+  "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/beacon_relay/route_model.h"
+)
+set_target_properties(beacon_relay_fixture_run PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO
+)
+target_include_directories(beacon_relay_fixture_run PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/beacon_relay"
+)
+target_compile_definitions(beacon_relay_fixture_run PRIVATE TWX_TEST_TRACE=1)
+target_link_libraries(beacon_relay_fixture_run PRIVATE twx_test_core)
+twx_enable_test_sanitizers(beacon_relay_fixture_run)
+add_test(NAME beacon_relay_f6_route
+  COMMAND beacon_relay_fixture_run f6-16k "${TWX_BEACON_F6_IMAGE}")
+add_test(NAME beacon_relay_f4_route
+  COMMAND beacon_relay_fixture_run f4-32k "${TWX_BEACON_F4_IMAGE}")
+set_tests_properties(beacon_relay_f6_route beacon_relay_f4_route PROPERTIES
+  TIMEOUT 120
+  PASS_REGULAR_EXPRESSION "BEACON_ROUTE_PASS"
+  FAIL_REGULAR_EXPRESSION "BEACON_ROUTE_FAIL|ORACLE_MISMATCH|MISSING_OUTPUT|RASTER_MISMATCH|PCM_MISMATCH|AUDIO_MISMATCH|AUDIO_REGISTER_MISMATCH"
+)
+
+add_test(NAME beacon_relay_layout_controls
+  COMMAND "${CMAKE_COMMAND}"
+    "-DTWX_BEACON_CONTROL_ROOT=${TWX_BEACON_LAYOUT_CONTROLS_ROOT}"
+    "-DTWX_BEACON_F6_IMAGE=${TWX_BEACON_F6_IMAGE}"
+    "-DTWX_BEACON_F6_SYMBOLS=${TWX_BEACON_F6_SYMBOLS}"
+    "-DTWX_BEACON_F4_IMAGE=${TWX_BEACON_F4_IMAGE}"
+    "-DTWX_BEACON_F4_SYMBOLS=${TWX_BEACON_F4_SYMBOLS}"
+    -P "${PROJECT_SOURCE_DIR}/tests/beacon_relay_layout_controls.cmake")
+set_tests_properties(beacon_relay_layout_controls PROPERTIES
+  TIMEOUT 120
+  PASS_REGULAR_EXPRESSION "BEACON_LAYOUT_CONTROLS_PASS"
+)
+
+add_test(NAME beacon_relay_content_controls
+  COMMAND "${CMAKE_COMMAND}"
+    "-DTWX_BEACON_CONTROL_ROOT=${TWX_BEACON_CONTENT_CONTROLS_ROOT}"
+    "-DTWX_BEACON_F6_REPORT=${TWX_BEACON_F6_REPORT}"
+    "-DTWX_BEACON_F4_REPORT=${TWX_BEACON_F4_REPORT}"
+    "-DTWX_DASM_EXECUTABLE=${TWX_GAME2048_TOOL}"
+    "-DTWX_DASM_PROVENANCE=${TWX_GAME2048_PROVENANCE}"
+    -P "${PROJECT_SOURCE_DIR}/tests/beacon_relay_content_controls.cmake")
+set_tests_properties(beacon_relay_content_controls PROPERTIES TIMEOUT 120
+  PASS_REGULAR_EXPRESSION "BEACON_CONTENT_CONTROLS_PASS"
+)
+
+add_executable(cartridge_banked unit/test_cartridge_banked.c)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/unit/test_cartridge_banked.c"
+)
+file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/unit/test_cartridge_banked.c"
+  TWX_CARTRIDGE_BANKED_SOURCE_SHA256
+)
+set_target_properties(cartridge_banked PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO
+)
+target_compile_definitions(cartridge_banked PRIVATE
+  TWX_TEST_TRACE=1
+  TWX_BANKED_SOURCE_SHA256="${TWX_CARTRIDGE_BANKED_SOURCE_SHA256}"
+)
+target_link_libraries(cartridge_banked PRIVATE twx_test_core)
+twx_enable_test_sanitizers(cartridge_banked)
+foreach(TWX_BANKED_CASE IN ITEMS tracer info extents hotspots policy cpu_access inspection
+    cycle_value refusal_bank)
+  add_test(NAME cartridge_banked_${TWX_BANKED_CASE}
+    COMMAND cartridge_banked --case=${TWX_BANKED_CASE}
+  )
+  set_tests_properties(cartridge_banked_${TWX_BANKED_CASE} PROPERTIES
+    TIMEOUT 10
+    FAIL_REGULAR_EXPRESSION "not ok"
+  )
+endforeach()
+# Each control perturbs exactly the thing its check exists to catch; the
+# regex pins case and field so a control cannot pass for another reason.
+foreach(TWX_BANKED_TRIPLE IN ITEMS
+    "size_inference|extents|status"
+    "no_tail_zero|extents|tail"
+    "commit_before_validate|extents|image"
+    "hotspot_bound_high|hotspots|neighbor_above"
+    "hotspot_bound_low|hotspots|neighbor_below"
+    "initial_bank|policy|bank"
+    "cpu_expectation|cpu_access|ram"
+    "inspection_switch|inspection|bank"
+    "cycle_value|cycle_value|value"
+    "refusal_bank_reset|refusal_bank|bank"
+)
+  string(REPLACE "|" ";" TWX_BANKED_LIST "${TWX_BANKED_TRIPLE}")
+  list(GET TWX_BANKED_LIST 0 TWX_BANKED_NAME)
+  list(GET TWX_BANKED_LIST 1 TWX_BANKED_CASE)
+  list(GET TWX_BANKED_LIST 2 TWX_BANKED_FIELD)
+  add_test(NAME cartridge_banked_wrong_${TWX_BANKED_NAME}
+    COMMAND cartridge_banked --case=${TWX_BANKED_CASE}
+            --control=${TWX_BANKED_NAME}
+  )
+  set_tests_properties(cartridge_banked_wrong_${TWX_BANKED_NAME} PROPERTIES
+    TIMEOUT 10
+    PASS_REGULAR_EXPRESSION
+      "ORACLE_MISMATCH: ${TWX_BANKED_CASE} field=${TWX_BANKED_FIELD}"
+  )
+endforeach()
+
+add_executable(timed_boot_raster machine/test_timed_boot_raster.c)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/machine/test_timed_boot_raster.c"
+)
+file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/machine/test_timed_boot_raster.c"
+  TWX_TIMED_ORACLE_SOURCE_SHA256
+)
+set_target_properties(timed_boot_raster PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO
+)
+target_compile_definitions(timed_boot_raster PRIVATE
+  TWX_TIMED_ORACLE_SOURCE_SHA256="${TWX_TIMED_ORACLE_SOURCE_SHA256}"
+)
+target_link_libraries(timed_boot_raster PRIVATE twentysixhundo::core)
+twx_enable_test_sanitizers(timed_boot_raster)
+add_test(NAME timed_boot_raster COMMAND timed_boot_raster)
+set_tests_properties(timed_boot_raster PROPERTIES TIMEOUT 10)
+add_test(NAME timed_boot_raster_wrong_edge
+  COMMAND timed_boot_raster --shifted-edge
+)
+set_tests_properties(timed_boot_raster_wrong_edge PROPERTIES
+  TIMEOUT 10
+  PASS_REGULAR_EXPRESSION "ORACLE_MISMATCH"
+)
+
+add_executable(sync_bounds machine/test_sync.c)
+add_executable(tia_compositor machine/test_tia_compositor.c)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/machine/test_tia_compositor.c"
+  "${PROJECT_SOURCE_DIR}/tests/fixtures/beacon_relay/route_model.h")
+file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/machine/test_tia_compositor.c"
+  TWX_COMPOSITOR_SOURCE_SHA256)
+target_compile_definitions(tia_compositor PRIVATE
+  TWX_COMPOSITOR_SOURCE_SHA256="${TWX_COMPOSITOR_SOURCE_SHA256}")
+target_include_directories(tia_compositor PRIVATE
+  "${PROJECT_SOURCE_DIR}/tests/fixtures"
+  "${PROJECT_SOURCE_DIR}/src")
+set_target_properties(tia_compositor PROPERTIES
+  C_STANDARD 17 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
+target_link_libraries(tia_compositor PRIVATE twentysixhundo::core)
+twx_enable_test_sanitizers(tia_compositor)
+add_test(NAME tia_compositor COMMAND tia_compositor)
+add_test(NAME tia_compositor_controls COMMAND tia_compositor --controls)
+set_tests_properties(tia_compositor tia_compositor_controls PROPERTIES TIMEOUT 10)
+set_target_properties(sync_bounds PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO
+)
+target_link_libraries(sync_bounds PRIVATE twentysixhundo::core)
+twx_enable_test_sanitizers(sync_bounds)
+add_test(NAME sync_bounds COMMAND sync_bounds)
+set_tests_properties(sync_bounds PROPERTIES TIMEOUT 10)
+
+add_executable(tia_observer unit/test_tia_observer.c)
+set_target_properties(tia_observer PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO
+)
+target_link_libraries(tia_observer PRIVATE twx_test_core)
+twx_enable_test_sanitizers(tia_observer)
+add_test(NAME tia_observer COMMAND tia_observer)
+set_tests_properties(tia_observer PROPERTIES TIMEOUT 10)
+
+add_executable(api_lifecycle_refusal machine/test_api_lifecycle_refusal.c)
+set_target_properties(api_lifecycle_refusal PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO
+)
+target_link_libraries(api_lifecycle_refusal PRIVATE twx_test_core)
+target_compile_definitions(api_lifecycle_refusal PRIVATE TWX_TEST_TRACE=1)
+twx_enable_test_sanitizers(api_lifecycle_refusal)
+add_test(NAME api_lifecycle_refusal COMMAND api_lifecycle_refusal)
+set_tests_properties(api_lifecycle_refusal PROPERTIES TIMEOUT 10)
+add_test(NAME api_lifecycle_refusal_wrong_expectation
+  COMMAND api_lifecycle_refusal --wrong-expectation
+)
+set_tests_properties(api_lifecycle_refusal_wrong_expectation PROPERTIES
+  TIMEOUT 10
+  PASS_REGULAR_EXPRESSION "ORACLE_MISMATCH"
+)
+
+add_executable(exact_budget_capture machine/test_exact_budget_capture.c)
+set_target_properties(exact_budget_capture PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO
+)
+target_link_libraries(exact_budget_capture PRIVATE twx_test_core)
+target_compile_definitions(exact_budget_capture PRIVATE TWX_TEST_TRACE=1)
+twx_enable_test_sanitizers(exact_budget_capture)
+add_test(NAME exact_budget_capture COMMAND exact_budget_capture)
+set_tests_properties(exact_budget_capture PROPERTIES TIMEOUT 10)
+add_test(NAME exact_budget_capture_wrong_result
+  COMMAND exact_budget_capture --wrong-result
+)
+set_tests_properties(exact_budget_capture_wrong_result PROPERTIES
+  TIMEOUT 10
+  PASS_REGULAR_EXPRESSION "ORACLE_MISMATCH"
+)
+
+add_executable(output_refusal unit/test_output_refusal.c)
+set_target_properties(output_refusal PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO
+)
+target_compile_definitions(output_refusal PRIVATE TWX_TEST_TRACE=1)
+target_link_libraries(output_refusal PRIVATE twx_test_core)
+twx_enable_test_sanitizers(output_refusal)
+add_test(NAME output_refusal COMMAND output_refusal)
+set_tests_properties(output_refusal PROPERTIES TIMEOUT 10)
+
+add_executable(snapshot_identity unit/test_snapshot_identity.c)
+set_target_properties(snapshot_identity PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO
+)
+target_include_directories(snapshot_identity PRIVATE
+  "${PROJECT_SOURCE_DIR}/src"
+)
+target_compile_definitions(snapshot_identity PRIVATE TWX_TEST_TRACE=1)
+target_link_libraries(snapshot_identity PRIVATE twx_test_core)
+twx_enable_test_sanitizers(snapshot_identity)
+add_test(NAME snapshot_identity
+  COMMAND snapshot_identity --case=identity)
+set_tests_properties(snapshot_identity PROPERTIES
+  TIMEOUT 10
+  PASS_REGULAR_EXPRESSION "SNAPSHOT_IDENTITY_PASS")
+add_test(NAME sha256_known_answer
+  COMMAND snapshot_identity --case=sha256)
+set_tests_properties(sha256_known_answer PROPERTIES
+  TIMEOUT 10
+  PASS_REGULAR_EXPRESSION "SHA256_KNOWN_ANSWER_PASS")
+
+add_executable(snapshot_api unit/test_snapshot_api.c)
+set_target_properties(snapshot_api PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO
+)
+target_include_directories(snapshot_api PRIVATE "${PROJECT_SOURCE_DIR}/src")
+target_compile_definitions(snapshot_api PRIVATE TWX_TEST_TRACE=1)
+target_link_libraries(snapshot_api PRIVATE twx_test_core)
+twx_enable_test_sanitizers(snapshot_api)
+add_test(NAME snapshot_contract COMMAND snapshot_api --case=contract)
+set_tests_properties(snapshot_contract PROPERTIES
+  TIMEOUT 30
+  PASS_REGULAR_EXPRESSION "SNAPSHOT_API_CONTRACT_PASS"
+)
+add_test(NAME snapshot_save_refusal COMMAND snapshot_api --case=save-refusal)
+set_tests_properties(snapshot_save_refusal PROPERTIES
+  TIMEOUT 30
+  PASS_REGULAR_EXPRESSION "SNAPSHOT_SAVE_REFUSAL_PASS"
+)
+add_test(NAME snapshot_restore_refusal COMMAND snapshot_api --case=restore-refusal)
+set_tests_properties(snapshot_restore_refusal PROPERTIES
+  TIMEOUT 30
+  PASS_REGULAR_EXPRESSION "SNAPSHOT_RESTORE_REFUSAL_PASS"
+)
+add_test(NAME snapshot_restore_preservation_control
+  COMMAND snapshot_api --case=preservation-control)
+set_tests_properties(snapshot_restore_preservation_control PROPERTIES
+  TIMEOUT 30
+  PASS_REGULAR_EXPRESSION
+    "SNAPSHOT_PRESERVATION_CONTROL detected expected state difference"
+)
+add_test(NAME snapshot_allocation COMMAND snapshot_api --case=allocation)
+set_tests_properties(snapshot_allocation PROPERTIES
+  TIMEOUT 30
+  PASS_REGULAR_EXPRESSION "SNAPSHOT_ALLOCATION_PASS"
+)
+
+add_executable(snapshot_codec unit/test_snapshot_codec.c)
+set_target_properties(snapshot_codec PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO
+)
+target_include_directories(snapshot_codec PRIVATE "${PROJECT_SOURCE_DIR}/src")
+target_compile_definitions(snapshot_codec PRIVATE TWX_TEST_TRACE=1)
+target_link_libraries(snapshot_codec PRIVATE twx_test_core)
+twx_enable_test_sanitizers(snapshot_codec)
+add_test(NAME snapshot_wire COMMAND snapshot_codec --case=wire)
+add_test(NAME snapshot_domains COMMAND snapshot_codec --case=domains)
+set_tests_properties(snapshot_wire snapshot_domains PROPERTIES
+  TIMEOUT 30
+)
+set_tests_properties(snapshot_wire PROPERTIES
+  PASS_REGULAR_EXPRESSION "SNAPSHOT_WIRE_PASS")
+set_tests_properties(snapshot_domains PROPERTIES
+  PASS_REGULAR_EXPRESSION "SNAPSHOT_DOMAINS_PASS")
+
+add_executable(audio_semantics machine/test_audio.c)
+set_target_properties(audio_semantics PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO
+)
+target_include_directories(audio_semantics PRIVATE
+  "${PROJECT_SOURCE_DIR}/tests/fixtures"
+)
+target_link_libraries(audio_semantics PRIVATE twentysixhundo::core)
+twx_enable_test_sanitizers(audio_semantics)
+add_test(NAME audio_semantics COMMAND audio_semantics)
+set_tests_properties(audio_semantics PROPERTIES TIMEOUT 10)
+
+add_executable(ram_copy machine/test_ram_copy.c)
+set_target_properties(ram_copy PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO
+)
+target_link_libraries(ram_copy PRIVATE twentysixhundo::core)
+twx_enable_test_sanitizers(ram_copy)
+add_test(NAME ram_copy COMMAND ram_copy)
+set_tests_properties(ram_copy PROPERTIES TIMEOUT 10)
+
+add_executable(negative_controls machine/test_negative_controls.c)
+set_target_properties(negative_controls PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO
+)
+target_include_directories(negative_controls PRIVATE
+  "${PROJECT_SOURCE_DIR}/tests/fixtures"
+)
+target_link_libraries(negative_controls PRIVATE twentysixhundo::core)
+twx_enable_test_sanitizers(negative_controls)
+
+set(TWX_NEGATIVE_FIXTURE_DIR "${CMAKE_CURRENT_BINARY_DIR}/negative-controls")
+file(MAKE_DIRECTORY "${TWX_NEGATIVE_FIXTURE_DIR}")
+add_test(NAME negative_control_fixture
+  COMMAND diagnostic_recipe
+    "${TWX_NEGATIVE_FIXTURE_DIR}/diagnostic.bin" boot
+)
+set_tests_properties(negative_control_fixture PROPERTIES
+  FIXTURES_SETUP twx_negative_control_image
+  TIMEOUT 10
+)
+set(TWX_NEGATIVE_CONTROL_ROOT
+  "${CMAKE_CURRENT_BINARY_DIR}/check-controls $(touch shell-injection-marker)")
+file(MAKE_DIRECTORY "${TWX_NEGATIVE_CONTROL_ROOT}")
+add_test(NAME negative_controls
+  COMMAND "${CMAKE_COMMAND}"
+    "-DTWX_NEGATIVE_CONTROL_EXE=$<TARGET_FILE:negative_controls>"
+    "-DTWX_NEGATIVE_CONTROL_IMAGE=${TWX_NEGATIVE_FIXTURE_DIR}/diagnostic.bin"
+    "-DTWX_CHECK_SCRIPT=${PROJECT_SOURCE_DIR}/scripts/check.cmake"
+    "-DTWX_DASM_ARCHIVE=${TWX_DASM_ARCHIVE}"
+    "-DTWX_NEGATIVE_CONTROL_ROOT=${TWX_NEGATIVE_CONTROL_ROOT}"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/negative_controls.cmake"
+)
+set_tests_properties(negative_controls PROPERTIES
+  FIXTURES_REQUIRED twx_negative_control_image
+  WORKING_DIRECTORY "${TWX_NEGATIVE_CONTROL_ROOT}"
+  TIMEOUT 10
+)
+
+set(TWX_REQUIRED_INVENTORY_ROOT
+  "${CMAKE_CURRENT_BINARY_DIR}/required-inventory controls $(touch shell-injection-marker)")
+file(MAKE_DIRECTORY "${TWX_REQUIRED_INVENTORY_ROOT}")
+add_test(NAME required_inventory
+  COMMAND "${CMAKE_COMMAND}"
+    "-DTWX_INVENTORY_BUILD_DIR=${PROJECT_BINARY_DIR}"
+    "-DTWX_REQUIRED_TESTS_FILE=${PROJECT_SOURCE_DIR}/tests/required-tests.cmake"
+    "-DTWX_INVENTORY_CONTROL_ROOT=${TWX_REQUIRED_INVENTORY_ROOT}"
+    "-DTWX_CTEST_EXECUTABLE=${CMAKE_CTEST_COMMAND}"
+    "-DTWX_INVENTORY_CRASH_EXE=$<TARGET_FILE:negative_controls>"
+    -DTWX_INVENTORY_CONTROL_ONLY=ON
+    -P "${PROJECT_SOURCE_DIR}/scripts/verify-required-tests.cmake"
+)
+set_tests_properties(required_inventory PROPERTIES TIMEOUT 10)
+
+if(EXISTS "${PROJECT_SOURCE_DIR}/docs/native-api.md" AND
+   EXISTS "${PROJECT_SOURCE_DIR}/docs/libfuturo-fit.md" AND
+   EXISTS "${PROJECT_SOURCE_DIR}/tests/fixtures/PROVENANCE.md")
+  add_test(NAME contract_documentation
+    COMMAND "${CMAKE_COMMAND}"
+      "-DTWX_DASM_ARCHIVE=${TWX_DASM_ARCHIVE}"
+      "-DTWX_BANKED_EXECUTABLE=$<TARGET_FILE:cartridge_banked>"
+      -DTWX_CHECK_DOCUMENTATION_ONLY=ON
+      -P "${PROJECT_SOURCE_DIR}/scripts/check.cmake"
+  )
+  set_tests_properties(contract_documentation PROPERTIES TIMEOUT 10)
+endif()
+
+add_test(NAME beacon_route_control_classifier
+  COMMAND "${CMAKE_COMMAND}"
+    -DTWX_BEACON_CONTROL_CLASSIFIER_SELF_TEST=ON
+    -P "${PROJECT_SOURCE_DIR}/tests/consumer/beacon_relay_control.cmake")
+set_tests_properties(beacon_route_control_classifier PROPERTIES TIMEOUT 10)
+
+set(TWX_OPCODE_DOC_ARGS
+  "-DTWX_OPCODE_HEADER=${PROJECT_SOURCE_DIR}/tests/oracle/sst_expected_opcodes.h"
+  "-DTWX_OPCODE_HARDWARE_DOC=${PROJECT_SOURCE_DIR}/docs/hardware-timing.md"
+  "-DTWX_OPCODE_API_DOC=${PROJECT_SOURCE_DIR}/docs/native-api.md")
+add_test(NAME opcode_doc_check
+  COMMAND "${CMAKE_COMMAND}" ${TWX_OPCODE_DOC_ARGS}
+    -P "${PROJECT_SOURCE_DIR}/scripts/opcode-doc-check.cmake")
+set_tests_properties(opcode_doc_check PROPERTIES TIMEOUT 10
+  PASS_REGULAR_EXPRESSION "OPCODE_DOC_OK supported=151 refused=105")
+add_test(NAME perf_baseline_controls
+  COMMAND "${CMAKE_COMMAND}"
+    "-DTWX_PROJECT_ROOT=${PROJECT_SOURCE_DIR}"
+    "-DTWX_PERF_BASELINE_SCRIPT=${PROJECT_SOURCE_DIR}/scripts/perf-baseline.cmake"
+    "-DTWX_PERF_BASELINE_CONTROL_ROOT=${CMAKE_BINARY_DIR}/perf-baseline-controls"
+    -P "${PROJECT_SOURCE_DIR}/tests/perf_baseline_controls.cmake")
+set_tests_properties(perf_baseline_controls PROPERTIES TIMEOUT 60
+  PASS_REGULAR_EXPRESSION "PERF_BASELINE_CONTROLS_PASS")
+foreach(_control supported refused count)
+  if(_control STREQUAL "count")
+    set(_mode wrong-count)
+  else()
+    set(_mode drop-${_control})
+  endif()
+  add_test(NAME opcode_doc_drift_${_control}
+    COMMAND "${CMAKE_COMMAND}" ${TWX_OPCODE_DOC_ARGS}
+      -DTWX_OPCODE_CONTROL=${_mode}
+      -P "${PROJECT_SOURCE_DIR}/scripts/opcode-doc-check.cmake")
+  set_tests_properties(opcode_doc_drift_${_control} PROPERTIES TIMEOUT 10
+    PASS_REGULAR_EXPRESSION "OPCODE_DOC_DRIFT")
+endforeach()
+
+add_executable(diagnostic_perf perf/diagnostic_perf.c)
+add_executable(twx_allocation_probe perf/allocation_probe.c)
+target_compile_definitions(twx_allocation_probe PRIVATE TWX_TEST_TRACE=1)
+target_include_directories(twx_allocation_probe PRIVATE "${PROJECT_SOURCE_DIR}/tests/fixtures")
+target_link_libraries(twx_allocation_probe PRIVATE twx_test_core)
+set_target_properties(twx_allocation_probe PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
+twx_enable_test_sanitizers(twx_allocation_probe)
+set_target_properties(diagnostic_perf PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO
+  RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/perf-bin"
+  RUNTIME_OUTPUT_DIRECTORY_RELEASE "${PROJECT_BINARY_DIR}/perf-bin"
+)
+target_include_directories(diagnostic_perf PRIVATE
+  "${PROJECT_SOURCE_DIR}/tests/fixtures"
+)
+target_link_libraries(diagnostic_perf PRIVATE twentysixhundo::core)
+twx_enable_test_sanitizers(diagnostic_perf)
+if(WIN32)
+  target_link_libraries(diagnostic_perf PRIVATE Psapi)
+endif()
+
+add_subdirectory(oracle)

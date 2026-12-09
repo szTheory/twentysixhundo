@@ -1,0 +1,19 @@
+# Fixed inputs and measured output identities for the project-authored F8 game.
+# The output digests identify the assembled bytes; they are not expected game
+# behavior. Expected behavior comes only from the hand-derived contract header
+# and the independent reference model.
+set(TWX_F8GAME_ADMISSION_DASM_VERSION "2.20.18")
+set(TWX_F8GAME_ADMISSION_DASM_SOURCE_REVISION "e629d260b92dd8d2b5c2ff11cbbc6265ebb46946")
+set(TWX_F8GAME_ADMISSION_DASM_ARCHIVE_SHA256 "7d10b78096ba7de0ca6f7a4efe42f5696cae015a1fee0980bb64dc8b29e819a1")
+set(TWX_F8GAME_ADMISSION_IMAGE_SIZE 8192)
+set(TWX_F8GAME_PIN_IMAGE_SHA256 "dbb7f645fc75a12bf2b46605cc23273759776a0cd390bfee3003f28c76eb33b2")
+set(TWX_F8GAME_PIN_LISTING_SHA256 "46f0b8b576dd8d4beb2e71336d5c1d830660f2f93f172a9531b57b72365d3961")
+set(TWX_F8GAME_PIN_SYMBOL_SHA256 "9090dedb846cca0427a246f4cc1526b35d69fc09fd1952023e91e8ab93d692b9")
+
+# These hashes bind the rights-reviewed sources, the tool provisioner and the
+# layout verifier.
+set(TWX_F8GAME_INPUT_ASM_SHA256 "f2a0382b526ad62195d0bb32651f6f9a6e083c44a3ec7e2f523b8546ef1a7fa4")
+set(TWX_F8GAME_INPUT_REGS_SHA256 "d97a0cc08848c65f9c1a637cb379aabdf4fdb3a75feb013b9fc76e02e88f6316")
+set(TWX_F8GAME_INPUT_NOTICE_SHA256 "99f2f10e51e619a5303261240637a38a2b8fac0a2381398101a70228f64572a9")
+set(TWX_F8GAME_SCRIPT_SHA256_PROVISIONER "33f79c27295292cd4f0e0e0e4975a5e530e61c94a34cf440f7f4d8924158dcb2")
+set(TWX_F8GAME_SCRIPT_SHA256_LAYOUT_VERIFIER "08e805f6ec4334a8d64cf372a23321310f6c1321293fc8acb529e016cfb58058")

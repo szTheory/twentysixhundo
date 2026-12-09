@@ -1,0 +1,310 @@
+#ifndef TWENTYSIXHUNDO_INTERNAL_H
+#define TWENTYSIXHUNDO_INTERNAL_H
+
+#include "twentysixhundo/twentysixhundo.h"
+
+enum {
+    TWX_ROM_SIZE = 4096,
+    TWX_ROM_2K_SIZE = 2048,
+    TWX_MAX_CARTRIDGE_ROM = 32768,
+    TWX_RIOT_RAM_SIZE = 128,
+    TWX_TIA_REGISTER_COUNT = 64,
+    TWX_COLOR_CLOCKS_PER_LINE = 228,
+    TWX_HBLANK_COLOR_CLOCKS = 68,
+    TWX_MAX_ADVANCE_COLOR_CLOCKS = 65536
+};
+
+enum {
+    TWX_SNAPSHOT_V1_HEADER_SIZE = 64,
+    TWX_SNAPSHOT_V1_PAYLOAD_SIZE = 308,
+    TWX_SNAPSHOT_V1_SIZE =
+        TWX_SNAPSHOT_V1_HEADER_SIZE + TWX_SNAPSHOT_V1_PAYLOAD_SIZE,
+    TWX_SNAPSHOT_V2_HEADER_SIZE = 64,
+    TWX_SNAPSHOT_V2_PAYLOAD_SIZE = 310,
+    TWX_SNAPSHOT_V2_SIZE =
+        TWX_SNAPSHOT_V2_HEADER_SIZE + TWX_SNAPSHOT_V2_PAYLOAD_SIZE,
+    TWX_SNAPSHOT_V3_HEADER_SIZE = 64,
+    TWX_SNAPSHOT_V3_PAYLOAD_SIZE = 322,
+    TWX_SNAPSHOT_V3_SIZE =
+        TWX_SNAPSHOT_V3_HEADER_SIZE + TWX_SNAPSHOT_V3_PAYLOAD_SIZE
+};
+_Static_assert(TWX_SNAPSHOT_V1_SIZE == 372,
+               "snapshot format 1 extent is fixed at 372 bytes");
+_Static_assert(TWX_SNAPSHOT_V2_SIZE == 374,
+               "snapshot format 2 extent is fixed at 374 bytes");
+_Static_assert(TWX_SNAPSHOT_V3_SIZE == 386,
+               "snapshot format 3 extent is fixed at 386 bytes");
+
+typedef enum twx_cpu_stage {
+    TWX_CPU_RESET,
+    TWX_CPU_FETCH,
+    TWX_CPU_EXECUTE,
+    TWX_CPU_STOPPED
+} twx_cpu_stage;
+
+typedef enum twx_bus_device {
+    TWX_BUS_TIA,
+    TWX_BUS_RIOT_RAM,
+    TWX_BUS_RIOT_IO,
+    TWX_BUS_CARTRIDGE
+} twx_bus_device;
+
+typedef struct twx_bus_trace_record {
+    uint64_t cycle;
+    uint16_t address;
+    uint8_t value;
+    twx_bus_device device;
+    bool write;
+} twx_bus_trace_record;
+
+typedef struct twx_tia_audio_channel {
+    uint8_t pending_control;
+    uint8_t pending_frequency;
+    uint8_t pending_volume;
+    uint8_t effective_control;
+    uint8_t effective_frequency;
+    uint8_t effective_volume;
+    uint8_t divider;
+    uint16_t poly4_state;
+    uint16_t poly9_state;
+    bool waveform;
+} twx_tia_audio_channel;
+
+typedef struct twx_tia_player {
+    uint8_t phase; /* 0..159 visible counter clocks, independent of capture */
+    uint8_t new_graphics; /* latch written by GRP0/GRP1 */
+    uint8_t old_graphics; /* displayed latch; VDEL copies new into this */
+    uint8_t motion_remaining;
+    uint8_t motion_delay;
+    bool motion_left;
+} twx_tia_player;
+
+typedef struct twx_tia_object {
+    uint8_t phase; /* 0..159 visible counter clocks */
+    uint8_t new_enable; /* ball ENABL new latch; unused by missiles */
+    uint8_t old_enable; /* displayed ball ENABL latch; unused by missiles */
+    uint8_t motion_remaining;
+    uint8_t motion_delay;
+    bool motion_left;
+} twx_tia_object;
+
+/* This is the portable, mutable CPU portion a decoder validates before
+ * touching a live machine. It deliberately excludes memory, pointers and
+ * derived cartridge data. */
+typedef struct twx_cpu_snapshot {
+    uint8_t accumulator;
+    uint8_t x_register;
+    uint8_t y_register;
+    uint8_t status;
+    uint8_t stack_pointer;
+    uint16_t program_counter;
+    twx_cpu_stage stage;
+    uint8_t reset_phase;
+    uint8_t opcode;
+    uint8_t micro_op;
+    uint8_t operand_low;
+    uint8_t data_latch;
+    uint16_t address_latch;
+    uint16_t base_address;
+    uint16_t provisional_address;
+    bool page_crossed;
+    uint16_t branch_target;
+    bool branch_page_crossed;
+    uint64_t cycle_count;
+} twx_cpu_snapshot;
+
+typedef struct twx_snapshot_candidate {
+    uint8_t riot_ram[TWX_RIOT_RAM_SIZE];
+    uint8_t riot_port_a_latch;
+    uint8_t riot_port_a_ddr;
+    uint8_t riot_port_b_latch;
+    uint8_t riot_port_b_ddr;
+    uint8_t riot_timer_value;
+    uint16_t riot_timer_prescale;
+    uint16_t riot_timer_phase;
+    bool riot_timer_running;
+    bool riot_timer_interrupt_flag;
+    bool riot_timer_underflow_this_tick;
+    uint8_t tia_registers[TWX_TIA_REGISTER_COUNT];
+    twx_tia_audio_channel tia_audio_channels[2];
+    twx_tia_player tia_players[2];
+    twx_tia_object tia_missiles[2];
+    twx_tia_object tia_ball;
+    uint8_t tia_audio_reference_phase;
+    twx_cpu_snapshot cpu;
+    uint64_t guest_color_clock;
+    uint8_t cpu_divider_phase;
+    uint16_t horizontal_clock;
+    bool tia_wsync_wait;
+    uint64_t frame_boundaries;
+    uint32_t vsync_complete_lines;
+    uint32_t vsync_color_line_starts;
+    bool vsync_line_high_entire;
+    bool unsupported_execution;
+    twx_input input_snapshot;
+    uint8_t active_bank;
+} twx_snapshot_candidate;
+
+typedef enum twx_snapshot_result {
+    TWX_SNAPSHOT_RESULT_OK,
+    TWX_SNAPSHOT_RESULT_INVALID,
+    TWX_SNAPSHOT_RESULT_UNSUPPORTED_VERSION,
+    TWX_SNAPSHOT_RESULT_MISMATCH
+} twx_snapshot_result;
+
+/* Dynamic cartridge state: fixed-width and pointer-free. The board id of
+ * record stays in twx_machine.cartridge_board; together they are the whole
+ * dynamic cartridge state. */
+typedef struct twx_cart_state {
+    uint8_t bank;
+    uint8_t bank_count;
+    uint8_t power_on_bank;
+    uint8_t hotspot_count;
+    uint16_t hotspot_first;
+    uint16_t bank_offset;
+} twx_cart_state;
+_Static_assert(sizeof(twx_cart_state) == 8u, "twx_cart_state is eight bytes");
+
+typedef struct twx_cartridge_board {
+    twx_cartridge_id id;
+    const char *name;
+    size_t image_size;
+    uint8_t bank_count;
+    uint8_t power_on_bank;
+    uint16_t first_hotspot;
+} twx_cartridge_board;
+
+struct twx_machine {
+    uint8_t riot_ram[TWX_RIOT_RAM_SIZE];
+    uint8_t riot_port_a_latch;
+    uint8_t riot_port_a_ddr;
+    uint8_t riot_port_b_latch;
+    uint8_t riot_port_b_ddr;
+    uint8_t riot_timer_value;
+    uint16_t riot_timer_prescale;
+    uint16_t riot_timer_phase;
+    bool riot_timer_running;
+    bool riot_timer_interrupt_flag;
+    bool riot_timer_underflow_this_tick;
+    uint8_t tia_registers[TWX_TIA_REGISTER_COUNT];
+    twx_tia_audio_channel tia_audio_channels[2];
+    twx_tia_player tia_players[2];
+    twx_tia_object tia_missiles[2];
+    twx_tia_object tia_ball;
+    uint8_t tia_audio_reference_phase;
+    twx_input input_snapshot;
+    uint8_t cartridge[TWX_MAX_CARTRIDGE_ROM];
+    bool cartridge_loaded;
+    twx_profile_id profile_id;
+    twx_cartridge_id cartridge_board;
+    size_t cartridge_size;
+    uint8_t cartridge_digest[32];
+    uint16_t cartridge_mask;
+    twx_cart_state cart_state;
+
+    uint8_t accumulator;
+    uint8_t x_register;
+    uint8_t y_register;
+    uint8_t status;
+    uint8_t stack_pointer;
+    uint16_t program_counter;
+    twx_cpu_stage cpu_stage;
+    uint8_t reset_phase;
+    uint8_t opcode;
+    uint8_t micro_op;
+    uint8_t operand_low;
+    uint8_t data_latch;
+    uint16_t address_latch;
+    uint16_t base_address;
+    uint16_t provisional_address;
+    bool page_crossed;
+    uint16_t branch_target;
+    bool branch_page_crossed;
+    uint64_t cpu_cycle_count;
+
+    uint64_t guest_color_clock;
+    uint8_t cpu_divider_phase;
+    uint16_t horizontal_clock;
+    /* Transient HMOVE comb: 68 normally, 76 after an early HMOVE on this
+     * line. It is intentionally not part of snapshot format 3; a restore
+     * resets it to 68 and format 4 owns persisting it. */
+    uint8_t tia_hblank_clocks;
+    bool tia_wsync_wait;
+    uint64_t frame_boundaries;
+    uint32_t vsync_complete_lines;
+    uint32_t vsync_color_line_starts;
+    bool vsync_line_high_entire;
+    bool unsupported_execution;
+
+#ifdef TWX_TEST_TRACE
+    twx_bus_trace_record test_trace_records[4096];
+    size_t test_trace_count;
+    size_t test_trace_capacity;
+    bool test_trace_overflow;
+#endif
+};
+
+void twx_cpu_restart(twx_machine *machine);
+void twx_cpu_tick(twx_machine *machine);
+uint8_t twx_bus_read(twx_machine *machine, uint16_t address);
+void twx_bus_write(twx_machine *machine, uint16_t address, uint8_t value);
+void twx_tia_restart(twx_machine *machine);
+void twx_tia_tick(twx_machine *machine);
+void twx_tia_write(twx_machine *machine, uint8_t address, uint8_t value);
+uint8_t twx_tia_read(twx_machine *machine, uint8_t address);
+uint8_t twx_tia_color(const twx_machine *machine);
+void twx_riot_restart(twx_machine *machine);
+void twx_riot_tick(twx_machine *machine);
+void twx_riot_write(twx_machine *machine, uint16_t address, uint8_t value);
+uint8_t twx_riot_read(twx_machine *machine, uint16_t address);
+
+/* Seams reserved for the next facade/content extraction. */
+twx_status twx_cartridge_validate(twx_cartridge_id cartridge,
+                                  const uint8_t *bytes,
+                                  size_t size);
+twx_status twx_cartridge_commit(twx_machine *machine,
+                                twx_cartridge_id board,
+                                const uint8_t *bytes,
+                                size_t size);
+const twx_cartridge_board *twx_cartridge_board_find(twx_cartridge_id id);
+void twx_cartridge_restart(twx_machine *machine);
+void twx_sha256(const uint8_t *bytes, size_t size, uint8_t digest[32]);
+bool twx_cpu_snapshot_valid(const twx_cpu_snapshot *cpu,
+                            bool unsupported_execution);
+bool twx_snapshot_encode(const twx_machine *machine,
+                         uint8_t out[TWX_SNAPSHOT_V3_SIZE]);
+twx_snapshot_result twx_snapshot_decode(twx_machine *machine,
+                                        const uint8_t *bytes,
+                                        size_t size);
+void twx_machine_restart_internal(twx_machine *machine);
+twx_status twx_machine_advance_internal(twx_machine *machine,
+                                        const twx_input *input,
+                                        uint64_t color_clock_budget,
+                                        twx_output_buffers *output,
+                                        twx_advance_result *result);
+
+#ifdef TWX_TEST_TRACE
+#define TWX_TEST_ALLOCATION_COUNTERS 1
+/* Aggregate actual site observations in the private trace artifact. Requested
+ * bytes include injected/real failed attempts; only success changes live/peak.
+ * Existing trace fields make this extent different from production sizeof. */
+typedef struct twx_test_allocation_stats {
+    uint64_t attempts, successes, requested_bytes, live_bytes, peak_bytes;
+} twx_test_allocation_stats;
+twx_test_allocation_stats twx_test_allocation_query(void);
+bool twx_test_allocation_reset(void);
+void twx_test_fail_next_machine_allocation(void);
+bool twx_test_machine_allocation_failure_pending(void);
+void twx_test_clear_machine_allocation_failure(void);
+void twx_test_fail_next_cartridge_allocation(void);
+bool twx_test_cartridge_allocation_failure_pending(void);
+void twx_test_clear_cartridge_allocation_failure(void);
+uint8_t twx_test_cartridge_bank(const twx_machine *machine);
+void twx_test_trace_clear(twx_machine *machine);
+size_t twx_test_trace_count(const twx_machine *machine);
+bool twx_test_trace_get(const twx_machine *machine,
+                        size_t index,
+                        twx_bus_trace_record *record);
+#endif
+
+#endif

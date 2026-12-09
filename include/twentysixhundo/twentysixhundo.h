@@ -1,0 +1,257 @@
+#ifndef TWENTYSIXHUNDO_TWENTYSIXHUNDO_H
+#define TWENTYSIXHUNDO_TWENTYSIXHUNDO_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define TWX_API_VERSION 1u
+#define TWX_SNAPSHOT_FORMAT_VERSION 3u
+
+#define TWX_VIDEO_HBLANK (1u << 0)
+#define TWX_VIDEO_VBLANK (1u << 1)
+#define TWX_VIDEO_VSYNC  (1u << 2)
+
+typedef struct twx_machine twx_machine;
+
+typedef enum twx_status {
+    TWX_OK,
+    TWX_INVALID_ARGUMENT,
+    TWX_UNSUPPORTED_PROFILE,
+    TWX_UNSUPPORTED_CARTRIDGE,
+    TWX_INVALID_IMAGE_SIZE,
+    TWX_NO_CARTRIDGE,
+    TWX_ADVANCE_LIMIT,
+    TWX_OUTPUT_TOO_SMALL,
+    TWX_UNSUPPORTED_OUTPUT,
+    TWX_OUT_OF_MEMORY,
+    TWX_INVALID_SNAPSHOT,
+    TWX_UNSUPPORTED_SNAPSHOT_VERSION,
+    TWX_SNAPSHOT_MISMATCH
+} twx_status;
+
+typedef enum twx_profile_id {
+    TWX_PROFILE_NTSC_DIAGNOSTIC = 0,
+    TWX_PROFILE_NTSC_COLOR = 1
+} twx_profile_id;
+
+typedef enum twx_cartridge_id {
+    TWX_CART_UNBANKED_4K = 0,
+    TWX_CART_UNBANKED_2K = 1,
+    TWX_CART_BANKED_F8_8K = 2,
+    TWX_CART_BANKED_F6_16K = 3,
+    TWX_CART_BANKED_F4_32K = 4
+} twx_cartridge_id;
+
+/* Static description of one cartridge board. name has static lifetime;
+ * image_size is the exact byte count a load must supply; ram_bytes is the
+ * cartridge-resident RAM (zero for every current board). This record is
+ * fixed for API layout 1: it carries no size or version member, so any field
+ * change requires a new layout number. Callers pass a pointer to a complete
+ * layout-1 twx_cartridge_info. */
+typedef struct twx_cartridge_info {
+    twx_cartridge_id id;
+    const char *name;
+    size_t image_size;
+    uint32_t bank_count;
+    uint32_t ram_bytes;
+} twx_cartridge_info;
+
+/* Report the static description of a board. Strings and values are static.
+ * A null record is TWX_INVALID_ARGUMENT and an unknown id is
+ * TWX_UNSUPPORTED_CARTRIDGE; both refusals leave the caller's record
+ * unchanged. Only enumerators, one record and this function were appended,
+ * so TWX_API_VERSION stays 1u. */
+twx_status twx_cartridge_get_info(twx_cartridge_id id, twx_cartridge_info *info);
+
+typedef enum twx_capture_mask {
+    TWX_CAPTURE_VIDEO = 1u,
+    TWX_CAPTURE_AUDIO = 2u
+} twx_capture_mask;
+
+typedef struct twx_profile_info {
+    twx_profile_id id;
+    const char *name;
+    uint32_t color_clocks_per_cpu_cycle_num;
+    uint32_t color_clocks_per_cpu_cycle_den;
+    uint64_t max_advance_color_clocks;
+    const char *board_and_tia;
+    const char *raw_video;
+    const char *frame_observer;
+    const char *controller_topology;
+    const char *power_on_reset_policy;
+} twx_profile_info;
+
+typedef struct twx_input {
+    bool joystick_up;
+    bool joystick_down;
+    bool joystick_left;
+    bool joystick_right;
+    bool joystick_fire;
+    bool console_reset;
+    bool console_select;
+} twx_input;
+
+typedef struct twx_av_sample {
+    uint8_t color_code;
+    uint8_t video_flags;
+    uint8_t audio_channel_0;
+    uint8_t audio_channel_1;
+} twx_av_sample;
+
+typedef struct twx_output_buffers {
+    twx_av_sample *samples;
+    size_t capacity_color_clocks;
+    uint32_t requested_channels;
+} twx_output_buffers;
+
+typedef enum twx_stop_reason {
+    TWX_STOP_BUDGET_EXHAUSTED,
+    TWX_STOP_UNSUPPORTED_EXECUTION,
+    TWX_STOP_GUEST_FAULT
+} twx_stop_reason;
+
+typedef struct twx_advance_result {
+    uint64_t requested_color_clocks;
+    uint64_t consumed_color_clocks;
+    uint64_t guest_color_clock_after;
+    twx_stop_reason stop_reason;
+    uint32_t valid_channels;
+    size_t samples_written;
+    uint64_t observed_frame_boundaries;
+} twx_advance_result;
+
+/* Profile records and their strings have static lifetime. A null output is
+ * TWX_INVALID_ARGUMENT; an unknown profile is TWX_UNSUPPORTED_PROFILE, and in
+ * either refusal the caller's output remains unchanged. */
+twx_status twx_profile_get(twx_profile_id profile, twx_profile_info *out);
+
+/* A successful create returns a caller-owned, independently serialized
+ * machine handle. The handle retains no caller pointers. Null output is
+ * TWX_INVALID_ARGUMENT, an unknown profile is TWX_UNSUPPORTED_PROFILE, and
+ * allocation failure is TWX_OUT_OF_MEMORY; all failures preserve *out. */
+twx_status twx_machine_create(twx_profile_id profile, twx_machine **out);
+
+/* Destroy accepts null. A non-null handle must not be used after destroy. */
+void twx_machine_destroy(twx_machine *machine);
+
+/* Load copies exactly 4096 bytes for TWX_CART_UNBANKED_4K, 2048 for
+ * TWX_CART_UNBANKED_2K, 8192 for TWX_CART_BANKED_F8_8K, 16384 for
+ * TWX_CART_BANKED_F6_16K or 32768 for TWX_CART_BANKED_F4_32K. The size must
+ * match the named board exactly; the core never infers a board from a size.
+ * Load then resets the machine to a fresh normal
+ * reset-vector boot. The input bytes remain owned by the caller and may be
+ * changed or freed after return. Null machine/bytes is TWX_INVALID_ARGUMENT,
+ * an unknown board is TWX_UNSUPPORTED_CARTRIDGE, and an unsupported length is
+ * TWX_INVALID_IMAGE_SIZE. Every refused load preserves the prior cartridge
+ * and complete machine session, including the selected bank; accepted
+ * replacement performs no allocation after create.
+ *
+ * A banked board maps one 4096-byte window of its image at a time into the
+ * cartridge address space. The guest chooses the window with bus accesses to
+ * hotspot addresses: F8 $1FF8-$1FF9, F6 $1FF6-$1FF9 and F4 $1FF4-$1FFB, the
+ * first address selecting bank 0, folded through the 13-bit address so that
+ * mirrors reach them. Reads and writes alike switch, including the dummy,
+ * indexed and read-modify-write accesses the CPU performs. The host API never
+ * changes the window except to establish the starting window on create, load,
+ * reset and restart. The starting window is the board's last bank; this is
+ * emulator model policy, not a statement about physical power-on behavior. The
+ * byte returned on the cycle that touches a hotspot is the byte of the newly
+ * selected bank, also model policy. There is deliberately no query that
+ * reports the selected bank. */
+twx_status twx_machine_load_cartridge(
+    twx_machine *machine,
+    twx_cartridge_id cartridge,
+    const uint8_t *bytes,
+    size_t size);
+/* Host reset retains the cartridge and restarts its normal boot with the
+ * named deterministic profile seeds. It does not assert guest Reset/Select.
+ * Reset returns a banked board to its starting window (the last bank, model
+ * policy as stated at load). Null is TWX_INVALID_ARGUMENT; a machine without
+ * content is TWX_NO_CARTRIDGE and remains unchanged. */
+twx_status twx_machine_reset(twx_machine *machine);
+
+/* Snapshot formats 1, 2, and 3 are exactly 372, 374, and 386 bytes.
+ * Format 2 adds captured player graphics; format 3 adds persistent missile
+ * and ball phase/HMOVE state. This implementation saves format 3 and accepts
+ * valid exact format-1, format-2, and format-3 snapshots for matching
+ * identity. Missing format-1 latches are seeded from GRP/VDEL; missing
+ * format-1/2 object state starts at its reset value. Every release advertising
+ * a format continues to read valid matching records for that format. An
+ * incompatible wire layout or stored-state meaning requires a new version.
+ * This does not promise equal guest behavior across emulator builds. Format
+ * version is independent of TWX_API_VERSION.
+ *
+ * The core encodes only deterministic machine state: these calls perform no
+ * allocation, file I/O, host-clock reads, or presentation work. Snapshot
+ * buffers are caller-owned and must remain valid for the full supplied span.
+ * Calls on the same machine handle must be serialized. */
+/* Null arguments return TWX_INVALID_ARGUMENT. A machine without content
+ * returns TWX_NO_CARTRIDGE and leaves `out_size` unchanged; success reports
+ * exactly 386 bytes for format 3. */
+twx_status twx_machine_snapshot_size(const twx_machine *machine,
+                                     size_t *out_size);
+
+/* A non-null `written` is set to zero before validation. Null machine, output,
+ * or `written` returns TWX_INVALID_ARGUMENT; missing content returns
+ * TWX_NO_CARTRIDGE; capacity below 386 returns TWX_OUTPUT_TOO_SMALL. Every
+ * refusal leaves `out` unchanged. On success exactly 386 bytes are written
+ * and `written` is set to 386; bytes after that prefix remain unchanged.
+ * `written` must not overlap the destination span, and the caller must
+ * provide valid storage for `capacity` bytes. */
+twx_status twx_machine_save_snapshot(const twx_machine *machine,
+                                     uint8_t *out,
+                                     size_t capacity,
+                                     size_t *written);
+
+/* Restore accepts an exact format-1, format-2, or format-3 snapshot bound to the
+ * machine's loaded profile and exact cartridge identity. Malformed data returns
+ * TWX_INVALID_SNAPSHOT, an unknown format version returns
+ * TWX_UNSUPPORTED_SNAPSHOT_VERSION, and a different loaded identity returns
+ * TWX_SNAPSHOT_MISMATCH. Every refusal preserves the complete live machine.
+ * The entire candidate is validated before any state is applied. */
+twx_status twx_machine_restore_snapshot(twx_machine *machine,
+                                        const uint8_t *bytes,
+                                        size_t size);
+
+/* Advance consumes an exact positive color-clock budget up to the profile
+ * limit. Null arguments, a zero budget, or unknown channel bits return
+ * TWX_INVALID_ARGUMENT; an over-limit/unrepresentable budget or guest-clock
+ * overflow returns TWX_ADVANCE_LIMIT; absent content returns TWX_NO_CARTRIDGE;
+ * requested capture needs a non-null sample span with capacity for the full
+ * budget, or returns TWX_INVALID_ARGUMENT/TWX_OUTPUT_TOO_SMALL. Every refused
+ * request preserves machine, result, and caller sample bytes. A zero-channel
+ * request accepts null samples and zero capacity, advances guest time, and
+ * reports zero valid channels/samples. Video and profile-supported raw audio
+ * are sampled before each guest color-clock tick. Diagnostic supports mode 4
+ * plus silent mode-0 startup; Color additionally supports modes 1 and 8.
+ * Unsupported audio controls stop at their next reference edge with a
+ * truthful prefix.
+ * Captured requests write only the consumed prefix. Unsupported guest
+ * execution returns TWX_OK with its stop reason and truthful output extents. */
+twx_status twx_machine_advance(
+    twx_machine *machine,
+    const twx_input *input,
+    uint64_t color_clock_budget,
+    twx_output_buffers *output,
+    twx_advance_result *result);
+/* Copy a read-only range of the 128-byte RIOT RAM without bus side effects.
+ * Null machine, a nonzero count with null output, or a range outside RAM
+ * returns TWX_INVALID_ARGUMENT before copying. Zero count accepts offsets
+ * 0..128 and a null output; nonzero ranges must fit wholly within [0, 128).
+ * A refused range leaves the destination unchanged. */
+twx_status twx_machine_read_riot_ram(
+    const twx_machine *machine,
+    size_t offset,
+    uint8_t *out,
+    size_t count);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

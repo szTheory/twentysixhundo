@@ -1,0 +1,208 @@
+# twentysixhundo SDL3 host
+
+This optional C17 application consumes the installed native package and a system
+SDL3 shared library. The core build stays SDL-free. CMake 3.21 or later and an
+already installed SDL3 CONFIG package (3.2 or later) are required; this project
+does not download or install SDL. Local evidence uses SDL 3.4.10 on macOS.
+
+Build and relocate the native package, then configure this independent consumer:
+
+```sh
+cmake -S . -B build/core -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release
+cmake --build build/core
+cmake --install build/core --prefix "$PWD/build/native-stage"
+mv build/native-stage build/native-relocated
+cmake -S hosts/sdl3 -B build/sdl3 -DCMAKE_BUILD_TYPE=Release \
+  -DTWX_PACKAGE_PREFIX="$PWD/build/native-relocated" -DBUILD_TESTING=OFF
+cmake --build build/sdl3 --target twx_sdl3_host
+build/sdl3/twx_sdl3_host --rom PATH --board unbanked-2k
+```
+
+The board is always chosen explicitly with `--board` and is never inferred from
+a file size. The accepted values and the exact image extent each requires are:
+
+| `--board` | Extent (bytes) | Banks |
+|---|---|---|
+| `unbanked-2k` | 2048 | 1 |
+| `unbanked-4k` | 4096 | 1 |
+| `f8-8k` | 8192 | 2 |
+| `f6-16k` | 16384 | 4 |
+| `f4-32k` | 32768 | 8 |
+
+The host takes each extent from `twx_cartridge_get_info`. It reads at most the
+largest extent plus one byte (32769) from a regular file, so an oversized file
+is refused without reading it whole, and a file of the wrong extent is refused
+before the core is called. A refusal prints fixed text, for example
+`ROM must be exactly 8192 bytes for --board f8-8k`, which contains no path. No
+window opens until arguments and a readable local regular file of the exact
+board extent are valid. To play the small original [F8 game](../../docs/f8game.md)
+after building it as that document describes:
+
+```sh
+build/sdl3/twx_sdl3_host --rom PATH_TO_BUILT_IMAGE --board f8-8k
+```
+
+For the paired F6/F4 Beacon Relay fixture build and launch commands, see the
+[Beacon Relay guide](../../docs/beacon-relay.md).
+
+`--help` prints the profile and controls without opening a session.
+SDL stays in its system installation; moving the native prefix is not a bundled
+SDL runtime distribution. If the system package is outside CMake's usual search,
+set `SDL3_DIR` to its existing CONFIG directory.
+
+Controls: Arrows move; hold Space to fire; hold R for guest Reset and S for guest
+Select; P pauses or resumes; F5 reboots; F6 saves state; F7 resumes saved state;
+drop a same-board ROM to replace; Esc quits. Window close also quits. Physical
+scancodes are used; S is Select, with no WASD alias. Guest Reset/Select are held
+levels; F5 restarts the native machine with its cartridge retained. Every
+repeated keydown is ignored.
+Ctrl-C/SIGINT and SIGTERM also exit through ordinary resource teardown.
+
+F6 writes the current machine state to `continue.tws` in SDL's per-user
+preference directory for `twentysixhundo` ([SDL_GetPrefPath](https://wiki.libsdl.org/SDL3/SDL_GetPrefPath)).
+This is one app-wide slot shared across cartridges; it stores machine state and
+never copies or modifies cartridge files. Saving again replaces the slot after
+the complete new file has been written and closed, with no confirmation prompt.
+An ordinary write, close, or replacement failure keeps the previous complete
+file. This is not a crash-durability guarantee.
+
+F7 resumes only when the saved profile, board, image extent, and cartridge
+content identity match the currently loaded cartridge. The fixed window title
+reports a missing save or a refused resume without showing a path. A refusal
+leaves the current machine, pause state, and picture unchanged, so play can
+continue. New saves use the current 386-byte format-3 snapshot. The host reads
+valid exact format-1 (372-byte), format-2 (374-byte), and format-3 (386-byte)
+snapshots, with a bounded file read before the native decoder checks identity
+and state fields. The format contracts are documented in the
+[native snapshot format](../../docs/snapshot-format.md),
+[format 2](../../docs/snapshot-format-v2.md), and
+[format 3](../../docs/snapshot-format-v3.md) references; incompatible state
+layout or meaning changes require a new format version. The checked file
+backend currently supports POSIX systems and refuses state file operations on
+other platforms.
+
+The native package supports ten snapshot combinations: NTSC Diagnostic and
+NTSC Color with each board in the table above. This SDL3 host currently selects
+NTSC Color and supports all five boards; it does not expose the Diagnostic
+profile. The snapshot contains mutable guest continuation state, including the
+CPU, RIOT, TIA/audio phases, selected bank, guest clock, frame observer, and
+logical inputs. It binds to the loaded profile, board, exact image extent, and
+cartridge digest, while excluding the ROM bytes and all host presentation,
+device, physical-input, and wall-clock state. Every release advertising a
+snapshot format reads valid matching files for that format; a future
+incompatible wire or state meaning change requires a new format version. See the
+[native API contract](../../docs/native-api.md#machine-snapshots) and the
+[paired qualification record](../../docs/qualification.md) for the full
+contract and evidence limits.
+
+Current boards report zero cartridge RAM, so `continue.tws` is machine state,
+not battery-backed game progress. A future RAM-bearing board will need a
+separate durable cartridge-RAM contract.
+
+Pause and focus loss clear held inputs and queued/partial sound while keeping
+the completed image. Focus gain stays paused: press P, then press guest keys
+afresh. A successful F7 keeps the existing running or paused status and the last
+complete image until the restored machine produces a complete new frame. It
+clears stale queued audio and partial PCM history, resets pacing after file I/O,
+and sends the seven saved logical input levels through the first successful
+native advance. A mapped key already held when F7 is pressed remains suppressed
+until its release, including when the restored machine is paused; a fresh press
+then updates that control. F5 and accepted replacement discard partial
+raster/audio and restart guest time, retaining the complete image until a new
+complete frame exists.
+Each dropped local file is handled synchronously for the chosen board. Dropping
+a same-board file replaces the cartridge and restarts; dropping a file with
+another board's extent is refused with the fixed text above, naming the current
+board. A failed open, nonregular file, wrong extent, read/close failure or
+native refusal leaves the prior session playable. No path or cartridge name appears in status text.
+The host never alters cartridge content or writes sidecar metadata. Its only
+persistent output is the explicit native machine-state slot described above.
+
+The fixed `2600-ntsc-color-joystick-p0` profile supplies raw audio/video. The
+canvas uses a 160×192 crop with authored approximate NTSC colors, nearest
+scaling, a centered 4:3 area and black bars. It adds no overlays or launcher.
+This approximation is not measured composite/CRT color or original hardware.
+The admitted game's normal single-player source draws the inactive P1 score black-on-black; the host preserves those guest pixels.
+
+Audio is host-side 48 kHz mono native-endian F32. Each guest color clock adds
+528000 integration units; each output box spans39375000 units. Both raw0–15
+channels contribute equally, divided by30. Retained fractional area survives
+chunks. The authored DC filter is `z=x-previous_x+0.995*previous_z`, with output
+`0.5*clamp(z,-1,1)` and zero initial state. This is playback policy, not an
+analog TIA filter. A4096-clock chunk produces at most55 frames in64-frame
+scratch. Pause, focus loss, reboot, replacement and fatal stop clear partial
+audio/filter state and stale stream input; refused replacement retains it.
+
+Pacing uses exact nominal39375000/11 guest clocks per second, a retained integer
+remainder, at most four4096-clock advances per event turn and at most2ms requested
+sleeps. Events are polled between chunks. VSync is off. A backward clock stops
+the host; more than100ms of elapsed time or wall debt counts an overrun and
+rebases wall time without skipping guest execution. Repeated overruns indicate
+degraded pacing rather than realtime performance.
+
+One main-thread producer prefills the initially paused AudioStream and resumes
+it after copying PCM. Input is capped at19200bytes; overflow clears stale input
+and is counted. Queue/query/device failures stop through owned cleanup. Queue
+bytes and the maximum admitted input-byte count are not device latency: SDL
+reports [queued input bytes](https://wiki.libsdl.org/SDL3/SDL_GetAudioStreamQueued),
+and [Put copies unconverted input](https://wiki.libsdl.org/SDL3/SDL_PutAudioStreamData).
+Destroying the [owning stream closes its device](https://wiki.libsdl.org/SDL3/SDL_OpenAudioDeviceStream).
+
+Canonical local verification (uses the already admitted local DASM archive):
+
+```sh
+cmake -DTWX_DASM_ARCHIVE=build/inputs/dasm-v2.20.18.tar.gz \
+  -DTWX_ENABLE_SDL3_HOST=ON -P scripts/check.cmake
+cmake -DTWX_DASM_ARCHIVE=build/inputs/dasm-v2.20.18.tar.gz \
+  -DTWX_ENABLE_SDL3_HOST=ON -P scripts/qualify.cmake
+```
+
+The check stages an external consumer against a relocated exact native package,
+forces dummy video/audio before SDL initialization, validates actual drivers and
+uses hidden software rendering. It covers real pushed events, fixed status and
+diagnostics, bounded file reads and failure cleanup. The installed event lane
+proves F6/F7 refusal and restore paths, including matching cartridge identity,
+saved inputs, audio and pacing reset, held-key release, and complete-frame
+publication. Files and controls have separate required lanes. Sanitizer checks
+use the same production seams and installed pipeline. Synthetic events do not
+prove a physical keyboard, display, speaker or controller. Other platforms and
+minimum tool/SDL versions remain unqualified; the opened-file implementation
+currently supports POSIX systems and refuses file admission elsewhere. No
+real-device launch is performed by automation. Full mode requires every native
+and host lane; the paired command
+requires separate full markers in regular and ASan+UBSan runs. Omitting the
+flag retains the SDL-free headless route. Focused development selectors remain
+available but cannot establish full qualification. See the
+[qualification guide](../../docs/sdl3-qualification.md) for current evidence and
+independent review limits.
+The separate [bounded performance observation](../../docs/sdl3-performance.md)
+retains the exact tested Release host and admitted cartridge. From the project
+root, the owner can launch that artifact with:
+
+```sh
+build/local-sdl3/fb7cb8cb734d87f48a13691f/artifacts/twx_sdl3_host \
+  --rom build/local-sdl3/fb7cb8cb734d87f48a13691f/artifacts/game2048.bin \
+  --board unbanked-2k
+```
+
+This owner command can open a real window and audio device. Automated checks
+always force both dummy drivers first. When both selected drivers are dummy,
+the ordinary product path also requires hidden/software output and validates
+the actual drivers. Its tested terminal-signal exits use no automation CLI flag.
+The `installed_sdl3_pcm`, `installed_sdl3_pacing` and
+`installed_sdl3_audio_queue` lanes add independent fractional integration,
+fake-clock/event bounds, deterministic fake-queue failures and actual dummy
+submission/clear/teardown. Each focused selector executes every currently
+registered host lane, alongside the required core and installed consumer lanes.
+
+The project-owned tests use the rights-reviewed corrected-source 2048 fixture;
+source admission, changes and generated-byte provenance are documented in
+[the fixture record](../../tests/fixtures/game2048/NOTICE.md). No upstream game
+binary, cover art or private cartridge collection is supplied by this host.
+SDL is separately maintained under its [zlib license](https://github.com/libsdl-org/SDL/blob/main/LICENSE.txt).
+The shared library integration follows [SDL's CMake guidance](https://github.com/libsdl-org/SDL/blob/main/docs/README-cmake.md).
+Event semantics follow [KeyboardEvent](https://wiki.libsdl.org/SDL3/SDL_KeyboardEvent)
+and [PollEvent](https://wiki.libsdl.org/SDL3/SDL_PollEvent). Dropped paths are borrowed
+SDL storage: they are read synchronously and never freed by this application;
+the inspected release behavior is in [SDL 3.4.10 drop events](https://github.com/libsdl-org/SDL/blob/release-3.4.10/src/events/SDL_dropevents.c)
+and [temporary event memory](https://github.com/libsdl-org/SDL/blob/release-3.4.10/src/events/SDL_events.c).

@@ -1,0 +1,42 @@
+# Evaluates the installed exact-version file for accept and reject requests.
+# Inputs: TWX_PACKAGE_PREFIX (relocated install), optional TWX_PACKAGE_CONTROL.
+if(NOT DEFINED TWX_PACKAGE_PREFIX OR NOT IS_DIRECTORY "${TWX_PACKAGE_PREFIX}")
+  message(FATAL_ERROR "HARNESS: TWX_PACKAGE_PREFIX must name the relocated install")
+endif()
+set(VERSION_FILE
+  "${TWX_PACKAGE_PREFIX}/lib/cmake/twentysixhundo/twentysixhundoConfigVersion.cmake")
+if(NOT EXISTS "${VERSION_FILE}")
+  message(FATAL_ERROR "HARNESS: missing installed version file")
+endif()
+
+set(EXPECT_0.3.0 accept)
+set(EXPECT_0.2.0 reject)
+set(EXPECT_0.1.0 reject)
+if(DEFINED TWX_PACKAGE_CONTROL)
+  if(TWX_PACKAGE_CONTROL STREQUAL "accept-0.2.0")
+    set(EXPECT_0.2.0 accept)
+  else()
+    message(FATAL_ERROR "HARNESS: unknown control ${TWX_PACKAGE_CONTROL}")
+  endif()
+endif()
+
+foreach(REQUEST 0.3.0 0.2.0 0.1.0)
+  unset(PACKAGE_VERSION)
+  unset(PACKAGE_VERSION_EXACT)
+  unset(PACKAGE_VERSION_COMPATIBLE)
+  unset(PACKAGE_VERSION_UNSUITABLE)
+  set(PACKAGE_FIND_VERSION "${REQUEST}")
+  set(PACKAGE_FIND_VERSION_EXACT TRUE)
+  include("${VERSION_FILE}")
+  if(PACKAGE_VERSION_EXACT AND NOT PACKAGE_VERSION_UNSUITABLE)
+    set(ACTUAL accept)
+  else()
+    set(ACTUAL reject)
+  endif()
+  if(NOT ACTUAL STREQUAL EXPECT_${REQUEST})
+    message(FATAL_ERROR
+      "ORACLE_MISMATCH: package version ${REQUEST} field=${EXPECT_${REQUEST}}")
+  endif()
+endforeach()
+message(STATUS
+  "PACKAGE_VERSION_PASS: accepts 0.3.0 EXACT and rejects 0.2.0 EXACT and 0.1.0 EXACT")
