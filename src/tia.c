@@ -170,6 +170,10 @@ static bool missile_pixel(const twx_machine *machine, size_t missile_index)
     const unsigned int width_code = (nusiz >> 4u) & 3u;
     const twx_tia_object *missile = &machine->tia_missiles[missile_index];
     const uint8_t enable = machine->tia_registers[0x1du + missile_index];
+    /* RESMP D1 hides the missile at its player and suppresses emission. */
+    if ((machine->tia_registers[0x28u + missile_index] & 0x02u) != 0u) {
+        return false;
+    }
     return (enable & 2u) != 0u && missile->phase < widths[width_code];
 }
 
@@ -180,6 +184,188 @@ static bool ball_pixel(const twx_machine *machine)
         (machine->tia_registers[0x0au] >> 4u) & 3u;
     return (machine->tia_ball.old_enable & 2u) != 0u &&
            machine->tia_ball.phase < widths[width_code];
+}
+
+/* The shared playfield emit predicate. It decodes the 20-cell half-line from
+ * the PF0/PF1/PF2 registers and the CTRLPF repeat/reflect bit. Only valid on
+ * a visible clock (horizontal_clock >= HBLANK); the cell index counts from
+ * clock 68, so the comb's extra blanking does not shift the field. */
+static bool playfield_pixel(const twx_machine *machine)
+{
+    unsigned int cell =
+        (machine->horizontal_clock - TWX_HBLANK_COLOR_CLOCKS) / 4u;
+    unsigned int bit;
+    uint8_t graphics;
+
+    if (cell >= 20u) {
+        cell = (machine->tia_registers[0x0au] & 1u) != 0u
+                   ? 39u - cell : cell - 20u;
+    }
+    if (cell < 4u) {
+        graphics = machine->tia_registers[0x0du];
+        bit = cell + 4u;
+    } else if (cell < 12u) {
+        graphics = machine->tia_registers[0x0eu];
+        bit = 11u - cell;
+    } else {
+        graphics = machine->tia_registers[0x0fu];
+        bit = cell - 12u;
+    }
+    return (graphics & (1u << bit)) != 0u;
+}
+
+/* The documented compositor tier order. Normal: P0/M0 over P1/M1 over BL/PF
+ * over BK. PFP (CTRLPF D2): PF/BL over P0/M0 over P1/M1. Score (CTRLPF D1)
+ * splits at the visible half: left P0/M0 over PF/BL over P1/M1, right P1/M1
+ * over PF/BL over P0/M0, with the playfield half colored COLUP0 on the left
+ * and COLUP1 on the right. Missiles join their player's tier and the ball
+ * joins the playfield tier, which removes the old M1-over-M0 and P1-over-M0
+ * draw-order inversion. `x` is the visible column. */
+static uint8_t composition_color(const twx_machine *machine,
+                                 bool p0, bool p1, bool pf,
+                                 bool m0, bool m1, bool bl, unsigned int x)
+{
+    const bool c3 = p0 || m0;
+    const bool c2 = p1 || m1;
+    const bool c1 = pf || bl;
+    const uint8_t ctrlpf = machine->tia_registers[0x0au];
+
+    if ((ctrlpf & 0x04u) != 0u) { /* playfield priority (PFP) */
+        if (c1) return machine->tia_registers[0x08u];
+        if (c3) return machine->tia_registers[0x06u];
+        if (c2) return machine->tia_registers[0x07u];
+    } else if ((ctrlpf & 0x02u) != 0u) { /* score mode */
+        if (x < 80u) {
+            if (c3) return machine->tia_registers[0x06u];
+            if (c1) {
+                /* A lit ball returns COLUPF; otherwise the left playfield
+                 * half uses COLUP0. */
+                return bl ? machine->tia_registers[0x08u]
+                          : machine->tia_registers[0x06u];
+            }
+            if (c2) return machine->tia_registers[0x07u];
+        } else {
+            if (c2) return machine->tia_registers[0x07u];
+            if (c1) {
+                return bl ? machine->tia_registers[0x08u]
+                          : machine->tia_registers[0x07u];
+            }
+            if (c3) return machine->tia_registers[0x06u];
+        }
+    } else { /* normal */
+        if (c3) return machine->tia_registers[0x06u];
+        if (c2) return machine->tia_registers[0x07u];
+        if (c1) return machine->tia_registers[0x08u];
+    }
+    return machine->tia_registers[0x09u];
+}
+
+/* The 15 documented collision pairs, in the frozen model's bit order. */
+enum tia_collision_bit {
+    TIA_COLLISION_P0_P1 = 0,
+    TIA_COLLISION_P0_M0,
+    TIA_COLLISION_P0_M1,
+    TIA_COLLISION_P0_BL,
+    TIA_COLLISION_P0_PF,
+    TIA_COLLISION_P1_M0,
+    TIA_COLLISION_P1_M1,
+    TIA_COLLISION_P1_BL,
+    TIA_COLLISION_P1_PF,
+    TIA_COLLISION_M0_M1,
+    TIA_COLLISION_M0_BL,
+    TIA_COLLISION_M0_PF,
+    TIA_COLLISION_M1_BL,
+    TIA_COLLISION_M1_PF,
+    TIA_COLLISION_BL_PF,
+    TIA_COLLISION_COUNT
+};
+
+/* Sample the collision pairs for the current color clock from the same emit
+ * predicates composition uses, so a pixel that cannot compose cannot
+ * collide. Gated only by VBLANK D1 and the comb-extended blank region; the
+ * latches persist until CXCLR or a restart. */
+static void tia_latch_collisions(twx_machine *machine)
+{
+    uint16_t mask = 0u;
+    bool p0;
+    bool p1;
+    bool pf;
+    bool m0;
+    bool m1;
+    bool bl;
+
+    if ((machine->tia_registers[0x01u] & 0x02u) != 0u ||
+        machine->horizontal_clock < machine->tia_hblank_clocks) {
+        return;
+    }
+    p0 = player_pixel(machine, 0u);
+    p1 = player_pixel(machine, 1u);
+    pf = playfield_pixel(machine);
+    m0 = missile_pixel(machine, 0u);
+    m1 = missile_pixel(machine, 1u);
+    bl = ball_pixel(machine);
+
+    if (p0 && p1) mask |= (uint16_t)(1u << TIA_COLLISION_P0_P1);
+    if (p0 && m0) mask |= (uint16_t)(1u << TIA_COLLISION_P0_M0);
+    if (p0 && m1) mask |= (uint16_t)(1u << TIA_COLLISION_P0_M1);
+    if (p0 && bl) mask |= (uint16_t)(1u << TIA_COLLISION_P0_BL);
+    if (p0 && pf) mask |= (uint16_t)(1u << TIA_COLLISION_P0_PF);
+    if (p1 && m0) mask |= (uint16_t)(1u << TIA_COLLISION_P1_M0);
+    if (p1 && m1) mask |= (uint16_t)(1u << TIA_COLLISION_P1_M1);
+    if (p1 && bl) mask |= (uint16_t)(1u << TIA_COLLISION_P1_BL);
+    if (p1 && pf) mask |= (uint16_t)(1u << TIA_COLLISION_P1_PF);
+    if (m0 && m1) mask |= (uint16_t)(1u << TIA_COLLISION_M0_M1);
+    if (m0 && bl) mask |= (uint16_t)(1u << TIA_COLLISION_M0_BL);
+    if (m0 && pf) mask |= (uint16_t)(1u << TIA_COLLISION_M0_PF);
+    if (m1 && bl) mask |= (uint16_t)(1u << TIA_COLLISION_M1_BL);
+    if (m1 && pf) mask |= (uint16_t)(1u << TIA_COLLISION_M1_PF);
+    if (bl && pf) mask |= (uint16_t)(1u << TIA_COLLISION_BL_PF);
+    machine->tia_collisions |= mask;
+}
+
+/* Present the latches through the documented CXM0P..CXPPMM bits; unused bits
+ * read zero. A read never clears the latches. */
+static uint8_t tia_collision_read(const twx_machine *machine, uint8_t index)
+{
+    const uint16_t c = machine->tia_collisions;
+    uint8_t value = 0u;
+
+    switch (index) {
+    case 0x30u: /* CXM0P: D7 P1-M0, D6 P0-M0 */
+        if ((c & (1u << TIA_COLLISION_P1_M0)) != 0u) value |= 0x80u;
+        if ((c & (1u << TIA_COLLISION_P0_M0)) != 0u) value |= 0x40u;
+        break;
+    case 0x31u: /* CXM1P: D7 P0-M1, D6 P1-M1 */
+        if ((c & (1u << TIA_COLLISION_P0_M1)) != 0u) value |= 0x80u;
+        if ((c & (1u << TIA_COLLISION_P1_M1)) != 0u) value |= 0x40u;
+        break;
+    case 0x32u: /* CXP0FB: D7 P0-PF, D6 P0-BL */
+        if ((c & (1u << TIA_COLLISION_P0_PF)) != 0u) value |= 0x80u;
+        if ((c & (1u << TIA_COLLISION_P0_BL)) != 0u) value |= 0x40u;
+        break;
+    case 0x33u: /* CXP1FB: D7 P1-PF, D6 P1-BL */
+        if ((c & (1u << TIA_COLLISION_P1_PF)) != 0u) value |= 0x80u;
+        if ((c & (1u << TIA_COLLISION_P1_BL)) != 0u) value |= 0x40u;
+        break;
+    case 0x34u: /* CXM0FB: D7 M0-PF, D6 M0-BL */
+        if ((c & (1u << TIA_COLLISION_M0_PF)) != 0u) value |= 0x80u;
+        if ((c & (1u << TIA_COLLISION_M0_BL)) != 0u) value |= 0x40u;
+        break;
+    case 0x35u: /* CXM1FB: D7 M1-PF, D6 M1-BL */
+        if ((c & (1u << TIA_COLLISION_M1_PF)) != 0u) value |= 0x80u;
+        if ((c & (1u << TIA_COLLISION_M1_BL)) != 0u) value |= 0x40u;
+        break;
+    case 0x36u: /* CXBLPF: D7 BL-PF */
+        if ((c & (1u << TIA_COLLISION_BL_PF)) != 0u) value |= 0x80u;
+        break;
+    case 0x37u: /* CXPPMM: D7 P0-P1, D6 M0-M1 */
+        if ((c & (1u << TIA_COLLISION_P0_P1)) != 0u) value |= 0x80u;
+        if ((c & (1u << TIA_COLLISION_M0_M1)) != 0u) value |= 0x40u;
+        break;
+    default:
+        break;
+    }
+    return value;
 }
 
 /* HMxx nibbles are two's complement: 0..7 move left, 8..15 move right. The
@@ -313,39 +499,22 @@ static void players_tick(twx_machine *machine)
 uint8_t twx_tia_color(const twx_machine *machine)
 {
     uint8_t color = machine->tia_registers[0x09u];
+
     /* An early HMOVE extends blanking to clock 76 for the rest of the line,
      * so the comb blanks visible playfield x 0-7. The playfield cell index
      * still counts from clock 68: the extra eight clocks are blank, not a
      * shift of the visible field. */
     if (machine->horizontal_clock >= machine->tia_hblank_clocks) {
-        unsigned int cell =
-            (machine->horizontal_clock - TWX_HBLANK_COLOR_CLOCKS) / 4u;
-        unsigned int bit;
-        uint8_t graphics;
-        if (cell >= 20u) {
-            cell = (machine->tia_registers[0x0au] & 1u) != 0u
-                       ? 39u - cell : cell - 20u;
-        }
-        if (cell < 4u) {
-            graphics = machine->tia_registers[0x0du];
-            bit = cell + 4u;
-        } else if (cell < 12u) {
-            graphics = machine->tia_registers[0x0eu];
-            bit = 11u - cell;
-        } else {
-            graphics = machine->tia_registers[0x0fu];
-            bit = cell - 12u;
-        }
-        if ((graphics & (1u << bit)) != 0u) {
-            color = machine->tia_registers[0x08u];
-        }
-        if (ball_pixel(machine)) color = machine->tia_registers[0x08u];
-        if (missile_pixel(machine, 0u)) color = machine->tia_registers[0x06u];
-        if (missile_pixel(machine, 1u)) color = machine->tia_registers[0x07u];
-        /* Preserve the current player-over-object priority in this slice;
-         * CTRLPF priority/score overrides and collisions remain unmodeled. */
-        if (player_pixel(machine, 0u)) color = machine->tia_registers[0x06u];
-        else if (player_pixel(machine, 1u)) color = machine->tia_registers[0x07u];
+        const unsigned int x =
+            machine->horizontal_clock - TWX_HBLANK_COLOR_CLOCKS;
+        color = composition_color(machine,
+                                  player_pixel(machine, 0u),
+                                  player_pixel(machine, 1u),
+                                  playfield_pixel(machine),
+                                  missile_pixel(machine, 0u),
+                                  missile_pixel(machine, 1u),
+                                  ball_pixel(machine),
+                                  x);
     }
     return (uint8_t)(color >> 1);
 }
@@ -415,6 +584,7 @@ void twx_tia_restart(twx_machine *machine)
     memset(machine->tia_players, 0, sizeof(machine->tia_players));
     memset(machine->tia_missiles, 0, sizeof(machine->tia_missiles));
     memset(&machine->tia_ball, 0, sizeof(machine->tia_ball));
+    machine->tia_collisions = 0u;
     machine->tia_audio_reference_phase = 0u;
     machine->horizontal_clock = 0u;
     machine->tia_hblank_clocks = (uint8_t)TWX_HBLANK_COLOR_CLOCKS;
@@ -431,6 +601,7 @@ void twx_tia_tick(twx_machine *machine)
         (machine->tia_registers[TIA_VSYNC] & VSYNC_MASK) != 0u;
 
     if (machine->profile_id == TWX_PROFILE_NTSC_COLOR) {
+        tia_latch_collisions(machine);
         players_tick(machine);
         objects_tick(machine);
         if (!vsync_high) {
@@ -470,6 +641,11 @@ void twx_tia_write(twx_machine *machine, uint8_t address, uint8_t value)
 {
     const uint8_t index = (uint8_t)(address & 0x3fu);
     twx_tia_audio_channel *channel = NULL;
+
+    if (index == 0x2cu) {
+        /* CXCLR clears all fifteen collision latches. */
+        machine->tia_collisions = 0u;
+    }
 
     if (machine->profile_id == TWX_PROFILE_NTSC_COLOR) {
         if (index == 0x1bu) {
@@ -648,13 +824,19 @@ uint8_t twx_tia_read(twx_machine *machine, uint8_t address)
 {
     const uint8_t index = (uint8_t)(address & 0x3fu);
 
+    if (index >= 0x30u && index <= 0x37u) {
+        return tia_collision_read(machine, index);
+    }
     if (index == 0x0cu &&
         (machine->tia_registers[0x01u] & 0x40u) == 0u) {
         /* INPT4 bit 7 is live when VBLANK D6 input latching is disabled.
          * Other undriven bits follow the profile's high-level policy. */
         return machine->input_snapshot.joystick_fire ? 0x7fu : 0xffu;
     }
-    /* INPT5/P1 remains disconnected, and unmodeled TIA input/collision reads
-     * use the profile's bounded high-level policy. */
+    /* CX collision reads ($30-$37) are modeled above: they return the latched
+     * mask, which is $00 when nothing has latched. That includes the
+     * Diagnostic profile, which never latches - the old $FF fallback no longer
+     * applies to CX reads. INPT5/P1 remains disconnected, and other unmodeled
+     * TIA input reads keep the profile's bounded high-level policy. */
     return 0xffu;
 }

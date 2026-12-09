@@ -23,7 +23,7 @@ static const char *state_directory(twx_host *h,char **owned_directory)
 static bool supported_snapshot_extent(size_t size)
 {
     return size==TWX_HOST_STATE_SIZE_V1 || size==TWX_HOST_STATE_SIZE_V2 ||
-        size==TWX_HOST_STATE_SIZE_V3;
+        size==TWX_HOST_STATE_SIZE_V3 || size==TWX_HOST_STATE_SIZE_V4;
 }
 
 static twx_input snapshot_input(const uint8_t *bytes)

@@ -14,7 +14,7 @@
 
 enum {
     RAM_SIZE = 128,
-    SNAPSHOT_SIZE = 386,
+    SNAPSHOT_SIZE = 393,
     SAMPLE_CAPACITY = 640,
     CAPTURE_BOTH = TWX_CAPTURE_VIDEO | TWX_CAPTURE_AUDIO
 };
@@ -562,7 +562,7 @@ static int save_reference_snapshot(twx_machine *reference,
 
     if (twx_machine_snapshot_size(reference, &snapshot_size) != TWX_OK ||
         snapshot_size != SNAPSHOT_SIZE) {
-        return report("HARNESS_FAILURE", "format-v3 snapshot size was not 386 bytes");
+        return report("HARNESS_FAILURE", "format-4 snapshot size was not 393 bytes");
     }
     memset(snapshot, 0xa5, SNAPSHOT_SIZE + 1u);
     if (twx_machine_save_snapshot(reference, snapshot, SNAPSHOT_SIZE,
@@ -956,6 +956,19 @@ static int run_continuation_cut(
     }
     if (!skip_restore && compare_ram(reference, target) != 0) {
         goto cleanup;
+    }
+    if (!skip_restore) {
+        uint8_t resaved[SNAPSHOT_SIZE];
+        size_t resaved_written = 0u;
+
+        if (twx_machine_save_snapshot(target, resaved, SNAPSHOT_SIZE,
+                                      &resaved_written) != TWX_OK ||
+            resaved_written != written ||
+            memcmp(resaved, snapshot, written) != 0) {
+            (void)report("HARNESS_FAILURE",
+                         "restored machine did not re-save identically");
+            goto cleanup;
+        }
     }
     if (skip_restore) {
         comparison_code comparison = advance_pair(

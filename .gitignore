@@ -1,5 +1,8 @@
+# Generated web research responses are local cache, not project evidence.
+.planning/research/.cache/
+
+# Generated GSD UI projection; authoritative state is STATE.md and phase artifacts.
+.planning/state.json
+
+# Local CMake build and canonical-check outputs.
 build/
-.DS_Store
-a.out
-*.o
-*.a

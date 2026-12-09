@@ -34,7 +34,9 @@ enum {
     TWX_CONTROL_WRONG_EXPECTATION,
     TWX_CONTROL_MISSING_LATCH,
     TWX_CONTROL_REVERSED_REFP,
-    TWX_CONTROL_SWAPPED_VDEL
+    TWX_CONTROL_SWAPPED_VDEL,
+    TWX_CONTROL_MISSING_COLLISION_LATCH,
+    TWX_CONTROL_CLEAR_ON_READ
 };
 
 typedef struct twx_lane_result {
@@ -55,6 +57,8 @@ static int family_selected(uint8_t family)
     case TWX_TIA_FAMILY_COUNTER:
     case TWX_TIA_FAMILY_RESET:
     case TWX_TIA_FAMILY_HMOVE:
+    case TWX_TIA_FAMILY_PRIORITY:
+    case TWX_TIA_FAMILY_COLLISION:
         return 1;
     default:
         return 0;
@@ -80,6 +84,10 @@ static const char *family_name(uint8_t family)
         return "reset";
     case TWX_TIA_FAMILY_HMOVE:
         return "hmove";
+    case TWX_TIA_FAMILY_PRIORITY:
+        return "priority";
+    case TWX_TIA_FAMILY_COLLISION:
+        return "collision";
     default:
         return "unknown";
     }
@@ -94,7 +102,9 @@ static const unsigned twx_lane_family_minimum[TWX_TIA_FAMILY_COUNT] = {
     [TWX_TIA_FAMILY_VDEL] = 8u,
     [TWX_TIA_FAMILY_COUNTER] = 5u,
     [TWX_TIA_FAMILY_RESET] = 9u,
-    [TWX_TIA_FAMILY_HMOVE] = 10u
+    [TWX_TIA_FAMILY_HMOVE] = 10u,
+    [TWX_TIA_FAMILY_PRIORITY] = 4u,
+    [TWX_TIA_FAMILY_COLLISION] = 15u
 };
 
 /* Save and invert the five object counter phases. A $2A write applies the
@@ -211,6 +221,48 @@ static void force_latch_old_equals_new(twx_machine *machine)
     machine->tia_ball.old_enable = machine->tia_ball.new_enable;
 }
 
+/* Compare all eight public CX register reads against the frozen model's latched
+ * collision mask. The model read and the public twx_tia_read use only their own
+ * latched state, so this proves the documented D7/D6 bit assignment rather than
+ * the machine's internal mask ordering. Each register is read twice and the two
+ * reads must agree, so a machine that cleared latches on read fails without any
+ * control; the clear-on-read control writes CXCLR between the reads. */
+static void compare_collisions(twx_machine *machine,
+                               const twx_tia_model_state *state,
+                               const twx_tia_object_scenario *scenario,
+                               unsigned clock, int control, twx_lane_result *out)
+{
+    unsigned reg;
+
+    for (reg = 0x30u; reg <= 0x37u; ++reg) {
+        const uint8_t actual = twx_tia_read(machine, (uint8_t)reg);
+        const uint8_t expected = twx_tia_model_read(state, (uint8_t)reg);
+        uint8_t second;
+
+        if (control == TWX_CONTROL_CLEAR_ON_READ) {
+            twx_tia_write(machine, TWX_TIA_REG_CXCLR, 0u);
+        }
+        second = twx_tia_read(machine, (uint8_t)reg);
+
+        if (second != actual) {
+            ++out->mismatches;
+            (void)printf(
+                "# ORACLE_MISMATCH: %s clock=%u collision_reg=0x%02X "
+                "first=0x%02X second=0x%02X read-clears\n",
+                scenario->name, clock, reg, (unsigned)actual,
+                (unsigned)second);
+        }
+        if (actual != expected) {
+            ++out->mismatches;
+            (void)printf(
+                "# ORACLE_MISMATCH: %s clock=%u collision_reg=0x%02X "
+                "expected=0x%02X actual=0x%02X\n",
+                scenario->name, clock, reg, (unsigned)expected,
+                (unsigned)actual);
+        }
+    }
+}
+
 static void run_scenario(twx_machine *machine,
                          const twx_tia_object_scenario *scenario, int control,
                          twx_lane_result *out)
@@ -221,6 +273,7 @@ static void run_scenario(twx_machine *machine,
             : NULL;
     twx_tia_model_state state;
     uint8_t previous_model_color = 0u;
+    uint16_t latched_any = 0u;
     unsigned line;
     unsigned clock;
     unsigned writes_fired = 0u;
@@ -311,7 +364,25 @@ static void run_scenario(twx_machine *machine,
 
             twx_tia_tick(machine);
             twx_tia_model_tick(&state);
+            if (control == TWX_CONTROL_MISSING_COLLISION_LATCH) {
+                machine->tia_collisions = 0u;
+            }
+            latched_any = (uint16_t)(latched_any | machine->tia_collisions);
+            compare_collisions(machine, &state, scenario, clock, control, out);
         }
+    }
+
+    /* A collision row names one of the fifteen pairs. Prove that pair actually
+     * latched at least once in this unmutated run, so a scenario that no longer
+     * overlaps cannot pass both the machine and model on "no collision". */
+    if (scenario->family == TWX_TIA_FAMILY_COLLISION &&
+        (latched_any & anchor->collisions) != anchor->collisions) {
+        ++out->mismatches;
+        (void)printf(
+            "# ORACLE_MISMATCH: %s collision pair never latched "
+            "expected_mask=0x%04X latched_mask=0x%04X\n",
+            scenario->name, (unsigned)anchor->collisions,
+            (unsigned)latched_any);
     }
 
     if (writes_fired != (unsigned)scenario->write_count) {
@@ -387,7 +458,9 @@ static int run_controls(void)
         {"wrong-expectation", TWX_CONTROL_WRONG_EXPECTATION},
         {"missing-latch", TWX_CONTROL_MISSING_LATCH},
         {"reversed-refp", TWX_CONTROL_REVERSED_REFP},
-        {"swapped-vdel", TWX_CONTROL_SWAPPED_VDEL}
+        {"swapped-vdel", TWX_CONTROL_SWAPPED_VDEL},
+        {"missing-collision-latch", TWX_CONTROL_MISSING_COLLISION_LATCH},
+        {"clear-on-read", TWX_CONTROL_CLEAR_ON_READ}
     };
     twx_lane_result result;
     unsigned i;
@@ -415,7 +488,7 @@ static int run_controls(void)
     (void)printf("TIA_OBJECT_COMPOSITOR_CONTROLS_PASS: one-clock-shift "
                  "wrong-motion-direction missing-comb cleared-motion "
                  "wrong-expectation missing-latch reversed-refp swapped-vdel "
-                 "rejected\n");
+                 "missing-collision-latch clear-on-read rejected\n");
     return EXIT_SUCCESS;
 }
 
@@ -461,7 +534,8 @@ int main(int argc, char **argv)
     (void)printf(
         "TIA_OBJECT_COMPOSITOR_PASS: scenarios=%u clocks=%u "
         "counter=%u reset=%u hmove=%u "
-        "nusiz=%u missile_widths=%u ball_widths=%u refp=%u vdel=%u\n",
+        "nusiz=%u missile_widths=%u ball_widths=%u refp=%u vdel=%u "
+        "priority=%u collision=%u\n",
         result.scenarios, result.clocks,
         result.family_counts[TWX_TIA_FAMILY_COUNTER],
         result.family_counts[TWX_TIA_FAMILY_RESET],
@@ -470,6 +544,8 @@ int main(int argc, char **argv)
         result.family_counts[TWX_TIA_FAMILY_MISSILE_WIDTH],
         result.family_counts[TWX_TIA_FAMILY_BALL_WIDTH],
         result.family_counts[TWX_TIA_FAMILY_REFP],
-        result.family_counts[TWX_TIA_FAMILY_VDEL]);
+        result.family_counts[TWX_TIA_FAMILY_VDEL],
+        result.family_counts[TWX_TIA_FAMILY_PRIORITY],
+        result.family_counts[TWX_TIA_FAMILY_COLLISION]);
     return EXIT_SUCCESS;
 }

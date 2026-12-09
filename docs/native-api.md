@@ -355,11 +355,11 @@ The native API supports the full two-profile by five-board matrix: both
 explicit; the core does not infer it from image size. This is ten supported
 profile/board combinations.
 
-`twx_machine_snapshot_size` reports exactly 386 bytes for a loaded machine.
-`twx_machine_save_snapshot` writes one format-3 record of that extent into
+`twx_machine_snapshot_size` reports exactly 393 bytes for a loaded machine.
+`twx_machine_save_snapshot` writes one format-4 record of that extent into
 caller-owned storage. On refusal it sets `written` to zero and leaves the
 destination bytes unchanged. `twx_machine_restore_snapshot` accepts exact
-format-3 records and valid legacy format-1 or format-2 records only when their profile,
+format-1, format-2, format-3, and format-4 records only when their profile,
 board, image extent, and SHA-256 digest match the currently loaded cartridge.
 It validates the whole candidate before applying any state; malformed,
 unsupported-version, wrong-identity, truncated, or oversized input leaves the
@@ -367,27 +367,33 @@ complete live machine unchanged.
 
 The saved payload captures mutable guest continuation state: CPU microstate,
 RIOT RAM/ports/timer, TIA and audio generator phases, each player's in-flight
-graphics latch, both missiles' and the ball's counter/HMOVE state, active bank,
-guest clock and divider, frame-observer state, and the seven logical input
-levels. It does not contain cartridge ROM, pointers or
+new/old graphics latches, both missiles' and the ball's counter/HMOVE state and
+new/old enable latches, the fifteen collision latches, the transient HBLANK
+comb, active bank, guest clock and divider, frame-observer state, and the seven
+logical input levels. It does not contain cartridge ROM, pointers or
 C padding, test tracing, caller buffers, host clocks, physical keys, SDL
 devices, queued audio, or presentation pixels. The exact field order, ranges,
-and identity encoding are in the [format-3 specification](snapshot-format-v3.md).
+and identity encoding are in the [format-4 specification](snapshot-format-v4.md).
 
 Format 2 added captured player graphics latches; format 3 adds missile and
-ball counter and pending-motion state. Format-1 restores seed missing player
-latches from the selected GRP or delayed-graphics source, while format-1 and
-format-2 restores initialize the newer missile/ball state to reset values.
-New saves always use format 3. See the
+ball counter and pending-motion state; format 4 adds the player new/old
+graphics latches, the ball new/old enable latches, the fifteen collision
+latches, and the transient HBLANK comb. Format-1 restores seed missing player
+latches from the selected GRP or delayed-graphics source; format-1 and
+format-2 restores initialize the newer missile/ball state to reset values; and
+formats 1-3 restore seed the format-4 fields they do not carry (ball enables
+from ENABL, collision mask all clear, comb `68`) by the documented rules.
+New saves always use format 4. See the
 [format-1 specification](snapshot-format.md),
-[format-2 specification](snapshot-format-v2.md), and
-[format-3 specification](snapshot-format-v3.md).
+[format-2 specification](snapshot-format-v2.md),
+[format-3 specification](snapshot-format-v3.md), and
+[format-4 specification](snapshot-format-v4.md).
 
 Every release that advertises snapshot format 1 reads valid matching
 format-1 states. A stored-state meaning change requires a new format version.
 This does not promise the same gameplay across emulator builds,
 cross-emulator interchange, migration, or continued support for v1 in every
-future release. There is no integrity checksum: none of the three formats carries a checksum. The cartridge SHA-256 digest binds state to already loaded
+future release. There is no integrity checksum: none of the four formats carries a checksum. The cartridge SHA-256 digest binds state to already loaded
 content and does not authenticate the snapshot or make its fields trustworthy.
 
 All five current cartridge board descriptions report zero cartridge RAM. A

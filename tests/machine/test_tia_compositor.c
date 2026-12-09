@@ -1308,14 +1308,14 @@ static bool check_copy_latch(const twx_av_sample *s)
 
 static bool object_latch_snapshot_continuation(void)
 {
-    enum { SNAPSHOT_V3_SIZE = 386, PREFIX_CLOCKS = 337, TAIL_CLOCKS = 80 };
+    enum { SNAPSHOT_V4_SIZE = 393, PREFIX_CLOCKS = 337, TAIL_CLOCKS = 80 };
     recipe r;
     twx_machine *source = NULL;
     twx_machine *target = NULL;
     twx_av_sample prefix[PREFIX_CLOCKS];
     twx_av_sample source_tail[TAIL_CLOCKS];
     twx_av_sample target_tail[TAIL_CLOCKS];
-    uint8_t snapshot[SNAPSHOT_V3_SIZE + 1u];
+    uint8_t snapshot[SNAPSHOT_V4_SIZE + 1u];
     size_t snapshot_size = 0u;
     size_t written = 0u;
     twx_advance_result result;
@@ -1326,12 +1326,12 @@ static bool object_latch_snapshot_continuation(void)
     if (!create(&source, &r) || !create(&target, &r) ||
         !run(source, PREFIX_CLOCKS, TWX_CAPTURE_VIDEO, prefix, &result) ||
         twx_machine_snapshot_size(source, &snapshot_size) != TWX_OK ||
-        snapshot_size != SNAPSHOT_V3_SIZE ||
-        twx_machine_save_snapshot(source, snapshot, SNAPSHOT_V3_SIZE,
+        snapshot_size != SNAPSHOT_V4_SIZE ||
+        twx_machine_save_snapshot(source, snapshot, SNAPSHOT_V4_SIZE,
                                   &written) != TWX_OK ||
-        written != SNAPSHOT_V3_SIZE || snapshot[204u + 0x1bu] != 0u ||
-        snapshot[SNAPSHOT_V3_SIZE] != 0xa5u ||
-        twx_machine_restore_snapshot(target, snapshot, SNAPSHOT_V3_SIZE) !=
+        written != SNAPSHOT_V4_SIZE || snapshot[204u + 0x1bu] != 0u ||
+        snapshot[SNAPSHOT_V4_SIZE] != 0xa5u ||
+        twx_machine_restore_snapshot(target, snapshot, SNAPSHOT_V4_SIZE) !=
             TWX_OK ||
         !run(source, TAIL_CLOCKS, TWX_CAPTURE_VIDEO, source_tail, &result) ||
         !run(target, TAIL_CLOCKS, TWX_CAPTURE_VIDEO, target_tail, &result) ||
@@ -1518,14 +1518,14 @@ static void focus_ball_recipe(recipe *r)
 
 static bool focus_ball_snapshot_continuation(void)
 {
-    enum { SNAPSHOT_V3_SIZE = 386, PREFIX_CLOCKS = 566, TAIL_CLOCKS = 90 };
+    enum { SNAPSHOT_V4_SIZE = 393, PREFIX_CLOCKS = 566, TAIL_CLOCKS = 90 };
     recipe r;
     twx_machine *source = NULL;
     twx_machine *target = NULL;
     twx_av_sample prefix[PREFIX_CLOCKS];
     twx_av_sample source_tail[TAIL_CLOCKS];
     twx_av_sample target_tail[TAIL_CLOCKS];
-    uint8_t snapshot[SNAPSHOT_V3_SIZE + 1u];
+    uint8_t snapshot[SNAPSHOT_V4_SIZE + 1u];
     size_t snapshot_size = 0u;
     size_t written = 0u;
     twx_advance_result result;
@@ -1538,11 +1538,11 @@ static bool focus_ball_snapshot_continuation(void)
     if (!create(&source, &r) || !create(&target, &r) ||
         !run(source, PREFIX_CLOCKS, TWX_CAPTURE_VIDEO, prefix, &result) ||
         twx_machine_snapshot_size(source, &snapshot_size) != TWX_OK ||
-        snapshot_size != SNAPSHOT_V3_SIZE ||
-        twx_machine_save_snapshot(source, snapshot, SNAPSHOT_V3_SIZE,
+        snapshot_size != SNAPSHOT_V4_SIZE ||
+        twx_machine_save_snapshot(source, snapshot, SNAPSHOT_V4_SIZE,
                                   &written) != TWX_OK ||
-        written != SNAPSHOT_V3_SIZE || snapshot[SNAPSHOT_V3_SIZE] != 0xa5u ||
-        twx_machine_restore_snapshot(target, snapshot, SNAPSHOT_V3_SIZE) !=
+        written != SNAPSHOT_V4_SIZE || snapshot[SNAPSHOT_V4_SIZE] != 0xa5u ||
+        twx_machine_restore_snapshot(target, snapshot, SNAPSHOT_V4_SIZE) !=
             TWX_OK ||
         !run(source, TAIL_CLOCKS, TWX_CAPTURE_VIDEO, source_tail, &result) ||
         !run(target, TAIL_CLOCKS, TWX_CAPTURE_VIDEO, target_tail, &result) ||
@@ -2263,6 +2263,557 @@ static bool check_counter_cases(void)
     return counter_advance_case() && counter_wrap_case();
 }
 
+/* Phase 22 focused lane: a direct per-color-clock priority and collision
+ * harness. It drives a bare Color machine clock by clock, recording the
+ * public color before each tick and the eight CX reads after it. */
+enum {
+    FOCUS22_CLOCKS_PER_LINE = 228,
+    FOCUS22_MAX_LINES = 2,
+    FOCUS22_CX_COUNT = 8
+};
+
+typedef enum focus22_control {
+    FOCUS22_CONTROL_NONE = 0,
+    FOCUS22_CONTROL_SWAPPED_PRIORITY,
+    FOCUS22_CONTROL_M0_M1_OVERLAP,
+    FOCUS22_CONTROL_MISSING_LATCH,
+    FOCUS22_CONTROL_CLEAR_ON_READ,
+    FOCUS22_CONTROL_SCORE_HALF_SWAP
+} focus22_control;
+
+/* The five named controls that must each be rejected after the unmutated
+ * cases pass, with the diagnostic name each prints if ever accepted. */
+static const struct {
+    focus22_control control;
+    const char *name;
+} focus22_controls[] = {
+    {FOCUS22_CONTROL_SWAPPED_PRIORITY, "swapped-priority"},
+    {FOCUS22_CONTROL_M0_M1_OVERLAP, "m0-m1-overlap"},
+    {FOCUS22_CONTROL_MISSING_LATCH, "missing-latch"},
+    {FOCUS22_CONTROL_CLEAR_ON_READ, "clear-on-read"},
+    {FOCUS22_CONTROL_SCORE_HALF_SWAP, "score-half-swap"}
+};
+
+typedef struct focus22_write {
+    unsigned line;
+    unsigned clock;
+    uint8_t reg;
+    uint8_t value;
+} focus22_write;
+
+typedef struct focus22_capture {
+    uint8_t colors[FOCUS22_MAX_LINES * FOCUS22_CLOCKS_PER_LINE];
+    uint8_t cx[FOCUS22_MAX_LINES * FOCUS22_CLOCKS_PER_LINE][FOCUS22_CX_COUNT];
+} focus22_capture;
+
+static unsigned focus22_index(unsigned line, unsigned clock)
+{
+    return line * (unsigned)FOCUS22_CLOCKS_PER_LINE + clock;
+}
+
+/* Drive the scenario and return the live machine (caller frees) so controls
+ * can perturb its state. NULL means the run or a scheduled write failed. */
+static twx_machine *focus22_drive(const focus22_write *writes, size_t count,
+                                  unsigned lines, focus22_capture *cap)
+{
+    twx_machine *machine = (twx_machine *)calloc(1u, sizeof(*machine));
+    unsigned char *fired = (unsigned char *)calloc(
+        count == 0u ? 1u : count, 1u);
+    unsigned line;
+    unsigned clock;
+    size_t i;
+    bool ok = true;
+
+    if (machine == NULL || fired == NULL) {
+        (void)puts("# HARNESS_FAILURE: focus22 allocation");
+        free(fired);
+        free(machine);
+        return NULL;
+    }
+    machine->profile_id = TWX_PROFILE_NTSC_COLOR;
+    twx_tia_restart(machine);
+    for (line = 0u; line < lines; line++) {
+        for (clock = 0u; clock < (unsigned)FOCUS22_CLOCKS_PER_LINE; clock++) {
+            const unsigned idx = focus22_index(line, clock);
+            size_t k;
+            for (i = 0u; i < count; i++) {
+                if (writes[i].line == line && writes[i].clock == clock) {
+                    twx_tia_write(machine, writes[i].reg, writes[i].value);
+                    fired[i] = 1u;
+                }
+            }
+            cap->colors[idx] = twx_tia_color(machine);
+            twx_tia_tick(machine);
+            for (k = 0u; k < FOCUS22_CX_COUNT; k++) {
+                cap->cx[idx][k] = twx_tia_read(machine, (uint8_t)(0x30u + k));
+            }
+        }
+    }
+    for (i = 0u; i < count; i++) {
+        if (fired[i] == 0u) {
+            (void)printf("# HARNESS_FAILURE: focus22 write %zu never fired\n",
+                         i);
+            ok = false;
+        }
+    }
+    free(fired);
+    if (!ok) {
+        free(machine);
+        return NULL;
+    }
+    return machine;
+}
+
+/* Frozen scenario color literals (raw register values and post-shift codes). */
+enum {
+    F22_COLUP0 = 0x1Eu,
+    F22_COLUP1 = 0x3Cu,
+    F22_COLUPF = 0x2Eu,
+    F22_COLUP0_CODE = 0x0Fu,
+    F22_COLUP1_CODE = 0x1Eu,
+    F22_COLUPF_CODE = 0x17u
+};
+
+typedef struct focus22_objects {
+    bool p0;
+    bool p1;
+    bool m0;
+    bool m1;
+    bool bl;
+    bool pf;
+    uint8_t ctrlpf;
+} focus22_objects;
+
+/* Build the register writes that place the requested objects at x=0 (phase 0)
+ * and select the color/priority registers. */
+static size_t focus22_build_objects(const focus22_objects *o,
+                                    focus22_write *writes)
+{
+    size_t count = 0u;
+
+    writes[count++] = (focus22_write){0u, 0u, 0x06u, F22_COLUP0};
+    writes[count++] = (focus22_write){0u, 0u, 0x07u, F22_COLUP1};
+    writes[count++] = (focus22_write){0u, 0u, 0x08u, F22_COLUPF};
+    if (o->ctrlpf != 0u) {
+        writes[count++] = (focus22_write){0u, 0u, 0x0Au, o->ctrlpf};
+    }
+    if (o->pf) {
+        writes[count++] = (focus22_write){0u, 0u, 0x0Du, 0x10u}; /* PF0 D4 */
+    }
+    if (o->p0) writes[count++] = (focus22_write){0u, 0u, 0x1Bu, 0xFFu};
+    if (o->p1) writes[count++] = (focus22_write){0u, 0u, 0x1Cu, 0xFFu};
+    if (o->m0) writes[count++] = (focus22_write){0u, 0u, 0x1Du, 0x02u};
+    if (o->m1) writes[count++] = (focus22_write){0u, 0u, 0x1Eu, 0x02u};
+    if (o->bl) writes[count++] = (focus22_write){0u, 0u, 0x1Fu, 0x02u};
+    return count;
+}
+
+static bool focus22_expect_color(focus22_objects o, unsigned clock,
+                                 uint8_t expected)
+{
+    focus22_capture cap;
+    focus22_write writes[12];
+    twx_machine *machine;
+    size_t count;
+    uint8_t actual;
+
+    (void)memset(&cap, 0, sizeof(cap));
+    count = focus22_build_objects(&o, writes);
+    machine = focus22_drive(writes, count, 1u, &cap);
+    if (machine == NULL) return false;
+    free(machine);
+    actual = cap.colors[focus22_index(0u, clock)];
+    if (actual != expected) {
+        (void)printf("# ORACLE_MISMATCH: focus22 color clock=%u "
+                     "expected=%u actual=%u\n", clock, (unsigned)expected,
+                     (unsigned)actual);
+        return false;
+    }
+    return true;
+}
+
+static bool focus22_priority_cases(focus22_control control)
+{
+    const bool swapped = control == FOCUS22_CONTROL_SWAPPED_PRIORITY;
+    const bool m0m1_swap = control == FOCUS22_CONTROL_M0_M1_OVERLAP;
+    const bool half_swap = control == FOCUS22_CONTROL_SCORE_HALF_SWAP;
+    bool ok = true;
+
+    /* P0/M0 outranks P1/M1: an overlap renders COLUP0, never COLUP1. */
+    ok = focus22_expect_color(
+             (focus22_objects){true, true, false, false, false, false, 0u},
+             68u, swapped ? F22_COLUP1_CODE : F22_COLUP0_CODE) && ok;
+    /* M0 joins the P0 tier and M1 the P1 tier: M1 cannot outrank M0. */
+    ok = focus22_expect_color(
+             (focus22_objects){false, false, true, true, false, false, 0u},
+             68u, (m0m1_swap || swapped) ? F22_COLUP1_CODE
+                                         : F22_COLUP0_CODE) && ok;
+    /* M0 (P0 tier) outranks P1: the old P1-over-M0 inversion is gone. */
+    ok = focus22_expect_color(
+             (focus22_objects){false, true, true, false, false, false, 0u},
+             68u, swapped ? F22_COLUP1_CODE : F22_COLUP0_CODE) && ok;
+    /* PFP: playfield/ball outranks the player/missile tiers. */
+    ok = focus22_expect_color(
+             (focus22_objects){true, false, false, false, false, true, 0x04u},
+             68u, F22_COLUPF_CODE) && ok;
+    /* Score left: the left playfield half is colored COLUP0. */
+    ok = focus22_expect_color(
+             (focus22_objects){false, false, false, false, false, true, 0x02u},
+             68u, half_swap ? F22_COLUP1_CODE : F22_COLUP0_CODE) && ok;
+    /* Score right: the right playfield half is colored COLUP1. */
+    ok = focus22_expect_color(
+             (focus22_objects){false, false, false, false, false, true, 0x02u},
+             148u, half_swap ? F22_COLUP0_CODE : F22_COLUP1_CODE) && ok;
+    /* Score ball-versus-playfield policy: a lit ball returns COLUPF. */
+    ok = focus22_expect_color(
+             (focus22_objects){false, false, false, false, true, true, 0x02u},
+             68u, F22_COLUPF_CODE) && ok;
+    return ok;
+}
+
+static bool focus22_latch_cases(focus22_control control)
+{
+    static const struct {
+        bool p0, p1, m0, m1, bl, pf;
+        uint8_t reg;
+        uint8_t value;
+    } cases[] = {
+        {true, true, false, false, false, false, 7u, 0x80u},  /* P0-P1 */
+        {true, false, true, false, false, false, 0u, 0x40u},  /* P0-M0 */
+        {true, false, false, true, false, false, 1u, 0x80u},  /* P0-M1 */
+        {true, false, false, false, true, false, 2u, 0x40u},  /* P0-BL */
+        {true, false, false, false, false, true, 2u, 0x80u},  /* P0-PF */
+        {false, true, true, false, false, false, 0u, 0x80u},  /* P1-M0 */
+        {false, true, false, true, false, false, 1u, 0x40u},  /* P1-M1 */
+        {false, true, false, false, true, false, 3u, 0x40u},  /* P1-BL */
+        {false, true, false, false, false, true, 3u, 0x80u},  /* P1-PF */
+        {false, false, true, true, false, false, 7u, 0x40u},  /* M0-M1 */
+        {false, false, true, false, true, false, 4u, 0x40u},  /* M0-BL */
+        {false, false, true, false, false, true, 4u, 0x80u},  /* M0-PF */
+        {false, false, false, true, true, false, 5u, 0x40u},  /* M1-BL */
+        {false, false, false, true, false, true, 5u, 0x80u},  /* M1-PF */
+        {false, false, false, false, true, true, 6u, 0x80u}   /* BL-PF */
+    };
+    size_t i;
+    bool ok = true;
+
+    for (i = 0u; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        const focus22_objects o = {cases[i].p0, cases[i].p1, cases[i].m0,
+                                   cases[i].m1, cases[i].bl, cases[i].pf, 0u};
+        focus22_capture cap;
+        focus22_write writes[12];
+        twx_machine *machine;
+        size_t count;
+        uint8_t actual;
+
+        (void)memset(&cap, 0, sizeof(cap));
+        count = focus22_build_objects(&o, writes);
+        machine = focus22_drive(writes, count, 1u, &cap);
+        if (machine == NULL) return false;
+        if (control == FOCUS22_CONTROL_MISSING_LATCH) {
+            machine->tia_collisions = 0u;
+        }
+        actual = twx_tia_read(machine, (uint8_t)(0x30u + cases[i].reg));
+        free(machine);
+        if (actual != cases[i].value) {
+            (void)printf("# ORACLE_MISMATCH: focus22 latch case=%zu reg=%u "
+                         "expected=%u actual=%u\n", i,
+                         (unsigned)(0x30u + cases[i].reg),
+                         (unsigned)cases[i].value, (unsigned)actual);
+            ok = false;
+        }
+    }
+    return ok;
+}
+
+static bool focus22_vblank_cases(void)
+{
+    focus22_capture cap;
+    focus22_write writes[12];
+    twx_machine *machine;
+    size_t count;
+    bool ok = true;
+
+    /* VBLANK D1 gates the latch: a P0/P1 overlap latches nothing. */
+    (void)memset(&cap, 0, sizeof(cap));
+    count = 0u;
+    writes[count++] = (focus22_write){0u, 0u, 0x01u, 0x02u};
+    writes[count++] = (focus22_write){0u, 0u, 0x1Bu, 0xFFu};
+    writes[count++] = (focus22_write){0u, 0u, 0x1Cu, 0xFFu};
+    machine = focus22_drive(writes, count, 1u, &cap);
+    if (machine == NULL) return false;
+    if (twx_tia_read(machine, 0x37u) != 0u) {
+        (void)printf("# ORACLE_MISMATCH: focus22 vblank-gate-on latched\n");
+        ok = false;
+    }
+    free(machine);
+
+    /* With VBLANK clear the same overlap latches P0-P1. */
+    (void)memset(&cap, 0, sizeof(cap));
+    count = 0u;
+    writes[count++] = (focus22_write){0u, 0u, 0x1Bu, 0xFFu};
+    writes[count++] = (focus22_write){0u, 0u, 0x1Cu, 0xFFu};
+    machine = focus22_drive(writes, count, 1u, &cap);
+    if (machine == NULL) return false;
+    if (twx_tia_read(machine, 0x37u) != 0x80u) {
+        (void)printf("# ORACLE_MISMATCH: focus22 vblank-gate-off expected=128 "
+                     "actual=%u\n", (unsigned)twx_tia_read(machine, 0x37u));
+        ok = false;
+    }
+    free(machine);
+    return ok;
+}
+
+static bool focus22_persistence_cases(void)
+{
+    focus22_capture cap;
+    focus22_write writes[12];
+    twx_machine *machine;
+    size_t count;
+
+    (void)memset(&cap, 0, sizeof(cap));
+    count = 0u;
+    writes[count++] = (focus22_write){0u, 0u, 0x1Bu, 0xFFu};
+    writes[count++] = (focus22_write){0u, 0u, 0x1Du, 0x02u};
+    machine = focus22_drive(writes, count, 1u, &cap);
+    if (machine == NULL) return false;
+    free(machine);
+    /* Latched at clock 68; still set at clock 100 after the objects separate. */
+    if (cap.cx[focus22_index(0u, 68u)][0u] != 0x40u ||
+        cap.cx[focus22_index(0u, 100u)][0u] != 0x40u) {
+        (void)printf("# ORACLE_MISMATCH: focus22 persistence 68=%u 100=%u\n",
+                     (unsigned)cap.cx[focus22_index(0u, 68u)][0u],
+                     (unsigned)cap.cx[focus22_index(0u, 100u)][0u]);
+        return false;
+    }
+    return true;
+}
+
+static bool focus22_cxclr_case(void)
+{
+    focus22_capture cap;
+    focus22_write writes[12];
+    twx_machine *machine;
+    size_t count;
+
+    (void)memset(&cap, 0, sizeof(cap));
+    count = 0u;
+    writes[count++] = (focus22_write){0u, 0u, 0x1Bu, 0xFFu};
+    writes[count++] = (focus22_write){0u, 0u, 0x1Du, 0x02u};
+    writes[count++] = (focus22_write){0u, 100u, 0x2Cu, 0x00u}; /* CXCLR */
+    machine = focus22_drive(writes, count, 1u, &cap);
+    if (machine == NULL) return false;
+    if (cap.cx[focus22_index(0u, 68u)][0u] != 0x40u ||
+        cap.cx[focus22_index(0u, 100u)][0u] != 0u ||
+        twx_tia_read(machine, 0x30u) != 0u) {
+        (void)printf("# ORACLE_MISMATCH: focus22 cxclr 68=%u 100=%u\n",
+                     (unsigned)cap.cx[focus22_index(0u, 68u)][0u],
+                     (unsigned)cap.cx[focus22_index(0u, 100u)][0u]);
+        free(machine);
+        return false;
+    }
+    free(machine);
+    return true;
+}
+
+static bool focus22_read_case(focus22_control control)
+{
+    focus22_capture cap;
+    focus22_write writes[12];
+    twx_machine *machine;
+    size_t count;
+    uint8_t first;
+    uint8_t second;
+
+    (void)memset(&cap, 0, sizeof(cap));
+    count = 0u;
+    writes[count++] = (focus22_write){0u, 0u, 0x1Bu, 0xFFu};
+    writes[count++] = (focus22_write){0u, 0u, 0x1Du, 0x02u};
+    machine = focus22_drive(writes, count, 1u, &cap);
+    if (machine == NULL) return false;
+    first = twx_tia_read(machine, 0x30u);
+    if (control == FOCUS22_CONTROL_CLEAR_ON_READ) {
+        twx_tia_write(machine, 0x2Cu, 0x00u);
+    }
+    second = twx_tia_read(machine, 0x30u);
+    free(machine);
+    if (first != 0x40u || second != first) {
+        (void)printf("# ORACLE_MISMATCH: focus22 read-clears first=%u "
+                     "second=%u\n", (unsigned)first, (unsigned)second);
+        return false;
+    }
+    return true;
+}
+
+static bool focus22_restart_case(void)
+{
+    focus22_capture cap;
+    focus22_write writes[12];
+    twx_machine *machine;
+    size_t count;
+    size_t k;
+    bool ok = true;
+
+    (void)memset(&cap, 0, sizeof(cap));
+    count = 0u;
+    writes[count++] = (focus22_write){0u, 0u, 0x1Bu, 0xFFu};
+    writes[count++] = (focus22_write){0u, 0u, 0x1Du, 0x02u};
+    machine = focus22_drive(writes, count, 1u, &cap);
+    if (machine == NULL) return false;
+    if (twx_tia_read(machine, 0x30u) != 0x40u) {
+        (void)printf("# ORACLE_MISMATCH: focus22 restart no latch\n");
+        ok = false;
+    }
+    twx_tia_restart(machine);
+    for (k = 0u; k < FOCUS22_CX_COUNT; k++) {
+        if (twx_tia_read(machine, (uint8_t)(0x30u + k)) != 0u) {
+            (void)printf("# ORACLE_MISMATCH: focus22 restart-clears reg=%zu\n",
+                         k);
+            ok = false;
+        }
+    }
+    free(machine);
+    return ok;
+}
+
+static bool focus22_resmp_case(void)
+{
+    focus22_capture cap;
+    focus22_write writes[12];
+    twx_machine *machine;
+    size_t count;
+    bool ok = true;
+
+    /* A RESMP-hidden missile renders nothing even when enabled. */
+    (void)memset(&cap, 0, sizeof(cap));
+    count = 0u;
+    writes[count++] = (focus22_write){0u, 0u, 0x1Du, 0x02u}; /* ENAM0 */
+    writes[count++] = (focus22_write){0u, 0u, 0x28u, 0x02u}; /* RESMP0 */
+    machine = focus22_drive(writes, count, 1u, &cap);
+    if (machine == NULL) return false;
+    if (cap.colors[focus22_index(0u, 68u)] != 0x00u ||
+        twx_tia_read(machine, 0x30u) != 0u) {
+        (void)printf("# ORACLE_MISMATCH: focus22 resmp renders/latches\n");
+        ok = false;
+    }
+    free(machine);
+
+    /* It also latches no P0-M0 even with P0 lit at the same x. */
+    (void)memset(&cap, 0, sizeof(cap));
+    count = 0u;
+    writes[count++] = (focus22_write){0u, 0u, 0x1Bu, 0xFFu}; /* GRP0 */
+    writes[count++] = (focus22_write){0u, 0u, 0x1Du, 0x02u}; /* ENAM0 */
+    writes[count++] = (focus22_write){0u, 0u, 0x28u, 0x02u}; /* RESMP0 */
+    machine = focus22_drive(writes, count, 1u, &cap);
+    if (machine == NULL) return false;
+    if (twx_tia_read(machine, 0x30u) != 0u) {
+        (void)printf("# ORACLE_MISMATCH: focus22 resmp latched p0-m0\n");
+        ok = false;
+    }
+    free(machine);
+    return ok;
+}
+
+static bool focus22_comb_case(void)
+{
+    focus22_capture cap;
+    focus22_write writes[12];
+    twx_machine *machine;
+    size_t count;
+    bool ok = true;
+
+    /* Normal line: P0 and M0 overlap at x=0 and latch P0-M0. */
+    (void)memset(&cap, 0, sizeof(cap));
+    count = 0u;
+    writes[count++] = (focus22_write){0u, 0u, 0x2Cu, 0x00u}; /* CXCLR */
+    writes[count++] = (focus22_write){0u, 0u, 0x1Bu, 0xFFu};
+    writes[count++] = (focus22_write){0u, 0u, 0x1Du, 0x02u};
+    machine = focus22_drive(writes, count, 1u, &cap);
+    if (machine == NULL) return false;
+    if (twx_tia_read(machine, 0x30u) != 0x40u) {
+        (void)printf("# ORACLE_MISMATCH: focus22 comb-normal no latch\n");
+        ok = false;
+    }
+    free(machine);
+
+    /* Combed line (early HMOVE at clock 6, HMxx=0): clocks 68-75 are blank,
+     * and by clock 76 the objects have advanced past their width, so nothing
+     * latches. */
+    (void)memset(&cap, 0, sizeof(cap));
+    count = 0u;
+    writes[count++] = (focus22_write){0u, 0u, 0x2Cu, 0x00u}; /* CXCLR */
+    writes[count++] = (focus22_write){0u, 0u, 0x1Bu, 0xFFu};
+    writes[count++] = (focus22_write){0u, 0u, 0x1Du, 0x02u};
+    writes[count++] = (focus22_write){0u, 6u, 0x2Au, 0x00u}; /* HMOVE */
+    machine = focus22_drive(writes, count, 1u, &cap);
+    if (machine == NULL) return false;
+    if (twx_tia_read(machine, 0x30u) != 0u) {
+        (void)printf("# ORACLE_MISMATCH: focus22 comb swallowed latch\n");
+        ok = false;
+    }
+    free(machine);
+
+    /* Combed line, positive half: the comb blanks only x 0-7. Objects placed
+     * at x=20 on the same combed line must still latch, so an implementation
+     * that suppresses every collision for the whole combed line fails.
+     * RESP0 at clock 83 starts P0 at x=20; RESM0 at clock 84 starts M0 at
+     * x=20; the P0-M0 pair latches at clock 88 (x=20, visible and >= 8). */
+    (void)memset(&cap, 0, sizeof(cap));
+    count = 0u;
+    writes[count++] = (focus22_write){0u, 0u, 0x06u, F22_COLUP0}; /* color */
+    writes[count++] = (focus22_write){0u, 0u, 0x2Cu, 0x00u}; /* CXCLR */
+    writes[count++] = (focus22_write){0u, 6u, 0x2Au, 0x00u}; /* HMOVE comb */
+    writes[count++] = (focus22_write){0u, 83u, 0x10u, 0x00u}; /* RESP0 x=20 */
+    writes[count++] = (focus22_write){0u, 83u, 0x1Bu, 0xFFu}; /* GRP0 */
+    writes[count++] = (focus22_write){0u, 84u, 0x12u, 0x00u}; /* RESM0 x=20 */
+    writes[count++] = (focus22_write){0u, 84u, 0x1Du, 0x02u}; /* ENAM0 */
+    machine = focus22_drive(writes, count, 1u, &cap);
+    if (machine == NULL) return false;
+    if (cap.colors[focus22_index(0u, 88u)] != 0x0Fu ||
+        cap.cx[focus22_index(0u, 88u)][0u] != 0x40u) {
+        (void)printf("# ORACLE_MISMATCH: focus22 comb-x20 color=%u cx=%u\n",
+                     (unsigned)cap.colors[focus22_index(0u, 88u)],
+                     (unsigned)cap.cx[focus22_index(0u, 88u)][0u]);
+        ok = false;
+    }
+    free(machine);
+    return ok;
+}
+
+static bool focus22_all(focus22_control control)
+{
+    return focus22_priority_cases(control) &&
+           focus22_latch_cases(control) &&
+           focus22_vblank_cases() &&
+           focus22_persistence_cases() &&
+           focus22_cxclr_case() &&
+           focus22_read_case(control) &&
+           focus22_restart_case() &&
+           focus22_resmp_case() &&
+           focus22_comb_case();
+}
+
+static bool focus22_focus(void)
+{
+    size_t i;
+
+    if (!focus22_all(FOCUS22_CONTROL_NONE)) {
+        (void)puts("PHASE22_FOCUS_FAIL");
+        return false;
+    }
+    for (i = 0u; i < sizeof(focus22_controls) / sizeof(focus22_controls[0]);
+         i++) {
+        if (focus22_all(focus22_controls[i].control)) {
+            (void)printf("PHASE22_CONTROL_ACCEPTED: %s\n",
+                         focus22_controls[i].name);
+            return false;
+        }
+    }
+    (void)puts("PHASE22_FOCUS_PASS: priority score collision cxclr resmp "
+               "comb controls rejected");
+    return true;
+}
+
 /* The public HBLANK flag must agree with the color path on a combed line:
  * clocks 0-75 are flagged and background-colored, clocks 76-227 are not. */
 static bool comb_flag_case(const twx_av_sample *samples)
@@ -2302,6 +2853,9 @@ int main(int argc, char **argv)
     bool crossload_ok, midline_ok;
     bool counter_advance, counter_wrap;
     const char *control = argc == 2 ? argv[1] : "playfield";
+    if (strcmp(control, "--focus22") == 0) {
+        return focus22_focus() ? 0 : 1;
+    }
     if (argc > 2) return 2;
     playfield_recipe(&r);
     if (strcmp(control, "--dump-pf") == 0)

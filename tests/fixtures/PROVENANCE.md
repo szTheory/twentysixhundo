@@ -1464,6 +1464,83 @@ HMOVE write and clears at the next line wrap) is pinned by the named controls
 graphics rows; only the HBLANK flag rule changed. No expectation was tuned to
 observed output.
 
+## Phase 22 priority and collision re-derivation
+
+Phase 22 implements the frozen model's normal, PFP and score priority tiers and
+its fifteen per-color-clock collision latches in `src/tia.c`. The implementation
+moved to the model, not the reverse, except for one score-mode correction:
+the model's playfield-only color path was wrong for score mode and was fixed to
+match the documented per-half COLUP0/COLUP1 rule (recorded under the frozen
+model record below). The implementation replaces the old M1-over-M0 and
+P1-over-M0 draw-order inversion, colors the score halves from COLUP0 (left) and
+COLUP1 (right), and presents the latches through the eight CX registers with the
+documented D7/D6 assignments. Latching is gated only by VBLANK D1 and the
+comb-extended blank region; CXCLR clears all 15 and a read never clears.
+
+The canonical reproduction after the implementation ran 157/157 core lanes
+(including the new `tia_compositor_focus22`) and 120/120 installed
+consumer/host lanes with the final marker `FULL_HOST_CHECK_PASSED`. That run was
+used only to identify which lanes were affected. It observed zero moved frozen
+expectations, so every group below retains its literals with the derivation
+that proves each stays. No emulator color, flag or line index was copied into
+an expectation.
+
+| Group | Lane(s) | Derivation | Applied literal | Binding |
+|---|---|---|---|---|
+| G1 2048 consumer | `installed_game2048_natural`, `installed_game2048_lifecycle`, `installed_game2048_attained`, `installed_game2048_no_moves`, `installed_game2048_play_controls` | `SetScoreColor` loads one register into both COLUP0 and COLUP1 ([2048.asm L917-920](game2048/2048.asm#L917)), so the per-half score rule cannot move either half; board glyphs are single players over the mirrored playfield and outrank it in both orders. | unchanged | `APPLIED_LITERALS_MATCH` |
+| G2 2048 perf | `installed_game2048_perf`, `installed_game2048_perf_controls` | The perf harness observes the same admitted kernel and replay under the same COLUP0 == COLUP1 setup; a single lit emitter is unchanged by the tier order. | unchanged | `APPLIED_LITERALS_MATCH` |
+| G3 Beacon compositor rows | `tia_compositor`, `tia_compositor_focus22` | The terminal kernel writes `$5E` to COLUP0, COLUP1 and COLUPF under CTRLPF `$11` ([beacon_relay.asm L263-270](beacon_relay/beacon_relay.asm#L263)); correction objects and player slots share the secondary code, and the other checked rows are single emitters. | unchanged | `APPLIED_LITERALS_MATCH` |
+| G4 Beacon route model and lanes | `installed_beacon_*`, `tia_beacon_relay`, `tia_beacon_relay_controls` | The route model is the frozen schedule-derived picture contract, not a function of tier order ([route_model.h L302-360](beacon_relay/route_model.h#L302)); the model SHA-256 matches the admission manifest and the bytes on disk. | unchanged | `APPLIED_LITERALS_MATCH` |
+| G5 SDL3 host presentation | `installed_sdl3_presentation`, `installed_sdl3_source_pixels`, remaining `installed_sdl3_*` | The presentation layer validates flags and sample range and maps `color_code` through the fixed palette; it never evaluates tiers or latches ([hosts/sdl3/presentation.c L78-132](../hosts/sdl3/presentation.c#L78)). | unchanged | `APPLIED_LITERALS_MATCH` |
+| G6 snapshot continuation | `snapshot_continue`, `installed_snapshot_continue` | Format 4 serializes the collision mask, player new/old graphics latches, ball new/old enable latches and the transient comb; formats 1-3 seed the documented defaults (collision latches all clear, comb `68`, latches from GRP/ENABL) and the continuation raster rides the same public color path audited in G1, G3 and G4. | unchanged | `APPLIED_LITERALS_MATCH` |
+
+An independent re-review with no emulator or capture access re-derived all six
+groups from the documented rule, the frozen model, the admitted source and the
+frozen route model, and recorded six PASS verdicts; its artifact is the Phase
+22 plan `22-03-DERIVATION-REVIEW.md` (execution evidence, not a public fixture
+input). The review then compared each applied literal against the value it
+reviewed and recorded six `APPLIED_LITERALS_MATCH` bindings. No expectation was tuned to observed output.
+
+Two choices are labeled policy rather than hardware claims: the score-mode
+ball-versus-playfield order within the PF/BL tier (pinned by the
+`ball-versus-PF` case) and the all-clear power-on/reset collision state. The
+named control `score-half-swap` pins only the per-half COLUP0/COLUP1 colors.
+Two priority anchors and scenarios now leave a playfield-only pixel visible in
+score mode, one on each half, so the emulator-vs-model lane compares the
+per-half score colors directly instead of only where a player outranks the
+playfield. RESMP missile hiding has no frozen-model counterpart (the model has
+no RESMP state); it is exercised only by the `focus22` RESMP case and is not
+claimed as model-contract behavior. No model, anchor or scenario header was
+edited by the original Phase 22 implementation, but the review correction above
+refreshed the three pinned digests to model
+`d5fa2e941c9de46ef0bf55fcadca9d23df0164c04bfa73abd0c829d6bb7128db`, anchors
+`b3722d46785f4a3c2c194060f7f135f0950479890580b772b13813bff7b8af90` and scenarios
+`a6a33a6902b1e272897636966a4250b98d9e36cd2b3aff81f899bf8580f63d3e`; the Beacon
+route model remains
+`92522fb4e7761fe9e9d0ebded5dd4d3b9a88a2c4e095f2d07a8451a52023135c` and the
+admission manifest remains
+`db34aefb4877e647bd35c8659cfd670d16cabda61a9ca8b733e6f737361487bc`.
+
+## Phase 23 snapshot format 4
+
+Phase 23 extends the fixed snapshot wire to format 4 at 393 bytes (a 64-byte
+header and a 329-byte payload) and adds exact readers for format 4 alongside
+formats 1, 2 and 3. The seven appended bytes at absolute offsets 386-392 hold
+the player 0 and player 1 new graphics latches, the ball new and old enable
+latches, the little-endian 16-bit collision mask (bit 15 reserved-zero,
+fifteen documented latches in the frozen pair order), and the transient HBLANK
+comb length (`68` at rest or `76` combed).
+
+The golden format-4 records and the negative controls are project-authored and
+hand-derived from the documented wire contract, not captured emulator output.
+The format-1/2/3 seeding rules (player new graphics from GRP, old latches from
+the stored latch or GRP/VDEL, ball enables from ENABL, collision mask all
+clear, comb `68`) are expected results derived from that same contract. No new fixture image or third-party bytes are added by this phase; the existing
+snapshot-continuation guest and its five generated board images are unchanged.
+Local use of this project-authored test material is based on project
+authorship, and no redistribution grant is asserted for the source or any
+generated bytes.
+
 ## Frozen TIA object model — Phase 19
 
 The independent per-clock TIA object model, its literal anchors and its
@@ -1475,13 +1552,14 @@ millisecond freeze lane runs before the model lane.
 
 | Field | Record |
 |---|---|
-| Model path and SHA-256 | [`tia_object_model.h`](tia_object_model.h), SHA-256 `192909b73c7e364f8878a1ebce3929942ced2599367e7a4211b906762097c30d` |
-| Anchors path and SHA-256 | [`tia_object_anchors.h`](tia_object_anchors.h), SHA-256 `f765d5ff6a21f15560711ce97f2b1e679f36a5880129cb9a92f5d5b1c9705129` |
-| Scenarios path and SHA-256 | [`tia_object_scenarios.h`](tia_object_scenarios.h), SHA-256 `aec19079a1aac458f6592b2366e234807b47d7d1ef819a320bd6b255640d2e79` |
+| Model path and SHA-256 | [`tia_object_model.h`](tia_object_model.h), SHA-256 `d5fa2e941c9de46ef0bf55fcadca9d23df0164c04bfa73abd0c829d6bb7128db` |
+| Anchors path and SHA-256 | [`tia_object_anchors.h`](tia_object_anchors.h), SHA-256 `b3722d46785f4a3c2c194060f7f135f0950479890580b772b13813bff7b8af90` |
+| Scenarios path and SHA-256 | [`tia_object_scenarios.h`](tia_object_scenarios.h), SHA-256 `a6a33a6902b1e272897636966a4250b98d9e36cd2b3aff81f899bf8580f63d3e` |
 | Source revision | `b3c5f7082b9e11d3b30e2d9d9e71f34f33076176` (Phase 19 plan 03 model commit) |
 | Correction | Playfield bit order (PF1 serialized D7 first, PF2 D4-D7 retained) and HMxx two's-complement sign re-derived from the cited sources on 2026-12-09; the model and anchors were corrected and the pinned digests refreshed rather than the gate loosened. |
 | Phase 20 correction | REFP is the documented D3 reflect bit: `TWX_TIA_REG_REFP0`/`REFP1` now store `(value >> 3) & 1u`, the REFP scenario rows write `0x08`, and the anchor derivations say `D3`. The ball VDEL cross-load is triggered by a GRP1 write, not an ENAM0 write: `TWX_TIA_REG_GRP1` copies the new ball enable to the old latch when VDELBL is set, and `TWX_TIA_REG_ENAM0` no longer does. Sources: Stella Programmer's Guide REFP register description (D3), https://www.ataricompendium.com/archives/documents/tech_docs/2600_Stella_Guide_12-3-79_reformatted.pdf; TIA Hardware Notes v1.0 VDELBL cross-load (GRP1 copies the new ball enable), https://www.atarihq.com/danb/files/TIA_HW_Notes.txt. Four mid-line GRP0/NUSIZ0/ENABL/CTRLPF rows and their anchors were added from the documented live-write rule. The digests above were recomputed from the corrected bytes; the gate was not loosened. |
 | Phase 20 review correction | The model now reduces each player copy start and its distance from the object position modulo the 160-clock visible line, matching the documented 40-count by 4-clock counter and the production decoder. Two literal NUSIZ=100 anchors were added: a second copy at 130+64=194 wrapping to x=34, and a second copy at 92+64=156 straddling x=159 to light x=156..159 and x=0..3. The three header digests above were recomputed; the gate was not loosened. |
+| Phase 22 correction | The normal, PFP and score priority tiers and the fifteen collision latches were implemented in `src/tia.c`. A Phase 22 code review then found that the frozen model returned COLUPF for a playfield-only pixel in score mode while the documented rule and the implementation color that pixel from COLUP0 (left) or COLUP1 (right). The [Stella Programmer's Guide](https://www.ataricompendium.com/archives/documents/tech_docs/2600_Stella_Guide_12-3-79_reformatted.pdf) CTRLPF score-mode description grounds the per-half color, so the model's `PF_BALL` color path was corrected for a playfield-only pixel (a lit ball still returns COLUPF, which remains policy). Two priority anchors and scenarios were added: a playfield-only pixel in the left half and one in the right half, both with no player or missile. The new scenarios failed against the uncorrected model (expected 0x0F/0x1E, got COLUPF 0x17) and pass after the correction. The model, anchors and scenarios digests were refreshed; the gate was not loosened. RESMP hiding has no frozen-model counterpart and remains pinned by the `focus22` RESMP case only. |
 | Freeze date | `2026-12-09` |
 | Expected-result basis | Ranked sources, strongest first: console-measured self-test (ajoneil/missingno-vcs-tests, MIT); schematic-derived mechanism (Andrew Towers, TIA Hardware Notes v1.0); documented intent (Steve Wright, Stella Programmer's Guide, Atari 1979; dbhq-uk 2600 TIA facts; 2k6 specifications); emulator implementation (Stella source, read-only observation). Every anchor is a literal derivation, and the model output was never copied into the table. |
 | Measurement provenance | PAL measurement provenance: the measured suite is PAL. Horizontal geometry transfers to NTSC, so NTSC evidence is differential, not a second console measurement. |

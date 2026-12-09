@@ -1,9 +1,11 @@
-# Native snapshot format 3
+# Native snapshot format 3 (legacy)
 
-Format 3 is the current fixed-width, little-endian encoding of one loaded
-`twentysixhundo` machine. New saves are exactly **386 bytes**: a 64-byte header
-and a 322-byte payload. The record contains no C object representation,
-padding, host pointers, presentation buffers, or file-system data.
+Format 3 is the 386-byte fixed-width, little-endian encoding of one loaded
+`twentysixhundo` machine. A format-3 save is exactly **386 bytes**: a 64-byte
+header and a 322-byte payload. The record contains no C object representation,
+padding, host pointers, presentation buffers, or file-system data. Current
+saves use format 4 at 393 bytes; this page preserves the format-3 wire contract
+and decoder compatibility details.
 
 ## Compatibility and identity
 
@@ -14,13 +16,18 @@ and SHA-256 digest in the header. Restore requires a loaded target with the
 same identity tuple. The digest binds state to already loaded content; it does
 not authenticate the snapshot or make its fields trustworthy.
 
-The encoder writes only format 3. The decoder accepts valid exact records of
-372 bytes (format 1), 374 bytes (format 2), and 386 bytes (format 3). Every
-release that advertises a format continues to read valid matching records for
-that format. Format-1 and format-2 records lack the new object state; restoring
-them initializes missile and ball counters and HMOVE state to reset values.
-Format 1 is specified in [snapshot-format.md](snapshot-format.md), and format
-2 is preserved in [snapshot-format-v2.md](snapshot-format-v2.md).
+Current saves use format 4. The decoder accepts valid exact records of
+372 bytes (format 1), 374 bytes (format 2), 386 bytes (format 3), and 393 bytes
+(format 4). Every release that advertises a format continues to read valid
+matching records for that format. Format-1 and format-2 records lack the new
+object state; restoring them initializes missile and ball counters and HMOVE
+state to reset values. Formats 1, 2, and 3 also seed the format-4 fields they do
+not carry; format 4 now serializes the player new/old latches, the ball enable
+pair, the collision mask, and the transient comb, retiring the Phase 20-22
+transitional limitation. Format 1 is specified in
+[snapshot-format.md](snapshot-format.md), format 2 is preserved in
+[snapshot-format-v2.md](snapshot-format-v2.md), and format 4 is specified in
+[snapshot-format-v4.md](snapshot-format-v4.md).
 
 Neither format promises cross-emulator interchange, state migration, equal
 gameplay across emulator builds, or continued support in every future release.
@@ -58,15 +65,15 @@ register values remain in the existing TIA register block.
 ## Validation and refusal behavior
 
 The decoder requires exactly one of the version/extent pairs `(1, 372)`,
-`(2, 374)`, or `(3, 386)`, checks the corresponding payload length, and
-validates the complete candidate before applying any live state. Format-3
+`(2, 374)`, `(3, 386)`, or `(4, 393)`, checks the corresponding payload length,
+and validates the complete candidate before applying any live state. Format-3
 object phases, motion counts, delays, and direction booleans must be in range;
 the diagnostic profile requires reset object state.
 
 Malformed framing, unsupported versions, invalid fields, or wrong cartridge
 identity refuse the restore without changing live machine state. New saves
-always contain version `3`, payload extent `322`, and all twelve object-state
-bytes.
+always contain version `4`, payload extent `329`, and all format-3 fields plus
+the appended format-4 bytes.
 
 ## Phase 20 transitional seeding
 
@@ -75,9 +82,10 @@ latch per player and a new/old enable pair for the ball, but this record keeps
 the version-3 wire size at exactly 386 bytes and does not add fields. Formats
 1-3 restore deterministically seed the new/old latches from the stored
 delayed-graphics/latch byte, the GRP register and the ENABL register, and the
-restored ball pixel remains observable. The new latch state is not serialized
-until `format 4` in Phase 23, which also owns the collision latches; this is an
-explicit transitional limitation rather than a silent gap.
+restored ball pixel remains observable. The new latch state is not serialized in
+format 3 and is seeded by the rules above; format 4 now serializes the new/old
+latch state along with the collision latches, so the format-3 transitional
+limitation is retired.
 
 ## Phase 21 counter/reset/HMOVE behavior
 
@@ -86,7 +94,18 @@ RESP/RESM/RESBL reset offsets, the early-HMOVE comb with its signed HMxx
 displacement, and HMCLR. These change how the existing phase and motion fields
 are driven but add no wire fields: the version-3 record stays exactly 386 bytes.
 The transient comb (`tia_hblank_clocks`) is an in-memory value reset to 68 on
-restore and is not serialized. `format 4` in Phase 23 owns the new mutable
-state, including the transient comb and the live new-latch state; this is an
-explicit transitional limitation rather than a silent gap.
+restore and is not serialized in format 3. Format 4 now serializes that new
+mutable state, including the transient comb and the live new-latch state, so the
+format-3 transitional limitation is retired.
+
+## Phase 22 priority and collision behavior
+
+Phase 22 implements the normal, PFP and score priority tiers and all fifteen
+per-color-clock collision latches with CXCLR-only clearing. These change the
+composed color and drive fifteen in-memory latch bits but add no wire fields:
+`format 3` does not serialize the collision latches, and the version-3 record
+stays exactly **386 bytes**. Formats 1-3 decode deterministically seed them to zero
+(all clear), while a format-4 record round-trips the live mask exactly.
+Format 4 now serializes the collision latches along with the other new mutable
+state, so the format-3 transitional limitation is retired.
 

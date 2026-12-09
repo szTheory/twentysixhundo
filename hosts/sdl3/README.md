@@ -70,13 +70,14 @@ F7 resumes only when the saved profile, board, image extent, and cartridge
 content identity match the currently loaded cartridge. The fixed window title
 reports a missing save or a refused resume without showing a path. A refusal
 leaves the current machine, pause state, and picture unchanged, so play can
-continue. New saves use the current 386-byte format-3 snapshot. The host reads
-valid exact format-1 (372-byte), format-2 (374-byte), and format-3 (386-byte)
-snapshots, with a bounded file read before the native decoder checks identity
-and state fields. The format contracts are documented in the
-[native snapshot format](../../docs/snapshot-format.md),
-[format 2](../../docs/snapshot-format-v2.md), and
-[format 3](../../docs/snapshot-format-v3.md) references; incompatible state
+continue. New saves use the current 393-byte format-4 snapshot. The host reads
+valid exact format-1 (372-byte), format-2 (374-byte), format-3 (386-byte), and
+format-4 (393-byte) snapshots, with a bounded file read before the native
+decoder checks identity and state fields. The format contracts are documented
+in the [native snapshot format](../../docs/snapshot-format.md),
+[format 2](../../docs/snapshot-format-v2.md),
+[format 3](../../docs/snapshot-format-v3.md), and
+[format 4](../../docs/snapshot-format-v4.md) references; incompatible state
 layout or meaning changes require a new format version. The checked file
 backend currently supports POSIX systems and refuses state file operations on
 other platforms.

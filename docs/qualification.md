@@ -109,7 +109,7 @@ totals include setup, compilation, checks and cleanup, and stayed below the
 existing 180-second cap.
 
 The snapshot-specific coverage below is the v0.4 qualification record and used
-format-1 snapshots at 372 bytes. Current saves use format 3 at 386 bytes; the
+format-1 snapshots at 372 bytes. Current saves use format 4 at 393 bytes; the
 historical totals and timings remain tied to the recorded v0.4 binary. The
 2026-12-04 receipt below predates format 3; the current pair above includes the
 current state-file qualification lane.
@@ -138,8 +138,8 @@ The existing SDL performance-control lane also ran exact snapshot report
 parser controls; it passed in 0.64 s regular and 1.30 s sanitized. Those
 historical parser assertions required the unique PASS status and an exact
 372-byte extent on one anchored report line, and rejected split-line,
-wrong-size, failure, PASS-prefix and duplicate-status reports. The current
-lane uses 386 bytes. They extend an existing lane and are not included among
+wrong-size, failure, PASS-prefix and duplicate-status reports. The current lane uses 393 bytes.
+They extend an existing lane and are not included among
 the 21 new snapshot-specific test identities.
 
 Added lane cost, as reported by CTest (not emulator throughput):

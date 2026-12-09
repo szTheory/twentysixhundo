@@ -1,7 +1,7 @@
 # Native snapshot format 2 (legacy)
 
 Format 2 is the 374-byte fixed-width, little-endian encoding that added TIA
-player graphics latches. Current saves use format 3; this page preserves the
+player graphics latches. Current saves use format 4; this page preserves the
 format-2 wire contract and decoder compatibility details.
 
 ## Compatibility and identity
@@ -13,8 +13,9 @@ extent, and SHA-256 digest in the header. Restore requires a loaded target with
 the same identity tuple. The digest binds state to already loaded content; it
 does not authenticate the snapshot or make its fields trustworthy.
 
-The current encoder writes format 3. The decoder continues to accept a valid
-exact 374-byte format-2 record and a valid exact 372-byte format-1 record.
+The current encoder writes format 4. The decoder continues to accept a valid
+exact 374-byte format-2 record, a valid exact 372-byte format-1 record, and a
+valid exact 386-byte format-3 record.
 Format 1 is specified in [snapshot-format.md](snapshot-format.md); every
 release that advertises either legacy format must keep reading valid matching
 records. A format-1 record does not contain the in-flight player graphics
@@ -48,8 +49,8 @@ even if its live GRP or VDEL source register changes afterward.
 ## Validation and refusal behavior
 
 The decoder requires a version/extent pair of exactly `(1, 372)`, `(2, 374)`,
-or `(3, 386)`, checks the matching payload length, and validates the complete
-candidate before applying any live state. The original format-1 boolean,
+`(3, 386)`, or `(4, 393)`, checks the matching payload length, and validates the
+complete candidate before applying any live state. The original format-1 boolean,
 domain, cross-field, and identity checks continue to apply. Format-2 latch
 bytes accept all byte values, matching the corresponding TIA graphics sources.
 

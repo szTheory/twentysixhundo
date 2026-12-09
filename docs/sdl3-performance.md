@@ -6,8 +6,8 @@ physical-device quality. The [diagnostic receipt](performance.md) has a
 separate workload.
 
 The dated v0.4 receipt below measured format-1 snapshots at 372 bytes. That is
-historical evidence for its recorded binary; current saves use the 386-byte
-format-3 record. The v0.4 timings have not been rerun against format 3.
+historical evidence for its recorded binary; current saves use the 393-byte format-4 record.
+The v0.4 timings have not been rerun against format 4.
 
 ## v0.4 receipt (2026-12-04; historical)
 

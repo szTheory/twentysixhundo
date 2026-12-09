@@ -124,6 +124,7 @@ set(TWX_REQUIRED_TESTS
   "tia_observer|core"
   "tia_compositor|core"
   "tia_compositor_controls|core"
+  "tia_compositor_focus22|core"
   "tia_object_model|core"
   "tia_object_model_freeze|core"
   "tia_object_model_controls|core"

@@ -12,7 +12,7 @@ reruns the required lanes against the current package.
 The 2026-12-04 paired receipt predates native snapshot format 2 and format 3
 and records format-1 state files at 372 bytes. It remains historical evidence
 for that exact package and test set. The current pair below includes the current
-format-3 state-file lane.
+format-4 state-file lane.
 
 Run from the repository root with the admitted offline DASM archive:
 
@@ -119,7 +119,7 @@ skip-restore control, transactional state-file failures and F7 session
 preservation. The existing `installed_sdl3_perf_controls` lane also checked the
 historical snapshot report parser: one anchored report line had to contain the
 unique `status=PASS` and an exact format-1 372-byte size field. Six malformed
-report shapes were rejected. The current lane uses 386 bytes. Regular and ASan+UBSan canonical runs took 26.08 s and
+report shapes were rejected. The current lane uses 393 bytes. Regular and ASan+UBSan canonical runs took 26.08 s and
 54.92 s, inside the 180-second bound, with `FULL_HOST_CHECK_PASSED` in both and
 no sanitizer finding. Toolchain, whole-route and added-lane costs are in the
 [qualification record](qualification.md). The [snapshot API guide](native-api.md),

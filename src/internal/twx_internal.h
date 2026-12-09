@@ -26,7 +26,11 @@ enum {
     TWX_SNAPSHOT_V3_HEADER_SIZE = 64,
     TWX_SNAPSHOT_V3_PAYLOAD_SIZE = 322,
     TWX_SNAPSHOT_V3_SIZE =
-        TWX_SNAPSHOT_V3_HEADER_SIZE + TWX_SNAPSHOT_V3_PAYLOAD_SIZE
+        TWX_SNAPSHOT_V3_HEADER_SIZE + TWX_SNAPSHOT_V3_PAYLOAD_SIZE,
+    TWX_SNAPSHOT_V4_HEADER_SIZE = 64,
+    TWX_SNAPSHOT_V4_PAYLOAD_SIZE = 329,
+    TWX_SNAPSHOT_V4_SIZE =
+        TWX_SNAPSHOT_V4_HEADER_SIZE + TWX_SNAPSHOT_V4_PAYLOAD_SIZE
 };
 _Static_assert(TWX_SNAPSHOT_V1_SIZE == 372,
                "snapshot format 1 extent is fixed at 372 bytes");
@@ -34,6 +38,8 @@ _Static_assert(TWX_SNAPSHOT_V2_SIZE == 374,
                "snapshot format 2 extent is fixed at 374 bytes");
 _Static_assert(TWX_SNAPSHOT_V3_SIZE == 386,
                "snapshot format 3 extent is fixed at 386 bytes");
+_Static_assert(TWX_SNAPSHOT_V4_SIZE == 393,
+               "snapshot format 4 extent is fixed at 393 bytes");
 
 typedef enum twx_cpu_stage {
     TWX_CPU_RESET,
@@ -130,6 +136,12 @@ typedef struct twx_snapshot_candidate {
     twx_tia_player tia_players[2];
     twx_tia_object tia_missiles[2];
     twx_tia_object tia_ball;
+    /* Collision latches are serialized in format 4. Formats 1-3 seed them
+     * all-clear as policy. */
+    uint16_t tia_collisions;
+    /* Transient HMOVE comb: 68 normally, 76 after an early HMOVE on the
+     * current line. Serialized in format 4; formats 1-3 seed 68. */
+    uint8_t tia_hblank_clocks;
     uint8_t tia_audio_reference_phase;
     twx_cpu_snapshot cpu;
     uint64_t guest_color_clock;
@@ -191,6 +203,9 @@ struct twx_machine {
     twx_tia_player tia_players[2];
     twx_tia_object tia_missiles[2];
     twx_tia_object tia_ball;
+    /* Fifteen collision latches (P0-P1 .. BL-PF) presented through the eight
+     * CX registers. Internal until snapshot format 4 (Phase 23). */
+    uint16_t tia_collisions;
     uint8_t tia_audio_reference_phase;
     twx_input input_snapshot;
     uint8_t cartridge[TWX_MAX_CARTRIDGE_ROM];
@@ -272,7 +287,7 @@ void twx_sha256(const uint8_t *bytes, size_t size, uint8_t digest[32]);
 bool twx_cpu_snapshot_valid(const twx_cpu_snapshot *cpu,
                             bool unsupported_execution);
 bool twx_snapshot_encode(const twx_machine *machine,
-                         uint8_t out[TWX_SNAPSHOT_V3_SIZE]);
+                         uint8_t out[TWX_SNAPSHOT_V4_SIZE]);
 twx_snapshot_result twx_snapshot_decode(twx_machine *machine,
                                         const uint8_t *bytes,
                                         size_t size);

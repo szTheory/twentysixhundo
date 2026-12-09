@@ -7,7 +7,7 @@
 enum {
     UNBANKED_ROM_SIZE = 4096,
     F8_ROM_SIZE = 8192,
-    SNAPSHOT_SIZE = 386,
+    SNAPSHOT_SIZE = 393,
     SNAPSHOT_ACTIVE_BANK_OFFSET = 371,
     FOLLOWUP_CLOCKS = 96
 };
@@ -633,7 +633,8 @@ static bool test_save_refusal_and_span_contract(void)
         twx_machine_save_snapshot(loaded, exact, sizeof(exact), &written) !=
             TWX_OK ||
         written != SNAPSHOT_SIZE || !save_snapshot(loaded, expected) ||
-        memcmp(exact, expected, sizeof(exact)) != 0) {
+        memcmp(exact, expected, sizeof(exact)) != 0 ||
+        exact[8] != 4u || exact[392] != 68u) {
         goto cleanup;
     }
 
@@ -741,7 +742,7 @@ static bool test_restore_refusal_matrix(void)
         return false;
     }
     memcpy(malformed, offered, sizeof(offered));
-    malformed[8] = 4u;
+    malformed[8] = 5u;
     if (!refused_restore_preserves(TWX_PROFILE_NTSC_DIAGNOSTIC,
                                    TWX_CART_UNBANKED_4K, image, sizeof(image),
                                    malformed, SNAPSHOT_SIZE,
@@ -935,8 +936,8 @@ cleanup:
 
 static int run_contract(void)
 {
-    if (TWX_SNAPSHOT_FORMAT_VERSION != 3u) {
-        (void)printf("# SNAPSHOT_API_MISMATCH: public_format_version expected=3 actual=%u\n",
+    if (TWX_SNAPSHOT_FORMAT_VERSION != 4u) {
+        (void)printf("# SNAPSHOT_API_MISMATCH: public_format_version expected=4 actual=%u\n",
                      (unsigned)TWX_SNAPSHOT_FORMAT_VERSION);
         return 1;
     }
@@ -953,7 +954,7 @@ static int run_contract(void)
         (void)printf("# SNAPSHOT_API_MISMATCH: contract field=stopped_state\n");
     }
     if (partial && active_bank && stopped) {
-        (void)printf("SNAPSHOT_API_CONTRACT_PASS size=386 partial_clock=1 f8_bank=1 stopped=1\n");
+        (void)printf("SNAPSHOT_API_CONTRACT_PASS size=393 partial_clock=1 f8_bank=1 stopped=1\n");
         return 0;
     }
     return 1;

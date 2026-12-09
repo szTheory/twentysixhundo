@@ -75,7 +75,14 @@ enum {
     SNAP_OFF_TIA_GRAPHICS_LATCH_1 = 373,
     SNAP_OFF_TIA_MISSILE_0 = 374,
     SNAP_OFF_TIA_MISSILE_1 = 378,
-    SNAP_OFF_TIA_BALL = 382
+    SNAP_OFF_TIA_BALL = 382,
+
+    SNAP_OFF_TIA_NEW_GRAPHICS_0 = 386,
+    SNAP_OFF_TIA_NEW_GRAPHICS_1 = 387,
+    SNAP_OFF_TIA_BALL_NEW_ENABLE = 388,
+    SNAP_OFF_TIA_BALL_OLD_ENABLE = 389,
+    SNAP_OFF_TIA_COLLISION_MASK = 390,
+    SNAP_OFF_TIA_HBLANK_CLOCKS = 392
 };
 
 static const uint8_t snapshot_magic[8] = {
@@ -89,6 +96,8 @@ _Static_assert(SNAP_OFF_TIA_GRAPHICS_LATCH_1 + 1 == TWX_SNAPSHOT_V2_SIZE,
                "snapshot v2 field extents must fill the fixed wire size");
 _Static_assert(SNAP_OFF_TIA_BALL + 4 == TWX_SNAPSHOT_V3_SIZE,
                "snapshot v3 field extents must fill the fixed wire size");
+_Static_assert(SNAP_OFF_TIA_HBLANK_CLOCKS + 1 == TWX_SNAPSHOT_V4_SIZE,
+               "snapshot v4 field extents must fill the fixed wire size");
 _Static_assert(SNAP_OFF_TIA_AUDIO_PHASE + 1 == SNAP_OFF_CPU,
                "TIA snapshot group must end at the CPU group");
 _Static_assert(SNAP_OFF_CPU_CYCLE_COUNT + 8 == SNAP_OFF_GUEST_CLOCK,
@@ -259,7 +268,7 @@ static void decode_object(const uint8_t *bytes, twx_tia_object *object)
 }
 
 bool twx_snapshot_encode(const twx_machine *machine,
-                         uint8_t out[TWX_SNAPSHOT_V3_SIZE])
+                         uint8_t out[TWX_SNAPSHOT_V4_SIZE])
 {
     uint32_t profile_wire;
     uint32_t board_wire;
@@ -295,14 +304,14 @@ bool twx_snapshot_encode(const twx_machine *machine,
         return false;
     }
 
-    memset(out, 0, TWX_SNAPSHOT_V3_SIZE);
+    memset(out, 0, TWX_SNAPSHOT_V4_SIZE);
     memcpy(out + SNAP_OFF_MAGIC, snapshot_magic, sizeof(snapshot_magic));
-    put_u16(out + SNAP_OFF_VERSION, 3u);
-    put_u16(out + SNAP_OFF_HEADER_SIZE, TWX_SNAPSHOT_V3_HEADER_SIZE);
+    put_u16(out + SNAP_OFF_VERSION, 4u);
+    put_u16(out + SNAP_OFF_HEADER_SIZE, TWX_SNAPSHOT_V4_HEADER_SIZE);
     put_u32(out + SNAP_OFF_PROFILE, profile_wire);
     put_u32(out + SNAP_OFF_BOARD, board_wire);
     put_u32(out + SNAP_OFF_IMAGE_SIZE, (uint32_t)machine->cartridge_size);
-    put_u32(out + SNAP_OFF_PAYLOAD_SIZE, TWX_SNAPSHOT_V3_PAYLOAD_SIZE);
+    put_u32(out + SNAP_OFF_PAYLOAD_SIZE, TWX_SNAPSHOT_V4_PAYLOAD_SIZE);
     memcpy(out + SNAP_OFF_DIGEST, machine->cartridge_digest, 32u);
 
     memcpy(out + SNAP_OFF_RIOT_RAM, machine->riot_ram,
@@ -340,6 +349,13 @@ bool twx_snapshot_encode(const twx_machine *machine,
     encode_object(out + SNAP_OFF_TIA_MISSILE_1,
                   &machine->tia_missiles[1]);
     encode_object(out + SNAP_OFF_TIA_BALL, &machine->tia_ball);
+
+    out[SNAP_OFF_TIA_NEW_GRAPHICS_0] = machine->tia_players[0].new_graphics;
+    out[SNAP_OFF_TIA_NEW_GRAPHICS_1] = machine->tia_players[1].new_graphics;
+    out[SNAP_OFF_TIA_BALL_NEW_ENABLE] = machine->tia_ball.new_enable;
+    out[SNAP_OFF_TIA_BALL_OLD_ENABLE] = machine->tia_ball.old_enable;
+    put_u16(out + SNAP_OFF_TIA_COLLISION_MASK, machine->tia_collisions);
+    out[SNAP_OFF_TIA_HBLANK_CLOCKS] = machine->tia_hblank_clocks;
 
     out[SNAP_OFF_CPU_ACCUMULATOR] = cpu.accumulator;
     out[SNAP_OFF_CPU_X] = cpu.x_register;
@@ -486,6 +502,7 @@ static bool decode_candidate(const uint8_t *bytes,
                              twx_profile_id profile,
                              bool has_graphics_latches,
                              bool has_object_state,
+                             bool has_format4_state,
                              twx_snapshot_candidate *candidate)
 {
     if (!canonical_boolean_fields(bytes, has_object_state)) {
@@ -523,15 +540,22 @@ static bool decode_candidate(const uint8_t *bytes,
         size_t i;
         for (i = 0u; i < 2u; i++) {
             twx_tia_player *player = &candidate->tia_players[i];
-            /* The wire format never stores the new latch: it is the GRP
-             * register itself. Formats 2-3 store the displayed old latch;
-             * format 1 has no latch field, so seed it from the delayed byte
-             * when VDEL selects old and from GRP otherwise. The Diagnostic
-             * profile never displays the player latch, and its GRP writes do
-             * not update the latch, so a legacy record can carry a nonzero
-             * GRP with an unused latch; seed zero there rather than rejecting
-             * a valid diagnostic image. */
-            player->new_graphics = candidate->tia_registers[0x1bu + i];
+            /* Formats 1-3 never store the new latch: it is the GRP register
+             * itself. Format 4 carries it explicitly. Formats 2-4 store the
+             * displayed old latch; format 1 has no latch field, so seed it
+             * from the delayed byte when VDEL selects old and from GRP
+             * otherwise. The Diagnostic profile never displays the player
+             * latch, and its GRP writes do not update the latch, so a legacy
+             * record can carry a nonzero GRP with an unused latch; seed both
+             * latches zero there rather than rejecting a valid diagnostic
+             * image. */
+            player->new_graphics =
+                has_format4_state
+                    ? bytes[i == 0u ? SNAP_OFF_TIA_NEW_GRAPHICS_0
+                                    : SNAP_OFF_TIA_NEW_GRAPHICS_1]
+                    : (profile == TWX_PROFILE_NTSC_DIAGNOSTIC
+                           ? 0u
+                           : candidate->tia_registers[0x1bu + i]);
             if (has_graphics_latches) {
                 player->old_graphics =
                     bytes[i == 0u ? SNAP_OFF_TIA_GRAPHICS_LATCH_0
@@ -548,10 +572,23 @@ static bool decode_candidate(const uint8_t *bytes,
             }
         }
     }
-    /* The ball enable pair is not serialized in format 3; seed both latches
-     * from ENABL so restore is deterministic until format 4 adds them. */
-    candidate->tia_ball.new_enable = candidate->tia_registers[0x1fu];
-    candidate->tia_ball.old_enable = candidate->tia_registers[0x1fu];
+    /* The ball enable pair is not serialized before format 4; formats 1-3
+     * seed both latches from ENABL so restore is deterministic. Format 4
+     * carries the new and old latches exactly. */
+    if (has_format4_state) {
+        candidate->tia_ball.new_enable = bytes[SNAP_OFF_TIA_BALL_NEW_ENABLE];
+        candidate->tia_ball.old_enable = bytes[SNAP_OFF_TIA_BALL_OLD_ENABLE];
+        candidate->tia_collisions = get_u16(bytes + SNAP_OFF_TIA_COLLISION_MASK);
+        candidate->tia_hblank_clocks = bytes[SNAP_OFF_TIA_HBLANK_CLOCKS];
+    } else {
+        candidate->tia_ball.new_enable = candidate->tia_registers[0x1fu];
+        candidate->tia_ball.old_enable = candidate->tia_registers[0x1fu];
+        /* Collision latches are not serialized before format 4. The single
+         * auditable seed is the aggregate zero-initialization of `candidate`
+         * in twx_snapshot_decode, which leaves them all-clear as policy. */
+        candidate->tia_collisions = 0u;
+        candidate->tia_hblank_clocks = (uint8_t)TWX_HBLANK_COLOR_CLOCKS;
+    }
     if (has_object_state) {
         decode_object(bytes + SNAP_OFF_TIA_MISSILE_0,
                       &candidate->tia_missiles[0]);
@@ -724,6 +761,9 @@ static bool candidate_state_valid(const twx_machine *machine,
 
     if (!timer_state_valid(candidate) ||
         candidate->horizontal_clock >= TWX_COLOR_CLOCKS_PER_LINE ||
+        (candidate->tia_collisions & (uint16_t)~0x7fffu) != 0u ||
+        (candidate->tia_hblank_clocks != TWX_HBLANK_COLOR_CLOCKS &&
+         candidate->tia_hblank_clocks != 76u) ||
         candidate->cpu_divider_phase > 2u ||
         candidate->tia_audio_reference_phase >= 114u ||
         candidate->horizontal_clock !=
@@ -828,6 +868,7 @@ static void apply_candidate(twx_machine *machine,
         machine->tia_missiles[i] = candidate->tia_missiles[i];
     }
     machine->tia_ball = candidate->tia_ball;
+    machine->tia_collisions = candidate->tia_collisions;
     machine->tia_audio_reference_phase =
         candidate->tia_audio_reference_phase;
 
@@ -854,10 +895,9 @@ static void apply_candidate(twx_machine *machine,
     machine->guest_color_clock = candidate->guest_color_clock;
     machine->cpu_divider_phase = candidate->cpu_divider_phase;
     machine->horizontal_clock = candidate->horizontal_clock;
-    /* The comb is transient and absent from the format-3 wire; reset it so a
-     * restore cannot inherit a stale comb from the live machine. Format 4
-     * (Phase 23) owns persisting it. */
-    machine->tia_hblank_clocks = TWX_HBLANK_COLOR_CLOCKS;
+    /* Format 4 carries the transient comb; formats 1-3 seed 68 so a restore
+     * cannot inherit a stale comb from the live machine. */
+    machine->tia_hblank_clocks = candidate->tia_hblank_clocks;
     machine->tia_wsync_wait = candidate->tia_wsync_wait;
     machine->frame_boundaries = candidate->frame_boundaries;
     machine->vsync_complete_lines = candidate->vsync_complete_lines;
@@ -883,13 +923,14 @@ twx_snapshot_result twx_snapshot_decode(twx_machine *machine,
     uint32_t expected_payload;
     bool has_graphics_latches;
     bool has_object_state;
+    bool has_format4_state;
     uint32_t wire_profile;
     uint32_t wire_board;
 
     /* Extent is the first format gate; do not inspect a shorter or longer
      * caller span. */
     if (size != TWX_SNAPSHOT_V1_SIZE && size != TWX_SNAPSHOT_V2_SIZE &&
-        size != TWX_SNAPSHOT_V3_SIZE) {
+        size != TWX_SNAPSHOT_V3_SIZE && size != TWX_SNAPSHOT_V4_SIZE) {
         return TWX_SNAPSHOT_RESULT_INVALID;
     }
     if (machine == NULL || bytes == NULL) {
@@ -907,6 +948,7 @@ twx_snapshot_result twx_snapshot_decode(twx_machine *machine,
         expected_payload = TWX_SNAPSHOT_V1_PAYLOAD_SIZE;
         has_graphics_latches = false;
         has_object_state = false;
+        has_format4_state = false;
     } else if (version == 2u) {
         if (size != TWX_SNAPSHOT_V2_SIZE) {
             return TWX_SNAPSHOT_RESULT_INVALID;
@@ -914,6 +956,7 @@ twx_snapshot_result twx_snapshot_decode(twx_machine *machine,
         expected_payload = TWX_SNAPSHOT_V2_PAYLOAD_SIZE;
         has_graphics_latches = true;
         has_object_state = false;
+        has_format4_state = false;
     } else if (version == 3u) {
         if (size != TWX_SNAPSHOT_V3_SIZE) {
             return TWX_SNAPSHOT_RESULT_INVALID;
@@ -921,11 +964,20 @@ twx_snapshot_result twx_snapshot_decode(twx_machine *machine,
         expected_payload = TWX_SNAPSHOT_V3_PAYLOAD_SIZE;
         has_graphics_latches = true;
         has_object_state = true;
+        has_format4_state = false;
+    } else if (version == 4u) {
+        if (size != TWX_SNAPSHOT_V4_SIZE) {
+            return TWX_SNAPSHOT_RESULT_INVALID;
+        }
+        expected_payload = TWX_SNAPSHOT_V4_PAYLOAD_SIZE;
+        has_graphics_latches = true;
+        has_object_state = true;
+        has_format4_state = true;
     } else {
         return TWX_SNAPSHOT_RESULT_UNSUPPORTED_VERSION;
     }
     if (get_u16(bytes + SNAP_OFF_HEADER_SIZE) !=
-            TWX_SNAPSHOT_V3_HEADER_SIZE ||
+            TWX_SNAPSHOT_V4_HEADER_SIZE ||
         get_u32(bytes + SNAP_OFF_RESERVED) != 0u ||
         get_u32(bytes + SNAP_OFF_PAYLOAD_SIZE) !=
             expected_payload) {
@@ -950,7 +1002,7 @@ twx_snapshot_result twx_snapshot_decode(twx_machine *machine,
     }
     if (board->image_size != machine->cartridge_size ||
         !decode_candidate(bytes, snapshot_profile, has_graphics_latches,
-                          has_object_state, &candidate)) {
+                          has_object_state, has_format4_state, &candidate)) {
         return TWX_SNAPSHOT_RESULT_INVALID;
     }
     if (!candidate_state_valid(machine, board, &candidate)) {

@@ -293,7 +293,7 @@ twx_status twx_machine_snapshot_size(const twx_machine *machine,
     if (!machine->cartridge_loaded) {
         return TWX_NO_CARTRIDGE;
     }
-    *out_size = (size_t)TWX_SNAPSHOT_V3_SIZE;
+    *out_size = (size_t)TWX_SNAPSHOT_V4_SIZE;
     return TWX_OK;
 }
 
@@ -311,13 +311,13 @@ twx_status twx_machine_save_snapshot(const twx_machine *machine,
     if (!machine->cartridge_loaded) {
         return TWX_NO_CARTRIDGE;
     }
-    if (capacity < (size_t)TWX_SNAPSHOT_V3_SIZE) {
+    if (capacity < (size_t)TWX_SNAPSHOT_V4_SIZE) {
         return TWX_OUTPUT_TOO_SMALL;
     }
     if (!twx_snapshot_encode(machine, out)) {
         return TWX_INVALID_SNAPSHOT;
     }
-    *written = (size_t)TWX_SNAPSHOT_V3_SIZE;
+    *written = (size_t)TWX_SNAPSHOT_V4_SIZE;
     return TWX_OK;
 }
 

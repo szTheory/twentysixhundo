@@ -1082,6 +1082,35 @@ static const twx_tia_object_scenario twx_tia_object_scenarios[] = {
             {0x10u, 0x00u, 0u, 155u}, /* RESP0: base x=92 */
             {0x1Bu, 0xFFu, 0u, 155u}  /* GRP0: all eight pixels lit */
         }
+    },
+    {
+        .name = "priority score left playfield only",
+        .family = TWX_TIA_FAMILY_PRIORITY,
+        .anchor = 81,
+        .lines = 1,
+        .write_count = 6,
+        .writes = {
+            {0x06u, 0x1Eu, 0u, 0u},   /* COLUP0: lit code 0x0F */
+            {0x07u, 0x3Cu, 0u, 0u},   /* COLUP1: lit code 0x1E */
+            {0x08u, 0x2Eu, 0u, 0u},   /* COLUPF: the pre-fix color */
+            {0x0Au, 0x02u, 0u, 0u},   /* CTRLPF: score mode, no reflect */
+            {0x0Du, 0x10u, 0u, 0u},   /* PF0 D4: cells 0 and 20 */
+            {0x0Du, 0x00u, 0u, 148u}  /* clear before the right half */
+        }
+    },
+    {
+        .name = "priority score right playfield only",
+        .family = TWX_TIA_FAMILY_PRIORITY,
+        .anchor = 82,
+        .lines = 1,
+        .write_count = 5,
+        .writes = {
+            {0x06u, 0x1Eu, 0u, 0u},   /* COLUP0: lit code 0x0F */
+            {0x07u, 0x3Cu, 0u, 0u},   /* COLUP1: lit code 0x1E */
+            {0x08u, 0x2Eu, 0u, 0u},   /* COLUPF: the pre-fix color */
+            {0x0Au, 0x02u, 0u, 0u},   /* CTRLPF: score mode, no reflect */
+            {0x0Du, 0x10u, 0u, 148u}  /* PF0 D4 lights x=80..83 */
+        }
     }
 };
 

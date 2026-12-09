@@ -2193,6 +2193,62 @@ static const twx_tia_object_anchor twx_tia_object_anchors[] = {
         .counter_clock = 0xFF,
         .expected_count = 0,
         .expected_quarter = 0
+    },
+    {
+        .name = "priority score left playfield only",
+        .family = TWX_TIA_FAMILY_PRIORITY,
+        .source_rank = 3,
+        .source = "Stella Programmer's Guide CTRLPF score mode",
+        .derivation =
+            "Score mode (CTRLPF D1) colors the left playfield half from "
+            "COLUP0. PF0 D4 lights cell 0 (x=0..3) with no player or missile, "
+            "and PF0 is cleared at clock 148 before the right-half repeat, so "
+            "only x=0..3 are visible and they use COLUP0.",
+        .color = 0x0F,
+        .background = 0x00,
+        .hblank = 68,
+        .first_x = 0,
+        .run_width = 4,
+        .copies = 1,
+        .spacing = 0,
+        .tier = 1,
+        .collisions = 0,
+        .change_clock = 0xFF,
+        .second_first_x = 0,
+        .second_run_width = 0,
+        .second_copies = 0,
+        .second_spacing = 0,
+        .counter_clock = 0xFF,
+        .expected_count = 0,
+        .expected_quarter = 0
+    },
+    {
+        .name = "priority score right playfield only",
+        .family = TWX_TIA_FAMILY_PRIORITY,
+        .source_rank = 3,
+        .source = "Stella Programmer's Guide CTRLPF score mode",
+        .derivation =
+            "Score mode (CTRLPF D1) colors the right playfield half from "
+            "COLUP1. PF0 D4 is written at clock 148 after the left half has "
+            "been scanned, lighting cell 20 (x=80..83); with no player or "
+            "missile those visible clocks use COLUP1.",
+        .color = 0x1E,
+        .background = 0x00,
+        .hblank = 68,
+        .first_x = 80,
+        .run_width = 4,
+        .copies = 1,
+        .spacing = 0,
+        .tier = 1,
+        .collisions = 0,
+        .change_clock = 0xFF,
+        .second_first_x = 0,
+        .second_run_width = 0,
+        .second_copies = 0,
+        .second_spacing = 0,
+        .counter_clock = 0xFF,
+        .expected_count = 0,
+        .expected_quarter = 0
     }
 };
 

@@ -746,7 +746,17 @@ static inline twx_tia_model_sample twx_tia_model_sample_at(
             sample.color = (uint8_t)(state->colup1 >> 1);
             break;
         case TWX_TIA_TIER_PF_BALL:
-            sample.color = (uint8_t)(state->colupf >> 1);
+            /* Score mode colors a playfield-only pixel by half: COLUP0 on
+             * the left, COLUP1 on the right (Stella Programmer's Guide,
+             * CTRLPF score mode). A lit ball returns COLUPF; that
+             * ball-versus-playfield order is policy. */
+            if ((state->ctrlpf & 0x02u) != 0u &&
+                (state->ctrlpf & 0x04u) == 0u && bl == 0u) {
+                sample.color =
+                    (uint8_t)((x < 80u ? state->colup0 : state->colup1) >> 1);
+            } else {
+                sample.color = (uint8_t)(state->colupf >> 1);
+            }
             break;
         default:
             sample.color = (uint8_t)(state->colubk >> 1);

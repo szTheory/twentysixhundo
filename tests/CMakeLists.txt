@@ -639,7 +639,12 @@ target_link_libraries(tia_compositor PRIVATE twentysixhundo::core)
 twx_enable_test_sanitizers(tia_compositor)
 add_test(NAME tia_compositor COMMAND tia_compositor)
 add_test(NAME tia_compositor_controls COMMAND tia_compositor --controls)
+add_test(NAME tia_compositor_focus22 COMMAND tia_compositor --focus22)
 set_tests_properties(tia_compositor tia_compositor_controls PROPERTIES TIMEOUT 10)
+set_tests_properties(tia_compositor_focus22 PROPERTIES
+  TIMEOUT 10
+  PASS_REGULAR_EXPRESSION "PHASE22_FOCUS_PASS"
+)
 set_target_properties(sync_bounds PROPERTIES
   C_STANDARD 17
   C_STANDARD_REQUIRED YES
