@@ -74,7 +74,7 @@ layout builder, and exposes only the finite variants returned by
 ordered list `boot`, `boot-variant`, `input`, `input-variant`, `console`,
 `console-variant`, `riot-ports`, `riot-ports-variant`, `riot-timer`,
 `riot-timer-variant`, `timed-wsync`, `timed-wsync-variant`, `audio`,
-`audio-variant`, `stack`, `edge`, `f8-reset-any`, `f8`, `f6-reset-any`, `f6`, `f4-reset-any`, and `f4`, generates each into a fresh isolated probe directory, checks
+`audio-variant`, `stack`, `edge`, `object-probe`, `f8-reset-any`, `f8`, `f6-reset-any`, `f6`, `f4-reset-any`, and `f4`, generates each into a fresh isolated probe directory, checks
 exact lengths (4096 bytes for the original variants; 8192, 16384 and 32768 bytes
 for the F8, F6 and F4 variants) and recorded source and image identities, and supplies
 the selected paths explicitly to the relocated consumer. The two Phase 1 boot
@@ -149,35 +149,36 @@ alias, port pin and DDR expectations are independently listed in
 `diagnostic_expectations.h`. The recipes and generated images are
 project-authored for local diagnostics; no redistribution right is asserted.
 
-Current recipe source SHA-256: `f3e7d572719d6caa5376e13c704371502726bae79620141e32e02f7eb9774a05`.
+Current recipe source SHA-256: `d27426f7e0d7296919ccbfb85434a8781625146897cccb6d6b15e8397fdd311f`.
 Current expectation source SHA-256: `884f993b7932929c25521e3c921663e7e5b9c9bfb7dbf33a4d65c277d51f3d71`.
 These source digests identify the exact current text and are checked by the
 documentation lane.
 
 | Variant | Recipe source SHA-256 | Generated image SHA-256 |
 |---|---|---|
-| boot | f3e7d572719d6caa5376e13c704371502726bae79620141e32e02f7eb9774a05 | 2da56629c20efecec88758f6dad0a5632f0eccb96d4e5b0852789a6803ac969b |
-| boot-variant | f3e7d572719d6caa5376e13c704371502726bae79620141e32e02f7eb9774a05 | 15bfebb95d36ba38baf5581525724a78dac03e43283c523e66bf3651fdfb1e10 |
-| input | f3e7d572719d6caa5376e13c704371502726bae79620141e32e02f7eb9774a05 | 98bde91e82e75eb77dbb09fee0e3eee0e68a0f8219f260171e1c307f67d66ed3 |
-| input-variant | f3e7d572719d6caa5376e13c704371502726bae79620141e32e02f7eb9774a05 | 3d0199985c15bd4b1a15479787ad89bd4d491608ea3df3f4bbcc0c9032f0e4d9 |
-| console | f3e7d572719d6caa5376e13c704371502726bae79620141e32e02f7eb9774a05 | 04cc237655b8c08e5e55269306e7cb019f35510cc0e4b1d60a1c2e50abc0c488 |
-| console-variant | f3e7d572719d6caa5376e13c704371502726bae79620141e32e02f7eb9774a05 | 8c2205c2c39cf9c676f99f58affd0234c7521dc8023d5b5e200f04ddd706c24e |
-| riot-ports | f3e7d572719d6caa5376e13c704371502726bae79620141e32e02f7eb9774a05 | b0cb7a2f0fc98aca6413306f053952b866f0a7904a5015658b708243f1fd8561 |
-| riot-ports-variant | f3e7d572719d6caa5376e13c704371502726bae79620141e32e02f7eb9774a05 | cd35366abcb75da57e03fb59d7540587a1dd23bd52a01fd5f6611de1977742b5 |
-| riot-timer | f3e7d572719d6caa5376e13c704371502726bae79620141e32e02f7eb9774a05 | 9ecef00d09e2330327e378ed784b40aa740a9b74a58469fdcde064d5937a729a |
-| riot-timer-variant | f3e7d572719d6caa5376e13c704371502726bae79620141e32e02f7eb9774a05 | 0676a7f30fdaa0f802d031b2d50998c32c43f0b2bce235a8506bae113a0ad516 |
-| timed-wsync | f3e7d572719d6caa5376e13c704371502726bae79620141e32e02f7eb9774a05 | ba3552a6ac7ed773625cc5c86cdfbb05e5254c4ad97b31912f5b30073b8d9976 |
-| timed-wsync-variant | f3e7d572719d6caa5376e13c704371502726bae79620141e32e02f7eb9774a05 | 1ddb76a52fb4d848cc667dbeb752be91fe7d655f65522228ae6585d3fef222bb |
-| audio | f3e7d572719d6caa5376e13c704371502726bae79620141e32e02f7eb9774a05 | 414e6e6017dc34a5cecb3ec8f0dc57fa3d6adaba13e729debedf3bacad3097dd |
-| audio-variant | f3e7d572719d6caa5376e13c704371502726bae79620141e32e02f7eb9774a05 | eef326e832ca7486b23d070954d1a5bafc2adb2ea9c220af34c455867cce7eb2 |
-| stack | f3e7d572719d6caa5376e13c704371502726bae79620141e32e02f7eb9774a05 | 73f9dc4b515ae84768259b939954c3fdbf4eacbae9168f1ba19480557b36c7a7 |
-| edge | f3e7d572719d6caa5376e13c704371502726bae79620141e32e02f7eb9774a05 | 5abdf719214b717fadbadfa5c16faf10a9e16c385ef877b562adbe08fcc2c335 |
-| f8-reset-any | f3e7d572719d6caa5376e13c704371502726bae79620141e32e02f7eb9774a05 | ea39881d0f1fcafbdf53e476c7e7074018ea2670c42d61b9be597f1f9281b270 |
-| f8 | f3e7d572719d6caa5376e13c704371502726bae79620141e32e02f7eb9774a05 | 896b6e185e9e7ecf5b1c81739ce12f7542922db3ceb4f153339761d953b49600 |
-| f6-reset-any | f3e7d572719d6caa5376e13c704371502726bae79620141e32e02f7eb9774a05 | fa3ba4b6ab3e53d393e77fc39c8a1f6626e6ae7a2ff92d6c1f0b9571f27f496c |
-| f6 | f3e7d572719d6caa5376e13c704371502726bae79620141e32e02f7eb9774a05 | 04123342a97ce0fe75ba997a7e35750beb652a19396ef576c10eb6148b3b06aa |
-| f4-reset-any | f3e7d572719d6caa5376e13c704371502726bae79620141e32e02f7eb9774a05 | d60073be632d018e0519947d8d10f44b3b483ed5711fe66ae1738ad2d7e269ce |
-| f4 | f3e7d572719d6caa5376e13c704371502726bae79620141e32e02f7eb9774a05 | 613b10eb08dbf25068fc295a05b1cfd7e6addbcd22e8b69ba53e70de2cb5080f |
+| boot | d27426f7e0d7296919ccbfb85434a8781625146897cccb6d6b15e8397fdd311f | 2da56629c20efecec88758f6dad0a5632f0eccb96d4e5b0852789a6803ac969b |
+| boot-variant | d27426f7e0d7296919ccbfb85434a8781625146897cccb6d6b15e8397fdd311f | 15bfebb95d36ba38baf5581525724a78dac03e43283c523e66bf3651fdfb1e10 |
+| input | d27426f7e0d7296919ccbfb85434a8781625146897cccb6d6b15e8397fdd311f | 98bde91e82e75eb77dbb09fee0e3eee0e68a0f8219f260171e1c307f67d66ed3 |
+| input-variant | d27426f7e0d7296919ccbfb85434a8781625146897cccb6d6b15e8397fdd311f | 3d0199985c15bd4b1a15479787ad89bd4d491608ea3df3f4bbcc0c9032f0e4d9 |
+| console | d27426f7e0d7296919ccbfb85434a8781625146897cccb6d6b15e8397fdd311f | 04cc237655b8c08e5e55269306e7cb019f35510cc0e4b1d60a1c2e50abc0c488 |
+| console-variant | d27426f7e0d7296919ccbfb85434a8781625146897cccb6d6b15e8397fdd311f | 8c2205c2c39cf9c676f99f58affd0234c7521dc8023d5b5e200f04ddd706c24e |
+| riot-ports | d27426f7e0d7296919ccbfb85434a8781625146897cccb6d6b15e8397fdd311f | b0cb7a2f0fc98aca6413306f053952b866f0a7904a5015658b708243f1fd8561 |
+| riot-ports-variant | d27426f7e0d7296919ccbfb85434a8781625146897cccb6d6b15e8397fdd311f | cd35366abcb75da57e03fb59d7540587a1dd23bd52a01fd5f6611de1977742b5 |
+| riot-timer | d27426f7e0d7296919ccbfb85434a8781625146897cccb6d6b15e8397fdd311f | 9ecef00d09e2330327e378ed784b40aa740a9b74a58469fdcde064d5937a729a |
+| riot-timer-variant | d27426f7e0d7296919ccbfb85434a8781625146897cccb6d6b15e8397fdd311f | 0676a7f30fdaa0f802d031b2d50998c32c43f0b2bce235a8506bae113a0ad516 |
+| timed-wsync | d27426f7e0d7296919ccbfb85434a8781625146897cccb6d6b15e8397fdd311f | ba3552a6ac7ed773625cc5c86cdfbb05e5254c4ad97b31912f5b30073b8d9976 |
+| timed-wsync-variant | d27426f7e0d7296919ccbfb85434a8781625146897cccb6d6b15e8397fdd311f | 1ddb76a52fb4d848cc667dbeb752be91fe7d655f65522228ae6585d3fef222bb |
+| audio | d27426f7e0d7296919ccbfb85434a8781625146897cccb6d6b15e8397fdd311f | 414e6e6017dc34a5cecb3ec8f0dc57fa3d6adaba13e729debedf3bacad3097dd |
+| audio-variant | d27426f7e0d7296919ccbfb85434a8781625146897cccb6d6b15e8397fdd311f | eef326e832ca7486b23d070954d1a5bafc2adb2ea9c220af34c455867cce7eb2 |
+| stack | d27426f7e0d7296919ccbfb85434a8781625146897cccb6d6b15e8397fdd311f | 73f9dc4b515ae84768259b939954c3fdbf4eacbae9168f1ba19480557b36c7a7 |
+| edge | d27426f7e0d7296919ccbfb85434a8781625146897cccb6d6b15e8397fdd311f | 5abdf719214b717fadbadfa5c16faf10a9e16c385ef877b562adbe08fcc2c335 |
+| object-probe | d27426f7e0d7296919ccbfb85434a8781625146897cccb6d6b15e8397fdd311f | d41163ee9288dc18537f2b79292dc9b2272e25a7d3b09c150a21e01bfed7a5c4 |
+| f8-reset-any | d27426f7e0d7296919ccbfb85434a8781625146897cccb6d6b15e8397fdd311f | ea39881d0f1fcafbdf53e476c7e7074018ea2670c42d61b9be597f1f9281b270 |
+| f8 | d27426f7e0d7296919ccbfb85434a8781625146897cccb6d6b15e8397fdd311f | 896b6e185e9e7ecf5b1c81739ce12f7542922db3ceb4f153339761d953b49600 |
+| f6-reset-any | d27426f7e0d7296919ccbfb85434a8781625146897cccb6d6b15e8397fdd311f | fa3ba4b6ab3e53d393e77fc39c8a1f6626e6ae7a2ff92d6c1f0b9571f27f496c |
+| f6 | d27426f7e0d7296919ccbfb85434a8781625146897cccb6d6b15e8397fdd311f | 04123342a97ce0fe75ba997a7e35750beb652a19396ef576c10eb6148b3b06aa |
+| f4-reset-any | d27426f7e0d7296919ccbfb85434a8781625146897cccb6d6b15e8397fdd311f | d60073be632d018e0519947d8d10f44b3b483ed5711fe66ae1738ad2d7e269ce |
+| f4 | d27426f7e0d7296919ccbfb85434a8781625146897cccb6d6b15e8397fdd311f | 613b10eb08dbf25068fc295a05b1cfd7e6addbcd22e8b69ba53e70de2cb5080f |
 
 The `audio` guest resets at `$F000`; `audio-variant` resets at `$F200` and
 uses a different marker, color, and delayed register-write layout. Both
@@ -260,10 +261,45 @@ non-sanitized installed build. CMake 3.21, Linux, Windows, remote CI, and
 physical hardware were not exercised. See the plan verification record for
 the exact command and gate result.
 
+## Object probe guest
+
+Variant `object-probe` is generated with `diagnostic_recipe <output-file>
+object-probe`; it is listed after `edge` in `--list-variants`. It is a
+project-authored 4 KiB unbanked guest whose reset vector `$F000` is at image
+offset `0xFFC`; unused bytes are `$EA`. The image length is exactly 4096 bytes
+and its SHA-256 is
+`d41163ee9288dc18537f2b79292dc9b2272e25a7d3b09c150a21e01bfed7a5c4` (the
+`object-probe` row of the inventory table above).
+
+The guest is line-scripted with `STA WSYNC`; each observation line drives a
+fixed object family and records the result in RIOT RAM `$80-$9F`, then writes
+the `$A5` completion marker at `$A0` and enters a stable 262-line frame loop.
+It exercises the eight player NUSIZ modes, both REFP D3 states, the three VDEL
+cross-loads, the four missile and ball widths, a legal mid-line GRP0 write,
+normal/PFP/score priority, an early HMOVE and HMCLR, the P0/P1 and M0/M1
+collision pairs, a RESMP-hidden missile, and CXCLR. Every instruction byte is
+authored in `diagnostic_recipe.c`; no assembler output, commercial ROM,
+firmware, or copied emulator implementation is included.
+
+The expected-result source is the independent literal header
+`tia_object_probe_expectations.h` (RIOT RAM cells and raw A/V anchors; SHA-256
+`4dd6ff8a6306e4c4bb278691bd40ea3e8c16fb217c8857df0ba9c9c0f4494563`) and
+`tia_object_probe_video_expectations.h` (crop and palette-derived ARGB rows;
+SHA-256 `c8c116d20b77bdc8db2373784b123662cce254a23a247abff56088bf3441f271`).
+Both were authored from the frozen TIA object model, the cited Stella
+Programmer's Guide and TIA Hardware Notes rules, and the probe's own write
+schedule before any emulator run. They were not produced by running the
+emulator, and a later disagreement is resolved from the frozen model and the
+cited sources, never by copying machine output.
+
+Rights basis: original project-authored material; local diagnostic use is
+based on authorship and there is no redistribution grant. The image is a
+bounded untrusted input to the public API in later lanes.
+
 ## Stack and subroutine guest
 
 Variant `stack` is generated with `diagnostic_recipe <output-file> stack`; it
-is listed before `edge` in `--list-variants`. Recipe source SHA-256: `f3e7d572719d6caa5376e13c704371502726bae79620141e32e02f7eb9774a05`.
+is listed before `edge` in `--list-variants`. Recipe source SHA-256: `d27426f7e0d7296919ccbfb85434a8781625146897cccb6d6b15e8397fdd311f`.
 Generated image SHA-256: `73f9dc4b515ae84768259b939954c3fdbf4eacbae9168f1ba19480557b36c7a7` (the `stack` row of the inventory table above).
 The image is 4096 bytes. The reset vector `$F000` is at image offset `0xFFC`
 and the IRQ/BRK vector `$F200` at offset `0xFFE`; unused bytes are `$EA`.
@@ -310,7 +346,7 @@ patches the entry to a self jump (`ORACLE_MISMATCH: no progress`), and
 ## Edge-opcode guest
 
 Variant `edge` is generated with `diagnostic_recipe <output-file> edge`; it is
-listed after `stack` and before the F-series variants in `--list-variants`. Recipe source SHA-256: `f3e7d572719d6caa5376e13c704371502726bae79620141e32e02f7eb9774a05`.
+listed after `stack` and before the F-series variants in `--list-variants`. Recipe source SHA-256: `d27426f7e0d7296919ccbfb85434a8781625146897cccb6d6b15e8397fdd311f`.
 Generated image SHA-256: `5abdf719214b717fadbadfa5c16faf10a9e16c385ef877b562adbe08fcc2c335` (the `edge` row of the inventory table above).
 The image is 4096 bytes. The reset vector `$F000` is at image offset `0xFFC`;
 unused bytes are `$EA`. Fragments sit at the image offsets matching their CPU
@@ -387,7 +423,7 @@ Variants `f8-reset-any`, `f8`, `f6-reset-any`, `f6`, `f4-reset-any` and `f4`
 are generated with `diagnostic_recipe <output-file> <variant>`; they are the
 last six entries of `--list-variants`, in that order. The F8 images are
 exactly 8192 bytes (two 4096-byte banks), the F6 images 16384 bytes (four
-banks) and the F4 images 32768 bytes (eight banks). Recipe source SHA-256: `f3e7d572719d6caa5376e13c704371502726bae79620141e32e02f7eb9774a05`. Generated image
+banks) and the F4 images 32768 bytes (eight banks). Recipe source SHA-256: `d27426f7e0d7296919ccbfb85434a8781625146897cccb6d6b15e8397fdd311f`. Generated image
 SHA-256 values are the `f8-reset-any` and `f8` rows of the inventory table
 above, together with the four F6 and F4 rows. The F6 and F4 expectations are
 in the same expectation header, each with its own step-by-step derivation
@@ -1541,6 +1577,81 @@ Local use of this project-authored test material is based on project
 authorship, and no redistribution grant is asserted for the source or any
 generated bytes.
 
+## missingno self-test cross-check fixture
+
+The [missingno VCS test suite](https://github.com/ajoneil/missingno-vcs-tests)
+is committed as a pinned, offline differential TIA cross-check at commit
+`891c079976a2f68033ca4af2fe2fd85aaf1906c9` (2026-08-09). The committed set is
+14 RAM-verdict self-tests plus 5 shared includes under `roms/` and `include/`,
+with the verbatim `LICENSE`, a project `NOTICE.md` and a digest manifest.
+
+Selection rule: a target-directory `.asm` is a screenshot test if and only if a
+same-stem `_<region>.png` exists in the pinned tree; otherwise it is a RAM
+self-test. Only RAM-verdict self-tests are selected. The 26 screenshot-only
+files and every `_pal_capture.png` real-console capture are never committed and
+never used as an oracle. The selected tests are assembled offline with the
+already-provisioned DASM 2.20.18 archive using `-DNO_ILLEGAL_OPCODES` (required
+because the default `CLEAN_START` macro executes an undocumented opcode the CPU
+refuses) and `-DTIA_BASE_READ_ADDRESS=$30` (the documented collision
+read-register base). Each image must be exactly 4096 bytes, assembled twice to
+byte-identical output, with its reset vector inside `$F000`.
+
+The upstream license is MIT with the copyright line
+`Copyright (c) 2026 Andrew O'Neil`. The license text is committed verbatim; its
+SHA-256 is
+`01fa4a27b1c83c343b3fedaafc79d922bf7f1282a81641aef80b12ccdc74e214` and is
+recorded in `manifest.cmake` and checked. The redistribution basis is the
+upstream MIT license alone; that reading is this project's and is not legal
+advice. Agreement is differential: the upstream suite was developed alongside
+the missingno VCS core and states it was verified on one real PAL console, so a
+pass shows agreement with that suite on the selected RAM-verdict cases, not
+original-hardware proof. The canonical check never downloads anything and
+creates no files in this fixture tree.
+
+Update burden: moving the pin requires reviewing the new commit, license and
+README; re-classifying every `.asm` by the same-stem PNG rule; re-copying the
+selected sources and includes and regenerating the per-file and image digests;
+re-assembling twice with the pinned DASM archive and flags; and rerunning the
+offline verifier, its controls and the differential runner before registering
+any lane. A license change, a new undocumented opcode in `CLEAN_START`, a
+changed verdict address or an upstream reclassification is an admission failure
+until reviewed and recorded here.
+
+## FIX-09 re-derivation ledger
+
+This is the single public ledger for every TIA object expectation that the v0.6
+model moved or deliberately retained, covering Phase 20, Phase 21, Phase 22,
+Phase 23 and Phase 24. No value below was copied from emulator output; every
+value was derived from the frozen model, the admitted ROM write schedule and
+the cited public source, so this ledger was never derived from emulator output.
+The Phase 20-23 records above remain the detailed narrative; this section
+consolidates their rows and adds the Phase 24 entries.
+
+| Phase | Expected family / file | Old value | New value | Documented derivation rule | Binding |
+|---|---|---|---|---|---|
+| 20 | Beacon route title/start/complete text rows (`beacon_relay/route_model.h`) | start-decode font picture | live-latch rows | The display reads the old GRP/ENABL latch; the first four clocks of a NUSIZ5 window keep the latch present at the window start and the remaining clocks use the value written after the start decode, applied to the ROM's own GRP0/GRP1 writes. | literal rows |
+| 20 | REFP reflection (`tia_object_model.h`) | `value & 1` | D3 reflect bit, `(value >> 3) & 1` | Stella Programmer's Guide REFP register description: D3 is the reflect bit. | corrected model and anchors |
+| 20 | VDELBL ball cross-load (`tia_object_model.h`) | ENAM0-triggered | GRP1-triggered | TIA Hardware Notes v1.0: a GRP1 write copies the new ball enable to the old latch when VDELBL is set; ENAM0 does not. | corrected model and anchors |
+| 20 | Mid-line GRP0/NUSIZ0/ENABL/CTRLPF rows (`tia_object_scenarios.h`) | absent | four added rows | The documented live-write rule: a legal mid-line write changes only the clocks not yet drawn. | added rows |
+| 20 | Player-copy start anchors (`tia_object_anchors.h`) | unwrapped starts | modulo-160 starts | Each copy start and its distance from the object position are reduced modulo the 160-clock visible line, matching the 40-count by four-clock counter. | two literal NUSIZ=100 anchors |
+| 20 | `check_object_latch`, `check_copy_latch`, latch and snapshot tails (`test_tia_compositor.c`) | start-decode windows | live-latch windows | The display reads the old latch; a GRP write with VDEL clear updates both latches, and a VDEL clear does not retroactively copy new into old. | literal lit sets |
+| 21 | Visible player 2x/4x reset | W+5 | W+6 | NUSIZ D2:D0 = 5/7 selects double/quad width with a six-clock latency. | literal |
+| 21 | Visible missile/ball reset | W+6 | W+4 | RESM/RESBL armed latency is four clocks. | literal |
+| 21 | Blank-armed reset and combed blank starts | blank_end+3/+2, comb ignored | blank_end+3/+2 with blank_end 76 on a combed line | An early HMOVE extends HBLANK to 76, so a later HBLANK reset starts at 76+3-68 (player) or 76+2-68 (missile/ball). | literal |
+| 21 | HMOVE displacement | one step per four clocks | net signed nibble | Early net dx = -HMxx at the write clock; k=74 has no comb and dx = -(HMxx+8); k=75/76 defer to the next line. The late staircase is policy. | literal |
+| 21 | HBLANK flag | clock < 68 | clock < `tia_hblank_clocks` | The public flag reads the same blank end as the color path: 68 normal, 76 combed. | literal |
+| 21 | Snapshot restore comb | inherited live comb | reset to 68 | The comb is transient and absent from the format-3 wire; format 4 owns persisting it. | literal |
+| 21 | Compositor and Beacon rows (`test_tia_compositor.c`, `beacon_relay/route_model.h`) | W+5/W+6-era windows | W+6 player and W+4 missile/ball windows | The documented counter/reset/HMOVE rule shifts double/quad player starts later and missile/ball starts earlier; the active readout slash moves from x 78-80 to x 76-78. | literal rows |
+| 21 | 39-lane HBLANK groups G1-G6 (`tests/consumer`, `tests/host`, `tests/perf`) | HBLANK iff h < 68 | HBLANK iff h < blank_end (68 normal, 76 combed) | The admitted 2048 kernel's two early `sta HMOVE` sites at $FBD2 (visible lines 40 and 144) and $FCAC (line 54) extend those lines to 76; all other lines stay 68. Groups: G1 natural/lifecycle/play controls, G2 attained/no-moves/lifecycle, G3 all five game2048 lanes unchanged, G4 the 18 Beacon native lanes, G5 the 15 SDL3 lanes, G6 `installed_sdl3_perf_controls`. | 39 lanes re-derived |
+| 22 | G1 2048 consumer, G2 2048 perf, G3 Beacon compositor, G4 Beacon route, G5 SDL3 presentation, G6 snapshot continuation | unchanged | unchanged | The documented priority tiers and fifteen per-color-clock latches retain every literal: `SetScoreColor` loads one register into both halves, the Beacon terminal kernel shares one color, the presentation layer maps color codes, and format 4 seeds the documented defaults. | `APPLIED_LITERALS_MATCH` |
+| 23 | Format-4 snapshot record | format 3, 386 bytes | format 4, 393 bytes | The seven appended bytes carry the player new graphics latches, ball enable latches, 16-bit collision mask and transient comb; the golden records are hand-derived from the wire contract. | none moved |
+| 24 | Object-probe and SDL3 object-picture expectations | absent | authored literal tables | The probe RAM and raw A/V anchors and the host picture rows were authored from the frozen model and cited sources before any run; the missingno RAM cross-check cannot move them. | authored, not moved |
+
+Phase 22's six rows all record `APPLIED_LITERALS_MATCH`: the independent review
+re-derived each group and then compared each applied literal with the reviewed
+value. Phase 23 and Phase 24 moved no frozen expectation. No row in this ledger
+was tuned to observed output.
+
 ## Frozen TIA object model — Phase 19
 
 The independent per-clock TIA object model, its literal anchors and its
@@ -1557,6 +1668,7 @@ millisecond freeze lane runs before the model lane.
 | Scenarios path and SHA-256 | [`tia_object_scenarios.h`](tia_object_scenarios.h), SHA-256 `a6a33a6902b1e272897636966a4250b98d9e36cd2b3aff81f899bf8580f63d3e` |
 | Source revision | `b3c5f7082b9e11d3b30e2d9d9e71f34f33076176` (Phase 19 plan 03 model commit) |
 | Correction | Playfield bit order (PF1 serialized D7 first, PF2 D4-D7 retained) and HMxx two's-complement sign re-derived from the cited sources on 2026-12-09; the model and anchors were corrected and the pinned digests refreshed rather than the gate loosened. |
+| Correction-message clarification | The `5c51928` commit message cites `src/tia.c` alongside the documented order. At that revision the production playfield decoder did not yet exist (it was added later in `fa000cf`), so the correction was derived from the cited documented order, not from implementation output. The model is separately authored from `src/tia.c` but shares the same project author; it is not an independent third-party oracle. External coverage of the corrected behaviors is partial: missingno covers REFP and HMOVE sign/positioning, while the VDELBL cross-load, the full PF1/PF2 order, priority, mid-line writes and the early-HMOVE comb are not externally covered and remain documented model/policy claims. |
 | Phase 20 correction | REFP is the documented D3 reflect bit: `TWX_TIA_REG_REFP0`/`REFP1` now store `(value >> 3) & 1u`, the REFP scenario rows write `0x08`, and the anchor derivations say `D3`. The ball VDEL cross-load is triggered by a GRP1 write, not an ENAM0 write: `TWX_TIA_REG_GRP1` copies the new ball enable to the old latch when VDELBL is set, and `TWX_TIA_REG_ENAM0` no longer does. Sources: Stella Programmer's Guide REFP register description (D3), https://www.ataricompendium.com/archives/documents/tech_docs/2600_Stella_Guide_12-3-79_reformatted.pdf; TIA Hardware Notes v1.0 VDELBL cross-load (GRP1 copies the new ball enable), https://www.atarihq.com/danb/files/TIA_HW_Notes.txt. Four mid-line GRP0/NUSIZ0/ENABL/CTRLPF rows and their anchors were added from the documented live-write rule. The digests above were recomputed from the corrected bytes; the gate was not loosened. |
 | Phase 20 review correction | The model now reduces each player copy start and its distance from the object position modulo the 160-clock visible line, matching the documented 40-count by 4-clock counter and the production decoder. Two literal NUSIZ=100 anchors were added: a second copy at 130+64=194 wrapping to x=34, and a second copy at 92+64=156 straddling x=159 to light x=156..159 and x=0..3. The three header digests above were recomputed; the gate was not loosened. |
 | Phase 22 correction | The normal, PFP and score priority tiers and the fifteen collision latches were implemented in `src/tia.c`. A Phase 22 code review then found that the frozen model returned COLUPF for a playfield-only pixel in score mode while the documented rule and the implementation color that pixel from COLUP0 (left) or COLUP1 (right). The [Stella Programmer's Guide](https://www.ataricompendium.com/archives/documents/tech_docs/2600_Stella_Guide_12-3-79_reformatted.pdf) CTRLPF score-mode description grounds the per-half color, so the model's `PF_BALL` color path was corrected for a playfield-only pixel (a lit ball still returns COLUPF, which remains policy). Two priority anchors and scenarios were added: a playfield-only pixel in the left half and one in the right half, both with no player or missile. The new scenarios failed against the uncorrected model (expected 0x0F/0x1E, got COLUPF 0x17) and pass after the correction. The model, anchors and scenarios digests were refreshed; the gate was not loosened. RESMP hiding has no frozen-model counterpart and remains pinned by the `focus22` RESMP case only. |

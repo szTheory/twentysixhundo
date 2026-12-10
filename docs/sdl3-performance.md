@@ -174,6 +174,8 @@ The retained run is
 `source-identities.txt` contain the detailed transcript, tool/compiler/source
 identities and artifact hashes. The exact tested local owner-launch command is:
 
+Historical performance evidence (not the current owner path); see docs/owner-playable-proof.md for the current build and launch commands.
+
 ```sh
 build/local-sdl3/fb7cb8cb734d87f48a13691f/artifacts/twx_sdl3_host \
   --rom build/local-sdl3/fb7cb8cb734d87f48a13691f/artifacts/game2048.bin \

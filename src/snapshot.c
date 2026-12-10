@@ -747,6 +747,38 @@ static bool observer_state_valid(twx_profile_id profile,
            candidate->vsync_color_line_starts <= 3u;
 }
 
+static bool format4_producible_state_valid(
+    twx_profile_id profile,
+    const twx_snapshot_candidate *candidate)
+{
+    size_t i;
+
+    /* Formats 1-3 legacy seeding seeds these appended fields within the bounds
+     * below, so this call is behaviorally a no-op for them. Only a format-4
+     * record can carry an out-of-domain value. */
+    if (profile == TWX_PROFILE_NTSC_DIAGNOSTIC) {
+        /* Diagnostic never latches collisions, never extends the comb and never
+         * updates the new-graphics latch; restart and legacy seeding both leave
+         * these fields at their reset values. */
+        return candidate->tia_collisions == 0u &&
+               candidate->tia_hblank_clocks ==
+                   (uint8_t)TWX_HBLANK_COLOR_CLOCKS &&
+               candidate->tia_players[0].new_graphics == 0u &&
+               candidate->tia_players[1].new_graphics == 0u;
+    }
+
+    /* Color writes each new latch and its raw register in the same TIA write;
+     * restart and legacy seeding zero or copy them consistently. */
+    for (i = 0u; i < 2u; ++i) {
+        if (candidate->tia_players[i].new_graphics !=
+            candidate->tia_registers[0x1bu + i]) {
+            return false;
+        }
+    }
+    return candidate->tia_ball.new_enable ==
+           candidate->tia_registers[0x1fu];
+}
+
 static bool candidate_state_valid(const twx_machine *machine,
                                   const twx_cartridge_board *board,
                                   const twx_snapshot_candidate *candidate)
@@ -776,7 +808,8 @@ static bool candidate_state_valid(const twx_machine *machine,
         window_size > board->image_size - bank_offset ||
         !twx_cpu_snapshot_valid(&candidate->cpu,
                                 candidate->unsupported_execution) ||
-        !observer_state_valid(machine->profile_id, candidate)) {
+        !observer_state_valid(machine->profile_id, candidate) ||
+        !format4_producible_state_valid(machine->profile_id, candidate)) {
         return false;
     }
 

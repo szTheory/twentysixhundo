@@ -31,13 +31,16 @@ static bool pixel(SDL_Surface *s,int x,int y,uint32_t want)
 static int readback(twx_video *v,unsigned populated)
 {
     SDL_FRect area;
-    if(!SDL_GetRenderLogicalPresentationRect(v->renderer,&area) ||
+    int logical_w=0,logical_h=0;
+    SDL_RendererLogicalPresentation logical_mode=SDL_LOGICAL_PRESENTATION_DISABLED;
+    if(!SDL_GetRenderLogicalPresentation(v->renderer,&logical_w,&logical_h,&logical_mode) ||
+        !SDL_GetRenderLogicalPresentationRect(v->renderer,&area) ||
         !SDL_SetRenderLogicalPresentation(v->renderer,640,480,SDL_LOGICAL_PRESENTATION_DISABLED)) return 1;
     /* SDL readback clips to the current viewport. Temporarily disable the
      * logical transform after drawing to inspect physical bars as well. */
     SDL_Surface *s=SDL_RenderReadPixels(v->renderer,NULL);
     if(!s) { fputs("MISSING_OUTPUT: mandatory SDL readback unavailable\n",stderr); return 1; }
-    int bad=!SDL_SetRenderLogicalPresentation(v->renderer,640,480,SDL_LOGICAL_PRESENTATION_LETTERBOX);
+    int bad=!SDL_SetRenderLogicalPresentation(v->renderer,logical_w,logical_h,logical_mode);
     if(!bad) {
         float w=(float)s->w,h=(float)s->h;
         /* Small surfaces may round by one output pixel. */
@@ -110,8 +113,10 @@ int main(int argc,char **argv)
         CHECK(twx_video_draw(&v,&p));
         SDL_ScaleMode mode;
         CHECK(SDL_GetTextureScaleMode(v.texture,&mode) && mode==SDL_SCALEMODE_NEAREST);
-        int w,h; SDL_RendererLogicalPresentation logical;
-        CHECK(SDL_GetRenderLogicalPresentation(v.renderer,&w,&h,&logical) && w==640 && h==480 && logical==SDL_LOGICAL_PRESENTATION_LETTERBOX);
+        int w,h,ow,oh; SDL_RendererLogicalPresentation logical;
+        CHECK(SDL_GetRenderLogicalPresentation(v.renderer,&w,&h,&logical) && w==640 && h==480);
+        CHECK(SDL_GetRenderOutputSize(v.renderer,&ow,&oh));
+        CHECK(logical==((ow>=640 && oh>=480)?SDL_LOGICAL_PRESENTATION_INTEGER_SCALE:SDL_LOGICAL_PRESENTATION_LETTERBOX));
         CHECK(!readback(&v,true) && twx_video_present(&v));
     }
     twx_presentation_reset(&p);

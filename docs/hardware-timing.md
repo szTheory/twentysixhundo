@@ -185,11 +185,11 @@ oracles.
 | Position and reset | Each object runs the documented 40-count counter at four color clocks per count, with a quarter phase, a phase replant on RESP/RESM/RESBL, a pause through HBLANK, and a 159→0 wrap. A visible player-1x reset starts at W+5, player 2x/4x at W+6, and missile/ball at W+4; blank-armed resets start at `blank_end`+3 (player) and `blank_end`+2 (missile/ball), where `blank_end` is 68 normally and 76 on a combed line. The normal-line W=69 player-1x first pixel at x=7 is pinned as a measured exception, not a formula. These are explicit model timings, not measured silicon delays for every case. |
 | Motion | An early-HMOVE comb extends HBLANK from 68 to 76 clocks and blanks playfield x 0–7. HMOVE reads the signed HMxx high nibbles (0–7 left, 8–15 right) and applies v = HMxx+8 pulses on the c ≡ 1 (mod 4) grid from the first c ≥ W+7; the early net displacement is Δx = −HMxx. A late k=74 write has no comb and moves Δx = −(HMxx+8); k=75 and k=76 writes defer the latch to an early HMOVE on the next line. HMCLR zeroes the five HMxx registers but leaves a deferred more-motion latch intact. The late-HMOVE staircase and comb set/clear clocks are policy, not hardware. |
 | Priority | The selected overlap order in normal mode is P0/M0 over P1/M1 over BL/PF over BK. PFP (CTRLPF D2) puts PF/BL over P0/M0 over P1/M1. Score mode (CTRLPF D1) colors the left playfield half from COLUP0 and the right half from COLUP1, with left tier order P0/M0 over PF/BL over P1/M1 and right tier order P1/M1 over PF/BL over P0/M0. Each missile shares its player's color and tier, and the ball shares the playfield tier. The old M1-over-M0 and P1-over-M0 draw-order inversion is retired. The raw color code is the winning object's register value shifted right by one; register bit 0 is discarded. The score-mode ball-versus-playfield order within the PF/BL tier is policy and is pinned by the ball-versus-PF case; `score-half-swap` pins only the per-half COLUP0/COLUP1 colors. |
-| Collisions | Fifteen latches (P0-P1, P0-M0, P0-M1, P0-BL, P0-PF, P1-M0, P1-M1, P1-BL, P1-PF, M0-M1, M0-BL, M0-PF, M1-BL, M1-PF, BL-PF) are presented through the eight CX registers with the documented D7/D6 assignments. They are sampled once per color clock from the same emit predicates as composition, gated only by VBLANK D1 and the comb-extended blank region, and persist until CXCLR or a restart. CXCLR clears all 15 collision latches; a register read never clears. RESMP-hidden missiles and comb-swallowed dots emit nothing and therefore collide with nothing. RESMP lock-on repositioning is not modeled in v0.6; only the documented hiding (no emission and no collision) is implemented. The all-clear power-on and reset latch state is policy. |
+| Collisions | Fifteen latches (P0-P1, P0-M0, P0-M1, P0-BL, P0-PF, P1-M0, P1-M1, P1-BL, P1-PF, M0-M1, M0-BL, M0-PF, M1-BL, M1-PF, BL-PF) are presented through the eight CX registers with the documented D7/D6 assignments. They are sampled once per color clock from the same emit predicates as composition, gated by VBLANK D1 and all HBLANK (68 normal, 76 combed), and persist until CXCLR or a restart. CXCLR clears all 15 collision latches; a register read never clears. RESMP-hidden missiles and comb-swallowed dots emit nothing and therefore collide with nothing. RESMP lock-on repositioning is not modeled in v0.6; only the documented hiding (no emission and no collision) is implemented. The all-clear power-on and reset latch state is policy. |
 
 The model exercises P0/P1/playfield overlap, the normal, PFP and score
 priority tiers, the per-half COLUP0/COLUP1 score colors, all fifteen collision
-latches with the VBLANK-only gate and CXCLR-only clearing, midline register
+latches with the VBLANK and all-HBLANK gate and CXCLR-only clearing, midline register
 changes, same-line RESP, live new/old GRP and ENABL latches, the full NUSIZ copy
 and scale table, REFP reflection, missile and ball widths, the four-phase object
 counter with its HBLANK pause and 159→0 wrap, the measured RESP/RESM/RESBL
@@ -211,6 +211,30 @@ priority tiers, collisions, and the CTRLPF score/priority overrides are
 implemented and pinned by the per-clock compositor lane. The compositor oracle
 hashes and exact guest rights/provenance
 are recorded in [`PROVENANCE.md`](../tests/fixtures/PROVENANCE.md).
+
+Every moved or deliberately retained object expectation is consolidated in the
+FIX-09 re-derivation ledger in
+[`PROVENANCE.md`](../tests/fixtures/PROVENANCE.md#fix-09-re-derivation-ledger).
+Each row names the phase that recorded it, the old and new literal, and the
+documented derivation rule; no ledger value was derived from emulator output.
+
+### Model limits exposed by the external cross-check
+
+The missingno RAM-verdict self-test suite cannot cross-check priority, mid-line
+writes or the early-HMOVE comb because those upstream tests are screenshot-only;
+those claims rest on the frozen model, compositor and Beacon Relay lanes. The
+remaining model limits are collected here:
+
+- The model does not implement missile copy scaling; NUSIZ D5:D4 controls width
+  only.
+- RESMP release repositioning is not modeled; only the documented hiding (no
+  emission and no collision) is implemented.
+- Sub-cycle and two-arm reset landing are not modeled.
+- The model does not implement serial-restrobe or serialiser merge delivery.
+- The model does not model visible-line HMOVE distortion.
+- RSYNC is not implemented.
+- Collision gating is HBLANK-only: VBLANK D1 plus the whole 68- or 76-clock
+  blank, not VBLANK alone.
 
 ### Frozen TIA object model policy
 

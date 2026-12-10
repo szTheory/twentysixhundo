@@ -112,3 +112,39 @@ tuple, which matches this project's refusal to infer a board from an image size.
   claim is made.
 - Nothing in the inspected checkout was built, run, installed, modified or
   copied; the inspection was read only.
+
+## 2026-12-09 attributable re-inspection
+
+A later read-only inspection identified the intended implementation at the
+owner's sibling `libfuturo` checkout, revision
+`b5bf6bdf294cafdf980d1aa677959648406752f0` (2026-12-09), and read its public
+`include/libfuturo/libfuturo.h`. This supersedes the earlier unattributable
+addendum's evidence status for the header facts below; the earlier conclusions
+are unchanged.
+
+Observed at that revision:
+
+- Profiles are `synthetic-v1`, `gabbaboy-dmg-v1`/`gabbaboy-cgb-v1` and their
+  battery configurations, `nesturbator-ntsc-v1`, and `muhtari-ntsc-v1`/
+  `muhtari-ntsc-v2` (Atari 7800). There is still no Atari 2600 profile.
+- Input is one `uint32_t buttons` mask sampled at advance start
+  (`LF_INPUT_AT_ADVANCE_START`); Muhtari uses a profile-specific bit layout,
+  including console Reset/Select bits.
+- Video formats are `LF_VIDEO_GRAY8`, `LF_VIDEO_RGB24` and `LF_VIDEO_INDEX8`
+  with profile-fixed dimensions; audio is interleaved `LF_AUDIO_S16_NATIVE`.
+- Time units are `LF_TIME_SYNTHETIC_STEP`, `LF_TIME_FRAME` and
+  `LF_TIME_NES_HALF_MASTER_TICK`; there is no color-clock unit.
+- Content is one borrowed/owned span per load; media copy/import covers
+  profile-defined persistent media. Snapshots are opaque, caller-owned spans
+  valid by default only for the same live instance, profile/configuration,
+  build and native state format, with narrow named fresh-process exceptions.
+
+Consequences for a future 2600 adapter (not authorized or started here): a
+`twentysixhundo-ntsc-v1` profile would need to enumerate the five board
+configurations with their exact extents, define a 2600 input bit layout for both
+ports plus Reset/Select, choose frame or synthetic-step time, rasterize the raw
+TIA color clocks to a supported video format, and map the fixed format-4
+snapshot to the opaque span. The native API already exposes the needed
+board/profile/input/snapshot operations, so no core change is implied by this
+fit record. Adoption remains deferred pending an attributable 2600 profile and
+a real installed consumer; this record makes no compatibility claim.

@@ -40,16 +40,19 @@ and order. Format 4 appends seven bytes:
 
 | Absolute offset | Width | Field | Domain |
 | ---: | ---: | --- | --- |
-| 386 | 1 | Player 0 new graphics latch | any byte |
-| 387 | 1 | Player 1 new graphics latch | any byte |
-| 388 | 1 | Ball new enable latch | any byte; bit 1 (`0x02`) enables the ball |
+| 386 | 1 | Player 0 new graphics latch | Diagnostic: exactly `0`; Color: GRP0 (`$1B`) |
+| 387 | 1 | Player 1 new graphics latch | Diagnostic: exactly `0`; Color: GRP1 (`$1C`) |
+| 388 | 1 | Ball new enable latch | Diagnostic: any byte; Color: ENABL (`$1F`); bit 1 (`0x02`) enables the ball |
 | 389 | 1 | Ball old enable latch | any byte; bit 1 (`0x02`) enables the ball |
-| 390 | 2 | Collision mask, little-endian `u16` | subset of `0x7fff`; bit 15 reserved-zero |
-| 392 | 1 | HBLANK comb length (`tia_hblank_clocks`) | exactly `68` or `76` |
+| 390 | 2 | Collision mask, little-endian `u16` | Diagnostic: exactly `0`; Color: subset of `0x7fff`; bit 15 reserved-zero |
+| 392 | 1 | HBLANK comb length (`tia_hblank_clocks`) | Diagnostic: exactly `68`; Color: exactly `68` or `76` |
 
-The payload ends at byte 392; no trailing bytes are accepted. The ball new/old
-enable fields store the raw `ENABL` byte verbatim; the decoder accepts any value
-for them, and only bit 1 (`0x02`) gates the ball. The collision mask
+The payload ends at byte 392; no trailing bytes are accepted. The ball old-enable
+field and the Diagnostic ball new-enable field store the raw `ENABL` byte
+verbatim; only bit 1 (`0x02`) gates the ball. On the Color profile each player
+new-graphics latch must equal its GRP register (`$1B`/`$1C`) and the ball
+new-enable latch must equal ENABL (`$1F`): `twx_tia_write` updates each latch and
+its raw register atomically in the same call. The collision mask
 carries the fifteen per-color-clock collision latches in their frozen
 player/missile/ball-versus-playfield/ball pair order; bit 15 is reserved and must
 be zero. The comb field is the transient distance between the HBLANK start and
@@ -84,6 +87,17 @@ The decoder requires exactly one of the version/extent pairs `(1, 372)`,
 (`308`, `310`, `322`, or `329`), and validates the complete candidate before
 applying any live state. For format 4 it additionally requires the collision
 mask to be a subset of `0x7fff` and the comb length to be exactly `68` or `76`.
+
+For format 4 the decoder also applies profile-specific producibility bounds that
+mirror what a live machine can produce. A Diagnostic record must carry an
+all-clear collision mask, a `68` comb and zero player new-graphics latches:
+Diagnostic never latches collisions, never extends the comb and never updates the
+new-graphics latch, and legacy seeding leaves those fields at their reset
+values. A Color record must carry each player new-graphics latch equal to its GRP
+register (`$1B`/`$1C`) and the ball new-enable latch equal to ENABL (`$1F`),
+because `twx_tia_write` updates each latch and its raw register in the same
+write. The ball old-enable latch and the Color old-graphics latches remain
+unconstrained because VDEL cross-loads can legitimately make them differ.
 
 Malformed framing, unsupported versions, wrong extents or payload lengths,
 invalid fields (including collision bits outside `0x7fff` or an out-of-domain

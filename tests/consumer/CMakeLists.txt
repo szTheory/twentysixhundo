@@ -31,6 +31,9 @@ endif()
 if(NOT DEFINED TWX_CPU_EDGE_IMAGE OR NOT EXISTS "${TWX_CPU_EDGE_IMAGE}")
   message(FATAL_ERROR "TWX_CPU_EDGE_IMAGE must name the authored edge-guest fixture")
 endif()
+if(NOT DEFINED TWX_OBJECT_PROBE_IMAGE OR NOT EXISTS "${TWX_OBJECT_PROBE_IMAGE}")
+  message(FATAL_ERROR "TWX_OBJECT_PROBE_IMAGE must name the authored object-probe fixture")
+endif()
 if(NOT DEFINED TWX_FSERIES_IMAGE_DIR OR
    NOT IS_DIRECTORY "${TWX_FSERIES_IMAGE_DIR}")
   message(FATAL_ERROR "TWX_FSERIES_IMAGE_DIR must name the directory of authored F-series probe images")
@@ -141,6 +144,12 @@ set_target_properties(twx_cpu_edge_consumer PROPERTIES
 target_link_libraries(twx_cpu_edge_consumer PRIVATE twentysixhundo::core)
 target_compile_definitions(twx_cpu_edge_consumer PRIVATE
   "TWX_CONSUMER_PATHS_RELOCATED=${TWX_CONSUMER_PATHS_RELOCATED}")
+add_executable(twx_object_probe_consumer object_probe.c)
+set_target_properties(twx_object_probe_consumer PROPERTIES
+  C_STANDARD 17 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
+target_link_libraries(twx_object_probe_consumer PRIVATE twentysixhundo::core)
+target_compile_definitions(twx_object_probe_consumer PRIVATE
+  "TWX_CONSUMER_PATHS_RELOCATED=${TWX_CONSUMER_PATHS_RELOCATED}")
 add_executable(twx_fseries_consumer fseries.c)
 set_target_properties(twx_fseries_consumer PROPERTIES
   C_STANDARD 17 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
@@ -213,6 +222,10 @@ if(TWX_ENABLE_SANITIZERS)
   target_compile_options(twx_cpu_edge_consumer PRIVATE
     -fsanitize=address,undefined -fno-omit-frame-pointer)
   target_link_options(twx_cpu_edge_consumer PRIVATE
+    -fsanitize=address,undefined)
+  target_compile_options(twx_object_probe_consumer PRIVATE
+    -fsanitize=address,undefined -fno-omit-frame-pointer)
+  target_link_options(twx_object_probe_consumer PRIVATE
     -fsanitize=address,undefined)
   target_compile_options(twx_fseries_consumer PRIVATE
     -fsanitize=address,undefined -fno-omit-frame-pointer)
@@ -311,6 +324,28 @@ foreach(CONTROL IN ITEMS
     COMMAND twx_cpu_edge_consumer "${TWX_CPU_EDGE_IMAGE}"
       --control "${CONTROL_NAME}")
   set_tests_properties(installed_cpu_edge_guest_${CONTROL_SUFFIX} PROPERTIES
+    TIMEOUT 10 PASS_REGULAR_EXPRESSION "${CONTROL_MESSAGE}")
+endforeach()
+
+add_test(NAME installed_object_probe
+  COMMAND twx_object_probe_consumer "${TWX_OBJECT_PROBE_IMAGE}")
+set_tests_properties(installed_object_probe PROPERTIES
+  TIMEOUT 10
+  PASS_REGULAR_EXPRESSION "OBJECT_PROBE_PASS"
+  FAIL_REGULAR_EXPRESSION "ORACLE_MISMATCH")
+foreach(CONTROL IN ITEMS
+    "wrong_expectation|wrong-expectation|ORACLE_MISMATCH: RAM offset"
+    "no_progress|no-progress|ORACLE_MISMATCH: no progress"
+    "unsupported_stop|unsupported-stop|ORACLE_MISMATCH: unsupported stop"
+    "wrong_sample|wrong-sample|ORACLE_MISMATCH: raw sample")
+  string(REPLACE "|" ";" CONTROL_FIELDS "${CONTROL}")
+  list(GET CONTROL_FIELDS 0 CONTROL_SUFFIX)
+  list(GET CONTROL_FIELDS 1 CONTROL_NAME)
+  list(GET CONTROL_FIELDS 2 CONTROL_MESSAGE)
+  add_test(NAME installed_object_probe_${CONTROL_SUFFIX}
+    COMMAND twx_object_probe_consumer "${TWX_OBJECT_PROBE_IMAGE}"
+      --control "${CONTROL_NAME}")
+  set_tests_properties(installed_object_probe_${CONTROL_SUFFIX} PROPERTIES
     TIMEOUT 10 PASS_REGULAR_EXPRESSION "${CONTROL_MESSAGE}")
 endforeach()
 

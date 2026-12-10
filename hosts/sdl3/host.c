@@ -12,6 +12,14 @@ static void clear_restore_pending(twx_host *h)
     h->held_key_suppression=0;
 }
 
+/* Clear the host-owned ring for a fresh session. The record and event array
+ * live in the host struct, which outlives the machine attachment. */
+static bool host_diagnostics_init(twx_host *h)
+{
+    return twx_diagnostics_init(&h->diagnostics, h->diagnostic_events,
+                                TWX_HOST_DIAGNOSTIC_EVENTS) == TWX_OK;
+}
+
 static const char *state_directory(twx_host *h,char **owned_directory)
 {
     *owned_directory=NULL;
@@ -46,6 +54,11 @@ bool twx_host_open(twx_host *h, const char *path, twx_cartridge_id board)
         h->rom_result=TWX_ROM_NATIVE;
         twx_host_close(h); return false;
     }
+    if (!host_diagnostics_init(h)) {
+        h->rom_result=TWX_ROM_NATIVE;
+        twx_host_close(h); return false;
+    }
+    twx_machine_set_diagnostics(h->machine, &h->diagnostics);
     return true;
 }
 bool twx_host_replace(twx_host *h,const char *path)
@@ -55,6 +68,8 @@ bool twx_host_replace(twx_host *h,const char *path)
     h->rom_result=twx_rom_read(path,h->board,bytes,&n,&h->files);
     if(h->rom_result!=TWX_ROM_OK) { h->refused=true; return false; }
     if(h->load(h->machine,h->board,bytes,n)!=TWX_OK) { h->rom_result=TWX_ROM_NATIVE; h->refused=true; return false; }
+    if(!host_diagnostics_init(h)) { h->rom_result=TWX_ROM_NATIVE; h->refused=true; return false; }
+    twx_machine_set_diagnostics(h->machine,&h->diagnostics);
     clear_restore_pending(h);
     h->physical_down=0;
     h->input=(twx_input){0}; h->guest_cc=h->calls=h->native_boundaries=0;
@@ -63,11 +78,77 @@ bool twx_host_replace(twx_host *h,const char *path)
     h->refused=false; h->stopped=false; h->error=TWX_HOST_OK;
     return true;
 }
+static const char *diagnostic_stage_name(twx_diagnostic_cpu_stage stage)
+{
+    switch(stage) {
+    case TWX_DIAG_STAGE_FETCH: return "fetch";
+    case TWX_DIAG_STAGE_DECODE: return "decode";
+    case TWX_DIAG_STAGE_EXECUTE: return "execute";
+    case TWX_DIAG_STAGE_READ: return "read";
+    case TWX_DIAG_STAGE_WRITE: return "write";
+    case TWX_DIAG_STAGE_INTERRUPT: return "interrupt";
+    case TWX_DIAG_STAGE_UNKNOWN:
+    default: return "unknown";
+    }
+}
+
+static const char *diagnostic_reason_name(twx_stop_reason reason)
+{
+    switch(reason) {
+    case TWX_STOP_BUDGET_EXHAUSTED: return "budget";
+    case TWX_STOP_UNSUPPORTED_EXECUTION: return "unsupported";
+    case TWX_STOP_GUEST_FAULT: return "guest-fault";
+    default: return "unknown";
+    }
+}
+
+static const char *diagnostic_domain_name(twx_diagnostic_domain domain)
+{
+    switch(domain) {
+    case TWX_DIAG_DOMAIN_CPU: return "cpu";
+    case TWX_DIAG_DOMAIN_TIA: return "tia";
+    case TWX_DIAG_DOMAIN_RIOT: return "riot";
+    case TWX_DIAG_DOMAIN_CARTRIDGE: return "cartridge";
+    case TWX_DIAG_DOMAIN_AUDIO: return "audio";
+    case TWX_DIAG_DOMAIN_HOST: return "host";
+    case TWX_DIAG_DOMAIN_UNKNOWN:
+    default: return "unknown";
+    }
+}
+
+/* Format the recorded first fault as one bounded fixed-text line. Only
+ * numeric/hex fields and short enum names reach the buffer; no ROM path,
+ * state directory, caller string or event dump is ever included. */
+bool twx_host_first_fault_message(const twx_host *h,char *out,size_t capacity)
+{
+    const twx_diagnostic_first_fault *fault;
+
+    if(h==NULL || out==NULL || capacity==0u) return false;
+    fault=&h->diagnostics.first_fault;
+    if(!fault->present) return false;
+    (void)snprintf(out,capacity,
+        "FIRST_FAULT: pc=%04x opcode=%02x stage=%s clock=%llu reason=%s domain=%s seq=%llu",
+        (unsigned)fault->pc,(unsigned)fault->opcode,
+        diagnostic_stage_name(fault->stage),
+        (unsigned long long)fault->guest_color_clock,
+        diagnostic_reason_name(fault->stop_reason),
+        diagnostic_domain_name(fault->domain),
+        (unsigned long long)fault->sequence);
+    return true;
+}
+
 static bool stop(twx_host *h,twx_host_error error)
 {
     clear_restore_pending(h);
     h->error=error; h->stopped=true; h->debt=h->remainder=0;
     h->input=(twx_input){0}; twx_pcm_reset(&h->presentation); ++h->audio_epoch;
+    /* The single stop transition is the only print site. A clock, oracle,
+     * no-progress or harness stop never presents a stale first fault. */
+    if((error==TWX_HOST_UNSUPPORTED || error==TWX_HOST_FAULT) &&
+        h->diagnostics.first_fault.present) {
+        char line[160];
+        if(twx_host_first_fault_message(h,line,sizeof line)) fprintf(stderr,"%s\n",line);
+    }
     return false;
 }
 bool twx_host_advance(twx_host *h, uint64_t budget)
@@ -143,6 +224,16 @@ static bool resume_state(twx_host *h)
         return true;
     }
 
+    /* The machine stays attached to &h->diagnostics across a restore, so a
+     * resumed session must re-initialize the host-owned ring here, exactly as
+     * open, replacement and F5 do. Otherwise a fault captured before the
+     * resume survives into the restored non-faulted state and a later stop
+     * prints that stale record. */
+    if(!host_diagnostics_init(h)) {
+        h->state_action=TWX_HOST_STATE_RESUME_FAILED;
+        return stop(h,TWX_HOST_HARNESS_FAILURE);
+    }
+
     const twx_input restored_input=snapshot_input(bytes);
     twx_presentation_reset(&h->presentation);
     h->input=restored_input;
@@ -187,6 +278,7 @@ bool twx_host_key(twx_host *h,int scancode,bool down,bool repeat,uint64_t now)
     if(down && scancode==SDL_SCANCODE_F5) {
         h->state_action=TWX_HOST_STATE_NONE;
         if(h->reset(h->machine)!=TWX_OK) return stop(h,TWX_HOST_HARNESS_FAILURE);
+        if(!host_diagnostics_init(h)) return stop(h,TWX_HOST_HARNESS_FAILURE);
         clear_restore_pending(h);
         h->physical_down=0;
         clear_controls(h,now); twx_presentation_reset(&h->presentation);
@@ -310,5 +402,6 @@ bool twx_host_turn(twx_host *h,const twx_turn_ops *ops)
 }
 void twx_host_close(twx_host *h)
 {
+    twx_machine_set_diagnostics(h->machine, NULL);
     twx_machine_destroy(h->machine); h->machine = NULL;
 }

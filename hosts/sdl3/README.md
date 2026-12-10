@@ -121,7 +121,7 @@ persistent output is the explicit native machine-state slot described above.
 
 The fixed `2600-ntsc-color-joystick-p0` profile supplies raw audio/video. The
 canvas uses a 160×192 crop with authored approximate NTSC colors, nearest
-scaling, a centered 4:3 area and black bars. It adds no overlays or launcher.
+integer nearest scaling, a centered 4:3 area and black bars. It adds no overlays or launcher.
 This approximation is not measured composite/CRT color or original hardware.
 The admitted game's normal single-player source draws the inactive P1 score black-on-black; the host preserves those guest pixels.
 
@@ -177,16 +177,12 @@ available but cannot establish full qualification. See the
 [qualification guide](../../docs/sdl3-qualification.md) for current evidence and
 independent review limits.
 The separate [bounded performance observation](../../docs/sdl3-performance.md)
-retains the exact tested Release host and admitted cartridge. From the project
-root, the owner can launch that artifact with:
+retains the exact tested Release host and admitted cartridge. That receipt's
+retained command is historical performance evidence, not the current owner path.
+For the current-commit build and launch commands, see the
+[owner playable proof guide](../../docs/owner-playable-proof.md).
 
-```sh
-build/local-sdl3/fb7cb8cb734d87f48a13691f/artifacts/twx_sdl3_host \
-  --rom build/local-sdl3/fb7cb8cb734d87f48a13691f/artifacts/game2048.bin \
-  --board unbanked-2k
-```
-
-This owner command can open a real window and audio device. Automated checks
+This owner path can open a real window and audio device. Automated checks
 always force both dummy drivers first. When both selected drivers are dummy,
 the ordinary product path also requires hidden/software output and validates
 the actual drivers. Its tested terminal-signal exits use no automation CLI flag.

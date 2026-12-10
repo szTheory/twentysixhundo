@@ -1,0 +1,103 @@
+name: release-linux-x86_64
+
+# Milestone-end cadence: push a v* tag to build, smoke-test and publish the
+# Linux x86_64 SDL3 host. Manual runs build the artifact without a release.
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake curl ca-certificates
+
+      - name: Build pinned SDL3 (3.2.8)
+        env:
+          SDL3_URL: https://github.com/libsdl-org/SDL/releases/download/release-3.2.8/SDL3-3.2.8.tar.gz
+          SDL3_SHA256: 13388fabb361de768ecdf2b65e52bb27d1054cae6ccb6942ba926e378e00db03
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/SDL3.tar.gz" "$SDL3_URL"
+          echo "$SDL3_SHA256  $RUNNER_TEMP/SDL3.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/SDL3.tar.gz" -C "$RUNNER_TEMP"
+          cmake -S "$RUNNER_TEMP/SDL3-3.2.8" -B "$RUNNER_TEMP/sdl3-build" \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/sdl3" \
+            -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TESTS=OFF
+          cmake --build "$RUNNER_TEMP/sdl3-build" -j"$(nproc)"
+          cmake --install "$RUNNER_TEMP/sdl3-build"
+
+      - name: Provision pinned DASM and build the admitted 2048 fixture
+        env:
+          DASM_URL: https://github.com/dasm-assembler/dasm/archive/e629d260b92dd8d2b5c2ff11cbbc6265ebb46946.tar.gz
+          DASM_SHA256: 7d10b78096ba7de0ca6f7a4efe42f5696cae015a1fee0980bb64dc8b29e819a1
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/dasm.tar.gz" "$DASM_URL"
+          echo "$DASM_SHA256  $RUNNER_TEMP/dasm.tar.gz" | sha256sum -c -
+          cmake -DTWX_DASM_ARCHIVE="$RUNNER_TEMP/dasm.tar.gz" \
+            -DTWX_DASM_PREFIX="$PWD/build/dasm" \
+            -P scripts/provision-dasm.cmake
+          cmake -DTWX_GAME2048_ROOT="$PWD" \
+            -DTWX_DASM_EXECUTABLE="$PWD/build/dasm/bin/dasm" \
+            -DTWX_DASM_PROVENANCE="$PWD/build/dasm/dasm-provenance.cmake" \
+            -DTWX_GAME2048_WORK_DIR="$PWD/build/game2048" \
+            -P scripts/build-game2048.cmake
+
+      - name: Build core and install the package
+        run: |
+          cmake -S . -B build/core -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$PWD/build/pkg" -DBUILD_TESTING=OFF
+          cmake --build build/core -j"$(nproc)"
+          cmake --install build/core
+
+      - name: Build the SDL3 host and launch probe
+        env:
+          CMAKE_PREFIX_PATH: ${{ runner.temp }}/sdl3
+        run: |
+          cmake -S hosts/sdl3 -B build/host -DCMAKE_BUILD_TYPE=Release \
+            -DTWX_PACKAGE_PREFIX="$PWD/build/pkg" \
+            -DCMAKE_BUILD_RPATH='$ORIGIN/lib'
+          cmake --build build/host --target twx_sdl3_host twx_sdl3_launch_probe -j"$(nproc)"
+
+      - name: Smoke-test the exact product binary
+        run: |
+          ./build/host/twx_sdl3_launch_probe \
+            ./build/host/twx_sdl3_host ./build/game2048/game2048.bin
+
+      - name: Package
+        env:
+          TWX_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || 'preview' }}
+          TWX_HOST_BINARY: build/host/twx_sdl3_host
+          TWX_SDL3_LIB: ${{ runner.temp }}/sdl3/lib/libSDL3.so.0
+          TWX_LICENSE: LICENSE
+          TWX_NOTICE: NOTICE
+        run: |
+          sh scripts/package-linux.sh "$PWD/dist"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: twentysixhundo-linux-x86_64
+          path: dist/*.tar.gz*
+
+      - name: Publish release (tags only)
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/*.tar.gz dist/*.sha256 --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/*.tar.gz dist/*.sha256 \
+              --title "$GITHUB_REF_NAME" \
+              --notes "Linux x86_64 SDL3 host preview built from $GITHUB_REF_NAME. See README.txt inside the archive for the board table, ES-DE command and evidence limits." \
+              --verify-tag
+          fi

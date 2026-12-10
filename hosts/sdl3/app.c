@@ -103,6 +103,7 @@ bool twx_app_audio_stop(twx_app *a,twx_host *h)
 }
 bool twx_app_open(twx_app *a,bool automated,const char *video,const char *audio,const twx_app_ops *ops)
 {
+    const bool explicit_automated = automated;
     memset(a,0,sizeof *a); a->ops=ops?*ops:twx_app_defaults(); a->failure="video";
     if(!a->ops.init || !a->ops.quit || !a->ops.open_audio || !a->ops.destroy_audio ||
         !a->ops.queued_audio || !a->ops.put_audio || !a->ops.pause_audio || !a->ops.clear_audio || !a->ops.resume_audio) return false;
@@ -114,6 +115,10 @@ bool twx_app_open(twx_app *a,bool automated,const char *video,const char *audio,
     }
     a->failure="init";
     a->attempted=true;
+    /* The host owns SIGINT/SIGTERM (main.c installs terminal_interrupt);
+     * SDL's default handlers would replace them, so a terminal signal would
+     * kill the process instead of traversing the normal teardown. */
+    (void)SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS,"1");
     if(!a->ops.init(SDL_INIT_VIDEO|SDL_INIT_AUDIO)) goto fail;
     /* Selecting dummy explicitly is also useful for ordinary terminal runs.
      * Keep this path headless even without a test-only entry point. */
@@ -131,7 +136,7 @@ bool twx_app_open(twx_app *a,bool automated,const char *video,const char *audio,
     const SDL_AudioSpec spec={SDL_AUDIO_F32,1,48000};
     a->audio=a->ops.open_audio(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,&spec,NULL,NULL);
     if(!a->audio) goto fail;
-    if(automated) {
+    if(automated && explicit_automated) {
         puts("SDL3_DUMMY_READY: dummy video/audio hidden software renderer");
         fflush(stdout);
     }

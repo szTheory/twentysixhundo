@@ -19,7 +19,7 @@ if(TWX_ENABLE_SDL3_HOST)
   endif()
 endif()
 if(DEFINED TWX_HOST_FOCUSED_LANE)
-  if(NOT TWX_HOST_FOCUSED_LANE MATCHES "^(installed_sdl3_tracer|installed_sdl3_build_controls|installed_sdl3_presentation|installed_sdl3_source_pixels|installed_sdl3_video|installed_sdl3_files|installed_sdl3_controls|installed_sdl3_events|installed_sdl3_pcm|installed_sdl3_pacing|installed_sdl3_audio_queue|installed_sdl3_perf_controls|installed_sdl3_inventory_controls|installed_sdl3_f8game)$")
+  if(NOT TWX_HOST_FOCUSED_LANE MATCHES "^(installed_sdl3_tracer|installed_sdl3_build_controls|installed_sdl3_presentation|installed_sdl3_source_pixels|installed_sdl3_video|installed_sdl3_files|installed_sdl3_controls|installed_sdl3_events|installed_sdl3_pcm|installed_sdl3_pacing|installed_sdl3_audio_queue|installed_sdl3_perf_controls|installed_sdl3_inventory_controls|installed_sdl3_f8game|installed_sdl3_object_picture|installed_sdl3_first_fault|installed_sdl3_owner_launch_controls)$")
     message(FATAL_ERROR "HOST_SELECTOR_INVALID: unknown focused lane")
   endif()
   set(TWX_BUILD_HOST ON)
@@ -345,6 +345,14 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "`twx_machine_reset(machine)`"
     "`twx_machine_advance(machine, input, budget, output, result)`"
     "`twx_machine_read_riot_ram(machine, offset, out, count)`"
+    "`twx_diagnostics_init(diagnostics, events, capacity)`"
+    "`twx_machine_set_diagnostics(machine, diagnostics)`"
+    "`twx_diagnostics_corrupt(diagnostics)`"
+    "`twx_diagnostics_get_event(diagnostics, index, out)`"
+    "`twx_diagnostics_first_fault(diagnostics, out)`"
+    "twx_diagnostic_event"
+    "twx_diagnostic_first_fault"
+    "## First-fault diagnostics"
     "TWX_CAPTURE_AUDIO"
     "TWX_OUTPUT_TOO_SMALL"
     "TWX_STOP_UNSUPPORTED_EXECUTION"
@@ -466,6 +474,10 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     TWX_CPU_EDGE_VECTORS_SHA256)
   file(SHA256 "${TWX_PROJECT_ROOT}/tests/unit/test_cartridge_banked.c"
     TWX_CARTRIDGE_BANKED_TEST_SHA256)
+  file(SHA256 "${TWX_PROJECT_ROOT}/tests/fixtures/tia_object_probe_expectations.h"
+    TWX_OBJECT_PROBE_EXPECTATIONS_SHA256)
+  file(SHA256 "${TWX_PROJECT_ROOT}/tests/fixtures/tia_object_probe_video_expectations.h"
+    TWX_OBJECT_PROBE_VIDEO_EXPECTATIONS_SHA256)
   include("${TWX_PROJECT_ROOT}/tests/fixtures/tia_object_model.lock.cmake")
   twx_require_document_fields("${TWX_PROJECT_ROOT}/tests/fixtures/PROVENANCE.md" fixture-provenance
     "# Diagnostic fixtures and embedded probe provenance"
@@ -536,7 +548,23 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "Expected-result basis"
     "Rights"
     "PAL measurement provenance"
-    "NTSC evidence is differential")
+    "NTSC evidence is differential"
+    "## Object probe guest"
+    "Variant `object-probe` is generated with `diagnostic_recipe"
+    "${TWX_OBJECT_PROBE_EXPECTATIONS_SHA256}"
+    "${TWX_OBJECT_PROBE_VIDEO_EXPECTATIONS_SHA256}"
+    "## FIX-09 re-derivation ledger"
+    "Phase 20"
+    "Phase 21"
+    "Phase 22"
+    "Phase 23"
+    "Phase 24"
+    "APPLIED_LITERALS_MATCH"
+    "never derived from emulator output"
+    "## missingno self-test cross-check fixture"
+    "891c079976a2f68033ca4af2fe2fd85aaf1906c9"
+    "01fa4a27b1c83c343b3fedaafc79d922bf7f1282a81641aef80b12ccdc74e214"
+    "NO_ILLEGAL_OPCODES")
   foreach(TWX_F8GAME_DOCUMENTED IN ITEMS
       f8game_expectations.h f8game_contract.h f8game_oracle.h
       f8game/f8game.asm f8game/regs.h f8game/NOTICE.md)
@@ -581,6 +609,7 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
   twx_require_document_fields("${TWX_PROJECT_ROOT}/docs/qualification.md" qualification-record
     "## Current paired run"
     "## Control matrix for banked cartridges, the F8 game and host selection"
+    "## Phase 24 installed evidence and external cross-check matrix"
     "QUALIFICATION_PASSED"
     "FULL_HOST_CHECK_PASSED"
     "Not run"
@@ -589,11 +618,94 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "Human perception of picture and sound"
     "Physical Atari hardware"
     "Remote CI"
-    "CMake 3.21")
+    "CMake 3.21"
+    "182 required core lanes"
+    "102 installed consumer lanes"
+    "29 SDL3 host lanes"
+    "131 installed consumer and host lanes")
   twx_require_document_fields("${TWX_PROJECT_ROOT}/docs/sdl3-qualification.md" sdl3-qualification
     "`installed_sdl3_f8game`"
     "SDL3_F8GAME_PASS"
-    "131 core plus 82")
+    "`installed_sdl3_first_fault`"
+    "SDL3_FIRST_FAULT_PASS"
+    "131 core plus 82"
+    "182 required core lanes"
+    "102 installed consumer lanes"
+    "29 SDL3 host lanes"
+    "131 installed consumer and host lanes")
+  twx_require_document_fields("${TWX_PROJECT_ROOT}/docs/owner-playable-proof.md" owner-playable-proof
+    "# Owner playable proof"
+    "cmake -DTWX_DASM_ARCHIVE=build/inputs/dasm-v2.20.18.tar.gz -P scripts/build-owner-proof.cmake"
+    "scripts/launch-beacon-relay.sh f6"
+    "scripts/launch-beacon-relay.sh f4"
+    "build/owner-proof/current"
+    "window"
+    "title"
+    "start"
+    "movement"
+    "readout"
+    "collection"
+    "completion"
+    "audio cue"
+    "pause/focus"
+    "reset"
+    "exit"
+    "hardware"
+    "other-platform"
+    "performance"
+    "independent-oracle")
+  twx_require_document_fields("${TWX_PROJECT_ROOT}/docs/human-observation-v0.7.md" human-observation
+    "window"
+    "title"
+    "start"
+    "movement"
+    "readout"
+    "collection"
+    "completion"
+    "audio cue"
+    "pause/focus"
+    "reset"
+    "exit"
+    "hardware"
+    "other-platform"
+    "performance"
+    "independent-oracle")
+  execute_process(
+    COMMAND "${CMAKE_COMMAND}"
+      "-DTWX_OBSERVATION_DOC=${TWX_PROJECT_ROOT}/docs/human-observation-v0.7.md"
+      -P "${TWX_PROJECT_ROOT}/scripts/verify-human-observation.cmake"
+    RESULT_VARIABLE TWX_OBSERVATION_RESULT
+    OUTPUT_VARIABLE TWX_OBSERVATION_OUTPUT
+    ERROR_VARIABLE TWX_OBSERVATION_ERROR)
+  if(NOT TWX_OBSERVATION_RESULT EQUAL 0)
+    message(FATAL_ERROR "${TWX_OBSERVATION_OUTPUT}${TWX_OBSERVATION_ERROR}")
+  endif()
+  foreach(TWX_OBSERVATION_CONTROL_PAIR IN ITEMS
+      "passed|OWNER_OBSERVATION_STATUS"
+      "missing-field|OWNER_OBSERVATION_FIELD"
+      "absolute-path|OWNER_OBSERVATION_PATH"
+      "missing-limits|OWNER_OBSERVATION_LIMIT"
+      "human-observed-pending-row|OWNER_OBSERVATION_FIELD"
+      "human-observed-placeholder-driver|OWNER_OBSERVATION_DRIVER"
+      "human-observed-placeholder-date|OWNER_OBSERVATION_HASH")
+    string(REPLACE "|" ";" TWX_OBSERVATION_PAIR "${TWX_OBSERVATION_CONTROL_PAIR}")
+    list(GET TWX_OBSERVATION_PAIR 0 TWX_OBSERVATION_CONTROL)
+    list(GET TWX_OBSERVATION_PAIR 1 TWX_OBSERVATION_CODE)
+    execute_process(
+      COMMAND "${CMAKE_COMMAND}"
+        "-DTWX_OBSERVATION_DOC=${TWX_PROJECT_ROOT}/docs/human-observation-v0.7.md"
+        "-DTWX_OBSERVATION_CONTROL=${TWX_OBSERVATION_CONTROL}"
+        -P "${TWX_PROJECT_ROOT}/scripts/verify-human-observation.cmake"
+      RESULT_VARIABLE TWX_OBSERVATION_CONTROL_RESULT
+      OUTPUT_VARIABLE TWX_OBSERVATION_CONTROL_OUTPUT
+      ERROR_VARIABLE TWX_OBSERVATION_CONTROL_ERROR)
+    if(TWX_OBSERVATION_CONTROL_RESULT EQUAL 0 OR
+       NOT "${TWX_OBSERVATION_CONTROL_OUTPUT}${TWX_OBSERVATION_CONTROL_ERROR}" MATCHES "${TWX_OBSERVATION_CODE}")
+      message(FATAL_ERROR
+        "OWNER_OBSERVATION_CONTROL: ${TWX_OBSERVATION_CONTROL} did not fail with ${TWX_OBSERVATION_CODE}: ${TWX_OBSERVATION_CONTROL_OUTPUT}${TWX_OBSERVATION_CONTROL_ERROR}")
+    endif()
+  endforeach()
+  message(STATUS "OWNER_OBSERVATION_CONTROLS_OK: seven attestation controls rejected")
   twx_require_document_fields("${TWX_PROJECT_ROOT}/docs/beacon-relay.md" beacon-relay-guide
     "# Beacon Relay"
     "RUN_DIR=\"$(mktemp -d build/beacon-relay.XXXXXX)\""
@@ -637,6 +749,13 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "verbatim"
     "differential"
     "never downloads anything")
+  twx_require_document_fields("${TWX_PROJECT_ROOT}/tests/fixtures/missingno/NOTICE.md" missingno-notice
+    "891c079976a2f68033ca4af2fe2fd85aaf1906c9"
+    "MIT"
+    "01fa4a27b1c83c343b3fedaafc79d922bf7f1282a81641aef80b12ccdc74e214"
+    "NO_ILLEGAL_OPCODES"
+    "never downloads"
+    "differential")
   twx_require_document_fields("${TWX_PROJECT_ROOT}/docs/hardware-timing.md" hardware-timing
     "Documented NMOS opcode coverage and refusals"
     "TWX_STOP_UNSUPPORTED_EXECUTION"
@@ -655,7 +774,10 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "one selected NTSC profile"
     "RESP first pixel"
     "cycle-23 timing"
-    "late-HMOVE artifacts")
+    "late-HMOVE artifacts"
+    "FIX-09 re-derivation ledger"
+    "all HBLANK"
+    "68 normal, 76 combed")
   twx_require_document_fields("${TWX_PROJECT_ROOT}/docs/oracle-provenance.md" oracle-provenance
     "# CPU oracle provenance and update burden"
     "2f6980a2d95757486c7bee24355c360e40e2a224"
@@ -664,7 +786,10 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "update burden"
     "refresh procedure"
     "differential"
-    "never downloads")
+    "never downloads"
+    "891c079976a2f68033ca4af2fe2fd85aaf1906c9"
+    "01fa4a27b1c83c343b3fedaafc79d922bf7f1282a81641aef80b12ccdc74e214"
+    "NO_ILLEGAL_OPCODES")
   twx_require_document_fields("${TWX_PROJECT_ROOT}/docs/performance-v0.3.md" performance-v0.3
     "# Banked-core performance record"
     "92e06c2ca03fb5bfc500b5386a64f22996fb0f79"
@@ -747,6 +872,127 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     endif()
     if(TWX_MATRIX_IN_CORE EQUAL -1 AND "${TWX_MATRIX_IN_HOST}" STREQUAL "")
       message(FATAL_ERROR "INVENTORY_MATRIX_MISSING: ${TWX_MATRIX_LANE} is not in the required inventory")
+    endif()
+  endforeach()
+
+  # Phase 24 lanes have their own matrix section so neither it nor the banked/F8
+  # section can satisfy the other. Every named lane must be backticked in that
+  # section and registered as core, consumer or host.
+  set(TWX_PHASE24_MATRIX_LANES
+    installed_object_probe installed_object_probe_wrong_expectation
+    installed_object_probe_no_progress installed_object_probe_unsupported_stop
+    installed_object_probe_wrong_sample
+    installed_sdl3_object_picture installed_sdl3_object_picture_wrong_pixel
+    installed_sdl3_object_picture_missing_readback
+    installed_sdl3_object_picture_stale_frame
+    missingno_manifest_verify missingno_admission missingno_selftest
+    missingno_manifest_wrong_digest missingno_manifest_missing_file
+    missingno_manifest_extra_file missingno_license_altered
+    missingno_notice_missing missingno_notice_private
+    missingno_screenshot_rejected missingno_selftest_wrong_verdict
+    missingno_selftest_missing_image missingno_selftest_bad_digest
+    missingno_selftest_no_progress missingno_selftest_unsupported_stop)
+  file(READ "${TWX_PROJECT_ROOT}/docs/qualification.md"
+    TWX_PHASE24_MATRIX_DOCUMENT)
+  string(FIND "${TWX_PHASE24_MATRIX_DOCUMENT}"
+    "## Phase 24 installed evidence and external cross-check matrix"
+    TWX_PHASE24_MATRIX_START)
+  if(TWX_PHASE24_MATRIX_START EQUAL -1)
+    message(FATAL_ERROR
+      "DOCUMENTATION_FIELD_MISSING: qualification lacks the Phase 24 matrix section")
+  endif()
+  string(SUBSTRING "${TWX_PHASE24_MATRIX_DOCUMENT}"
+    ${TWX_PHASE24_MATRIX_START} -1 TWX_PHASE24_MATRIX_SECTION)
+  string(SUBSTRING "${TWX_PHASE24_MATRIX_SECTION}" 3 -1
+    TWX_PHASE24_MATRIX_TAIL)
+  string(FIND "${TWX_PHASE24_MATRIX_TAIL}" "\n## " TWX_PHASE24_MATRIX_NEXT)
+  if(NOT TWX_PHASE24_MATRIX_NEXT EQUAL -1)
+    math(EXPR TWX_PHASE24_MATRIX_NEXT "${TWX_PHASE24_MATRIX_NEXT} + 3")
+    string(SUBSTRING "${TWX_PHASE24_MATRIX_SECTION}" 0
+      ${TWX_PHASE24_MATRIX_NEXT} TWX_PHASE24_MATRIX_SECTION)
+  endif()
+  file(READ "${TWX_MATRIX_REQUIRED_FILE}" TWX_PHASE24_MATRIX_INVENTORY)
+  foreach(TWX_PHASE24_LANE IN LISTS TWX_PHASE24_MATRIX_LANES)
+    string(FIND "${TWX_PHASE24_MATRIX_SECTION}" "`${TWX_PHASE24_LANE}`"
+      TWX_PHASE24_IN_DOC)
+    string(FIND "${TWX_PHASE24_MATRIX_INVENTORY}"
+      "\"${TWX_PHASE24_LANE}|core\"" TWX_PHASE24_IN_CORE)
+    if(TWX_PHASE24_IN_CORE EQUAL -1)
+      string(FIND "${TWX_PHASE24_MATRIX_INVENTORY}"
+        "\"${TWX_PHASE24_LANE}|consumer\"" TWX_PHASE24_IN_CORE)
+    endif()
+    string(REGEX MATCH
+      "set\\(TWX_REQUIRED_HOST_TESTS[^)]*[^A-Za-z0-9_]${TWX_PHASE24_LANE}[^A-Za-z0-9_]"
+      TWX_PHASE24_IN_HOST "${TWX_PHASE24_MATRIX_INVENTORY}")
+    if(TWX_PHASE24_IN_HOST STREQUAL "")
+      string(REGEX MATCH
+        "list\\(APPEND TWX_REQUIRED_HOST_TESTS[^)]*[^A-Za-z0-9_]${TWX_PHASE24_LANE}[^A-Za-z0-9_]"
+        TWX_PHASE24_IN_HOST "${TWX_PHASE24_MATRIX_INVENTORY}")
+    endif()
+    if(TWX_PHASE24_IN_DOC EQUAL -1)
+      message(FATAL_ERROR
+        "INVENTORY_MATRIX_MISSING: ${TWX_PHASE24_LANE} is not named in the Phase 24 matrix")
+    endif()
+    if(TWX_PHASE24_IN_CORE EQUAL -1 AND "${TWX_PHASE24_IN_HOST}" STREQUAL "")
+      message(FATAL_ERROR
+        "INVENTORY_MATRIX_MISSING: ${TWX_PHASE24_LANE} is not in the required inventory")
+    endif()
+  endforeach()
+
+  # Phase 26 diagnostics lanes have their own matrix section so no other
+  # section can satisfy them. Every named lane must be backticked there and
+  # registered as core or host in the fail-closed inventory.
+  set(TWX_PHASE26_MATRIX_LANES
+    diagnostics_api_layout diagnostics_first_fault
+    diagnostics_wrong_stop_site diagnostics_missing_capture
+    diagnostics_ring_wrap diagnostics_overflow_sequence
+    diagnostics_canary_bounds diagnostics_bit_identity
+    diagnostics_snapshot_isolation diagnostics_no_allocation
+    installed_sdl3_first_fault)
+  file(READ "${TWX_PROJECT_ROOT}/docs/qualification.md"
+    TWX_PHASE26_MATRIX_DOCUMENT)
+  string(FIND "${TWX_PHASE26_MATRIX_DOCUMENT}"
+    "## Phase 26 first-fault diagnostics matrix"
+    TWX_PHASE26_MATRIX_START)
+  if(TWX_PHASE26_MATRIX_START EQUAL -1)
+    message(FATAL_ERROR
+      "DOCUMENTATION_FIELD_MISSING: qualification lacks the Phase 26 matrix section")
+  endif()
+  string(SUBSTRING "${TWX_PHASE26_MATRIX_DOCUMENT}"
+    ${TWX_PHASE26_MATRIX_START} -1 TWX_PHASE26_MATRIX_SECTION)
+  string(SUBSTRING "${TWX_PHASE26_MATRIX_SECTION}" 3 -1
+    TWX_PHASE26_MATRIX_TAIL)
+  string(FIND "${TWX_PHASE26_MATRIX_TAIL}" "\n## " TWX_PHASE26_MATRIX_NEXT)
+  if(NOT TWX_PHASE26_MATRIX_NEXT EQUAL -1)
+    math(EXPR TWX_PHASE26_MATRIX_NEXT "${TWX_PHASE26_MATRIX_NEXT} + 3")
+    string(SUBSTRING "${TWX_PHASE26_MATRIX_SECTION}" 0
+      ${TWX_PHASE26_MATRIX_NEXT} TWX_PHASE26_MATRIX_SECTION)
+  endif()
+  file(READ "${TWX_MATRIX_REQUIRED_FILE}" TWX_PHASE26_MATRIX_INVENTORY)
+  foreach(TWX_PHASE26_LANE IN LISTS TWX_PHASE26_MATRIX_LANES)
+    string(FIND "${TWX_PHASE26_MATRIX_SECTION}" "`${TWX_PHASE26_LANE}`"
+      TWX_PHASE26_IN_DOC)
+    string(FIND "${TWX_PHASE26_MATRIX_INVENTORY}"
+      "\"${TWX_PHASE26_LANE}|core\"" TWX_PHASE26_IN_CORE)
+    if(TWX_PHASE26_IN_CORE EQUAL -1)
+      string(FIND "${TWX_PHASE26_MATRIX_INVENTORY}"
+        "\"${TWX_PHASE26_LANE}|consumer\"" TWX_PHASE26_IN_CORE)
+    endif()
+    string(REGEX MATCH
+      "set\\(TWX_REQUIRED_HOST_TESTS[^)]*[^A-Za-z0-9_]${TWX_PHASE26_LANE}[^A-Za-z0-9_]"
+      TWX_PHASE26_IN_HOST "${TWX_PHASE26_MATRIX_INVENTORY}")
+    if(TWX_PHASE26_IN_HOST STREQUAL "")
+      string(REGEX MATCH
+        "list\\(APPEND TWX_REQUIRED_HOST_TESTS[^)]*[^A-Za-z0-9_]${TWX_PHASE26_LANE}[^A-Za-z0-9_]"
+        TWX_PHASE26_IN_HOST "${TWX_PHASE26_MATRIX_INVENTORY}")
+    endif()
+    if(TWX_PHASE26_IN_DOC EQUAL -1)
+      message(FATAL_ERROR
+        "INVENTORY_MATRIX_MISSING: ${TWX_PHASE26_LANE} is not named in the Phase 26 matrix")
+    endif()
+    if(TWX_PHASE26_IN_CORE EQUAL -1 AND "${TWX_PHASE26_IN_HOST}" STREQUAL "")
+      message(FATAL_ERROR
+        "INVENTORY_MATRIX_MISSING: ${TWX_PHASE26_LANE} is not in the required inventory")
     endif()
   endforeach()
 
@@ -1477,6 +1723,7 @@ set(TWX_EXPECTED_PROBE_VARIANTS
   boot boot-variant input input-variant console console-variant
   riot-ports riot-ports-variant riot-timer riot-timer-variant
   timed-wsync timed-wsync-variant audio audio-variant stack edge
+  object-probe
   f8-reset-any f8 f6-reset-any f6 f4-reset-any f4)
 if(NOT TWX_DISCOVERED_VARIANTS STREQUAL TWX_EXPECTED_PROBE_VARIANTS)
   message(FATAL_ERROR
@@ -1527,7 +1774,8 @@ set(TWX_EXPECTED_PROBE_FILES
   boot-variant.bin boot.bin console.bin console-variant.bin input.bin
   input-variant.bin riot-ports.bin riot-ports-variant.bin riot-timer.bin
   riot-timer-variant.bin timed-wsync.bin timed-wsync-variant.bin
-  audio.bin audio-variant.bin stack.bin edge.bin f8-reset-any.bin f8.bin
+  audio.bin audio-variant.bin stack.bin edge.bin object-probe.bin
+  f8-reset-any.bin f8.bin
   f6-reset-any.bin f6.bin f4-reset-any.bin f4.bin)
 list(SORT TWX_EXPECTED_PROBE_FILES)
 if(NOT TWX_PROBE_FILES STREQUAL TWX_EXPECTED_PROBE_FILES)
@@ -1637,6 +1885,7 @@ twx_run_timed_stage("external consumer source copy"
   "${TWX_PROJECT_ROOT}/tests/consumer/game2048_play.c"
   "${TWX_PROJECT_ROOT}/tests/consumer/cpu_stack.c"
   "${TWX_PROJECT_ROOT}/tests/consumer/cpu_edge.c"
+  "${TWX_PROJECT_ROOT}/tests/consumer/object_probe.c"
   "${TWX_PROJECT_ROOT}/tests/consumer/fseries.c"
   "${TWX_PROJECT_ROOT}/tests/consumer/f8game_play.c"
   "${TWX_PROJECT_ROOT}/tests/consumer/beacon_relay_play.c"
@@ -1658,6 +1907,8 @@ twx_run_timed_stage("independent oracle and fixture copy"
   "${TWX_PROJECT_ROOT}/tests/fixtures/game2048_play_oracle.h"
   "${TWX_PROJECT_ROOT}/tests/fixtures/stack_guest_expectations.h"
   "${TWX_PROJECT_ROOT}/tests/fixtures/edge_guest_expectations.h"
+  "${TWX_PROJECT_ROOT}/tests/fixtures/tia_object_probe_expectations.h"
+  "${TWX_PROJECT_ROOT}/tests/fixtures/tia_object_probe_video_expectations.h"
   "${TWX_PROJECT_ROOT}/tests/fixtures/fseries_guest_expectations.h"
   "${TWX_PROJECT_ROOT}/tests/fixtures/snapshot_continue_fixture.h"
   "${TWX_PROJECT_ROOT}/tests/fixtures/f8game_contract.h"
@@ -1746,6 +1997,7 @@ if(TWX_BUILD_HOST)
   file(COPY "${TWX_PROJECT_ROOT}/scripts/verify-required-tests.cmake"
     "${TWX_PROJECT_ROOT}/scripts/perf-paths.cmake"
     "${TWX_PROJECT_ROOT}/scripts/perf-snapshot-report.cmake"
+    "${TWX_PROJECT_ROOT}/scripts/launch-beacon-relay.sh"
     "${TWX_PROJECT_ROOT}/scripts/check.cmake" "${TWX_PROJECT_ROOT}/scripts/qualify.cmake"
     DESTINATION "${TWX_EXTERNAL_SOURCE}/scripts")
   file(COPY "${TWX_PROJECT_ROOT}/tests/required-tests.cmake"
@@ -1774,6 +2026,7 @@ twx_run_timed_stage("external consumer configure"
   "-DTWX_DIAGNOSTIC_AUDIO_VARIANT_IMAGE=${TWX_EXTERNAL_AUDIO_VARIANT_IMAGE}"
   "-DTWX_CPU_STACK_IMAGE=${TWX_EXTERNAL_ROOT}/stack.bin"
   "-DTWX_CPU_EDGE_IMAGE=${TWX_EXTERNAL_ROOT}/edge.bin"
+  "-DTWX_OBJECT_PROBE_IMAGE=${TWX_EXTERNAL_ROOT}/object-probe.bin"
   "-DTWX_FSERIES_IMAGE_DIR=${TWX_EXTERNAL_ROOT}"
   "-DTWX_F8GAME_IMAGE=${TWX_EXTERNAL_ROOT}/f8game.bin"
   "-DTWX_BEACON_F6_IMAGE=${TWX_EXTERNAL_BEACON_F6_IMAGE}"
@@ -1806,6 +2059,8 @@ file(GLOB_RECURSE TWX_CONSUMER_ARTIFACTS LIST_DIRECTORIES FALSE
   "${TWX_EXTERNAL_CONSUMER_BUILD}/*/twx_cpu_stack_consumer${TWX_EXECUTABLE_SUFFIX}"
   "${TWX_EXTERNAL_CONSUMER_BUILD}/twx_cpu_edge_consumer${TWX_EXECUTABLE_SUFFIX}"
   "${TWX_EXTERNAL_CONSUMER_BUILD}/*/twx_cpu_edge_consumer${TWX_EXECUTABLE_SUFFIX}"
+  "${TWX_EXTERNAL_CONSUMER_BUILD}/twx_object_probe_consumer${TWX_EXECUTABLE_SUFFIX}"
+  "${TWX_EXTERNAL_CONSUMER_BUILD}/*/twx_object_probe_consumer${TWX_EXECUTABLE_SUFFIX}"
   "${TWX_EXTERNAL_CONSUMER_BUILD}/twx_fseries_consumer${TWX_EXECUTABLE_SUFFIX}"
   "${TWX_EXTERNAL_CONSUMER_BUILD}/*/twx_fseries_consumer${TWX_EXECUTABLE_SUFFIX}"
   "${TWX_EXTERNAL_CONSUMER_BUILD}/twx_snapshot_continue${TWX_EXECUTABLE_SUFFIX}"
@@ -1878,6 +2133,7 @@ if(EXISTS "${TWX_COMPILE_METADATA}")
       "beacon_relay_play.c|twx_beacon_relay_play"
       "cpu_stack.c|twx_cpu_stack_consumer"
       "cpu_edge.c|twx_cpu_edge_consumer"
+      "object_probe.c|twx_object_probe_consumer"
       "fseries.c|twx_fseries_consumer"
       "snapshot_continue.c|twx_snapshot_continue")
   if(TWX_BUILD_HOST)
@@ -1906,7 +2162,8 @@ if(EXISTS "${TWX_COMPILE_METADATA}")
             "PACKAGE_METADATA_INVALID: Beacon route target was not compiled from its relocated consumer source")
         endif()
       endif()
-      if(NOT TWX_CONSUMER_TARGET STREQUAL "twx_sdl3_launch_probe")
+      if(NOT TWX_CONSUMER_TARGET STREQUAL "twx_sdl3_launch_probe" AND
+         NOT TWX_CONSUMER_TARGET STREQUAL "twx_sdl3_driver_probe")
         string(FIND "${TWX_TARGET_COMPILE_LINE}" "${TWX_INSTALL_RELOCATED}/include" INSTALLED_POSITION)
         if(INSTALLED_POSITION EQUAL -1)
           message(FATAL_ERROR "PACKAGE_METADATA_INVALID: ${TWX_CONSUMER_TARGET} omits installed headers")
@@ -1945,7 +2202,7 @@ else()
     "PACKAGE_METADATA_UNAVAILABLE: ${CMAKE_GENERATOR} did not emit required compile_commands.json")
 endif()
 
-set(TWX_LINK_TARGETS twx_installed_consumer twx_game2048_consumer twx_game2048_play twx_f8game_play twx_beacon_relay_play twx_cpu_stack_consumer twx_cpu_edge_consumer twx_fseries_consumer twx_snapshot_continue)
+set(TWX_LINK_TARGETS twx_installed_consumer twx_game2048_consumer twx_game2048_play twx_f8game_play twx_beacon_relay_play twx_cpu_stack_consumer twx_cpu_edge_consumer twx_object_probe_consumer twx_fseries_consumer twx_snapshot_continue)
 if(TWX_BUILD_HOST)
   list(APPEND TWX_LINK_TARGETS ${TWX_HOST_TARGETS})
 endif()
@@ -1966,7 +2223,8 @@ foreach(TWX_CONSUMER_TARGET IN LISTS TWX_LINK_TARGETS)
       message(FATAL_ERROR "PACKAGE_METADATA_LEAK: ${TWX_CONSUMER_TARGET} link line contains the source/build root")
     endif()
     if(TWX_LINK_RELOCATED_LIBRARY EQUAL -1 AND
-       NOT TWX_CONSUMER_TARGET STREQUAL "twx_sdl3_launch_probe")
+       NOT TWX_CONSUMER_TARGET STREQUAL "twx_sdl3_launch_probe" AND
+       NOT TWX_CONSUMER_TARGET STREQUAL "twx_sdl3_driver_probe")
       message(FATAL_ERROR "PACKAGE_METADATA_INVALID: ${TWX_CONSUMER_TARGET} link line omits the relocated package library")
     endif()
     if(TWX_CONSUMER_TARGET STREQUAL "twx_beacon_relay_play" AND
@@ -1975,6 +2233,7 @@ foreach(TWX_CONSUMER_TARGET IN LISTS TWX_LINK_TARGETS)
     endif()
     if(TWX_CONSUMER_TARGET MATCHES "^twx_sdl3_" AND
        NOT TWX_CONSUMER_TARGET STREQUAL "twx_sdl3_launch_probe" AND
+       NOT TWX_CONSUMER_TARGET STREQUAL "twx_sdl3_driver_probe" AND
        NOT TWX_LINK_TEXT MATCHES "(libSDL3|SDL3[.]lib)")
       message(FATAL_ERROR "PACKAGE_METADATA_INVALID: host target omits system SDL3 linkage")
     endif()

@@ -14,6 +14,11 @@ enum {
     TWX_MAX_ADVANCE_COLOR_CLOCKS = 65536
 };
 
+/* Ownership canary for caller-supplied diagnostics storage. The core owns the
+ * value; a mismatch means the record was not initialized by this build and the
+ * core must not write through it. */
+enum { TWX_DIAGNOSTICS_CANARY = 0x54575844u };
+
 enum {
     TWX_SNAPSHOT_V1_HEADER_SIZE = 64,
     TWX_SNAPSHOT_V1_PAYLOAD_SIZE = 308,
@@ -250,6 +255,9 @@ struct twx_machine {
     uint32_t vsync_color_line_starts;
     bool vsync_line_high_entire;
     bool unsupported_execution;
+    /* Caller-owned diagnostics; NULL when detached. The machine never owns or
+     * copies the ring. */
+    twx_diagnostics *diagnostics;
 
 #ifdef TWX_TEST_TRACE
     twx_bus_trace_record test_trace_records[4096];
@@ -268,6 +276,9 @@ void twx_tia_tick(twx_machine *machine);
 void twx_tia_write(twx_machine *machine, uint8_t address, uint8_t value);
 uint8_t twx_tia_read(twx_machine *machine, uint8_t address);
 uint8_t twx_tia_color(const twx_machine *machine);
+void twx_diagnostics_capture_stop(twx_machine *machine,
+                                  twx_diagnostic_domain domain,
+                                  twx_stop_reason reason);
 void twx_riot_restart(twx_machine *machine);
 void twx_riot_tick(twx_machine *machine);
 void twx_riot_write(twx_machine *machine, uint16_t address, uint8_t value);

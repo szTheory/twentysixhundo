@@ -254,6 +254,105 @@ twx_status twx_machine_read_riot_ram(
     uint8_t *out,
     size_t count);
 
+/* First-fault diagnostics are an additive layout-1 extension: new enumerators,
+ * records and functions only. Existing enumerators keep their numeric values
+ * and TWX_API_VERSION stays 1u.
+ *
+ * Diagnostics are opt-in and caller-owned. The caller supplies a fixed event
+ * array and a twx_diagnostics record; twx_diagnostics_init validates and
+ * clears the record, and twx_machine_set_diagnostics attaches it. The machine
+ * retains only the pointer and never allocates or copies the ring, so both the
+ * event array and the record must outlive the attachment. A null pointer
+ * detaches. The core performs no heap allocation for diagnostics.
+ *
+ * When attached, the core appends one event at each unsupported-execution
+ * fault stop decision, before the machine overwrites its stop bookkeeping, and
+ * writes the first-fault record once per initialized record (until the caller
+ * re-initializes it). Later stops never replace
+ * it. For a CPU FETCH-stage
+ * fault pc is the faulting instruction address (program_counter - 1); for
+ * every other fault, including a non-CPU fault that lands in the FETCH
+ * interval, it is the current program counter. Reset and cartridge replacement
+ * never clear core diagnostics; a host that wants a fresh session
+ * re-initializes its own ring. Diagnostics are never serialized into any
+ * snapshot format, and attaching them does not change machine output.
+ *
+ * A successful init stores events and capacity and sets the ownership canary.
+ * Null record, null events or zero capacity is TWX_INVALID_ARGUMENT and leaves
+ * the record unchanged. count, overwrites and sequence return zero for a null
+ * record; corrupt returns true; get_event and first_fault return
+ * TWX_INVALID_ARGUMENT. get_event indexes 0 as the oldest retained event.
+ * get_event and first_fault return TWX_INVALID_ARGUMENT for a null argument, an
+ * out-of-range index or a corrupt record, leaving the output unchanged. */
+typedef enum twx_diagnostic_domain {
+    TWX_DIAG_DOMAIN_CPU = 0,
+    TWX_DIAG_DOMAIN_TIA = 1,
+    TWX_DIAG_DOMAIN_RIOT = 2,
+    TWX_DIAG_DOMAIN_CARTRIDGE = 3,
+    TWX_DIAG_DOMAIN_AUDIO = 4,
+    TWX_DIAG_DOMAIN_HOST = 5,
+    TWX_DIAG_DOMAIN_UNKNOWN = 6
+} twx_diagnostic_domain;
+
+typedef enum twx_diagnostic_cpu_stage {
+    TWX_DIAG_STAGE_UNKNOWN = 0,
+    TWX_DIAG_STAGE_FETCH = 1,
+    TWX_DIAG_STAGE_DECODE = 2,
+    TWX_DIAG_STAGE_EXECUTE = 3,
+    TWX_DIAG_STAGE_READ = 4,
+    TWX_DIAG_STAGE_WRITE = 5,
+    TWX_DIAG_STAGE_INTERRUPT = 6
+} twx_diagnostic_cpu_stage;
+
+typedef struct twx_diagnostic_event {
+    uint64_t sequence;
+    uint64_t guest_color_clock;
+    uint16_t pc;
+    uint8_t opcode;
+    uint8_t detail;
+    twx_diagnostic_domain domain;
+    twx_diagnostic_cpu_stage stage;
+    twx_stop_reason stop_reason;
+} twx_diagnostic_event;
+
+typedef struct twx_diagnostic_first_fault {
+    bool present;
+    uint64_t sequence;
+    uint64_t guest_color_clock;
+    uint16_t pc;
+    uint8_t opcode;
+    twx_diagnostic_domain domain;
+    twx_diagnostic_cpu_stage stage;
+    twx_stop_reason stop_reason;
+} twx_diagnostic_first_fault;
+
+typedef struct twx_diagnostics {
+    twx_diagnostic_event *events; /* caller-owned; outlives the attachment */
+    size_t capacity;              /* > 0, fixed at init */
+    size_t count;                 /* min(total appended, capacity) */
+    size_t next;                  /* next write index */
+    uint64_t sequence;            /* total appended, saturating at UINT64_MAX */
+    uint64_t overwrites;          /* oldest-event evictions */
+    uint32_t canary;              /* set by init; the caller must not change it */
+    bool corrupt;                 /* set instead of writing on mismatch */
+    twx_diagnostic_first_fault first_fault;
+} twx_diagnostics;
+
+twx_status twx_diagnostics_init(twx_diagnostics *diagnostics,
+                                twx_diagnostic_event *events,
+                                size_t capacity);
+void twx_machine_set_diagnostics(twx_machine *machine,
+                                 twx_diagnostics *diagnostics);
+size_t twx_diagnostics_count(const twx_diagnostics *diagnostics);
+uint64_t twx_diagnostics_overwrites(const twx_diagnostics *diagnostics);
+uint64_t twx_diagnostics_sequence(const twx_diagnostics *diagnostics);
+bool twx_diagnostics_corrupt(const twx_diagnostics *diagnostics);
+twx_status twx_diagnostics_get_event(const twx_diagnostics *diagnostics,
+                                     size_t index,
+                                     twx_diagnostic_event *out);
+twx_status twx_diagnostics_first_fault(const twx_diagnostics *diagnostics,
+                                       twx_diagnostic_first_fault *out);
+
 #ifdef __cplusplus
 }
 #endif

@@ -119,3 +119,89 @@ runner's comparison must change before any digest step is meaningful.
 A refresh is forced by a license change, a defect found in upstream vectors, or
 a new opcode set, for example undocumented opcodes in a later milestone, which
 requires deliberately extending the pinned list and the expected-opcode header.
+
+## Second external oracle: missingno TIA self-tests
+
+The project also runs a pinned third-party Atari 2600 self-test suite as a
+differential TIA cross-check: the
+[missingno VCS test suite](https://github.com/ajoneil/missingno-vcs-tests),
+pinned at commit `891c079976a2f68033ca4af2fe2fd85aaf1906c9` (2026-08-09). It is
+a second external oracle, independent of the CPU vector set above and of this
+project's emulator.
+
+### License and redistribution basis
+
+The upstream repository states the MIT license with the copyright line
+`Copyright (c) 2026 Andrew O'Neil`. The license text is committed verbatim as
+`tests/fixtures/missingno/LICENSE`; its SHA-256 is
+`01fa4a27b1c83c343b3fedaafc79d922bf7f1282a81641aef80b12ccdc74e214` and is
+recorded in the fixture manifest and checked. The redistribution basis is the
+upstream MIT license alone; that reading of the license for this source subset
+is this project's and is not legal advice.
+
+### Classification and selected list
+
+A target-directory `.asm` is a screenshot test if and only if a same-stem
+`_<region>.png` exists in the pinned tree; otherwise it is a RAM self-test. Only
+RAM-verdict self-tests are selected. The committed set holds 14 selected
+self-tests and 5 shared includes; the 26 screenshot-only files and every
+`_pal_capture.png` real-console capture are never committed, never used as an
+oracle and never read by the verifier. Screenshots are never used.
+
+### Build and verdict convention
+
+The selected tests are assembled offline with the project's already-provisioned
+DASM 2.20.18 archive. The build flag `-DNO_ILLEGAL_OPCODES` is required because
+the default `CLEAN_START` macro executes an undocumented opcode that the CPU
+refuses. `-DTIA_BASE_READ_ADDRESS=$30` selects the documented collision
+read-register base. Each test writes its verdict to fixed RIOT RAM: `$80` RESULT
+(`$A5` pass, `$5A` fail), `$81` CODE, `$82` OBSERVED and `$83` EXPECTED. A
+missing verdict is a failure, never a pass.
+
+### What the canonical check does
+
+The canonical check verifies the committed fixture offline: exact file set,
+per-file sizes and SHA-256 digests, license digest and MIT phrases, the notice
+and path hygiene, then assembles every selected test twice and requires
+byte-identical 4096-byte images. The differential runner creates a fresh NTSC
+Color machine per test and requires each ROM to reach its own `$A5` verdict. The
+canonical check never downloads.
+
+### Coverage and evidence limit
+
+Agreement is differential: the upstream suite was developed alongside the
+missingno VCS core and states it was verified on one real PAL console. A pass
+shows that this project's TIA agrees with that suite on the selected RAM-verdict
+cases; it is not original-hardware proof. The RAM suite cannot cross-check
+priority, mid-line writes or the early-HMOVE comb because those upstream tests
+are screenshot-only; those claims rest on the frozen model, compositor and
+Beacon Relay lanes.
+
+### Claim ladder and remaining model risk
+
+Claims are ranked, strongest first: an external RAM-verdict oracle pass; a
+documented-hardware derivation with a literal anchor; a separately authored
+reference model; and a project policy label. The per-clock TIA model is
+separately authored from `src/tia.c` but shares the same project author, so it
+is not an independent third-party oracle. Its corrections were derived from the
+cited documented order and measurements, not from emulator output, and each
+correction refreshed the pinned digests rather than loosening the gate.
+
+External coverage is partial. The missingno self-tests cover player reflection,
+HMOVE sign and positioning, and selected collision cases. They do not cover the
+VDELBL cross-load, the full PF1/PF2 bit order, priority/score composition,
+mid-line writes or the early-HMOVE comb; those remain documented model or policy
+claims. The SingleStepTests 65x02 vectors cover CPU behavior only and cannot
+exercise TIA, RIOT or cartridge side effects. No claim here is original-hardware
+proof, and no commercial-title compatibility is claimed.
+
+### Update burden and refresh procedure
+
+Moving the pin is deliberate work: review the new commit, license and README;
+re-classify every `.asm` by the same-stem PNG rule; re-copy the selected sources
+and includes and regenerate the per-file and image digests; re-assemble twice
+with the pinned DASM archive and flags; and rerun the offline verifier, its
+controls and the differential runner before registering lanes. A license change,
+a new undocumented opcode in `CLEAN_START`, a changed verdict address or an
+upstream reclassification is an admission failure until reviewed and recorded in
+the fixture notice and manifest.

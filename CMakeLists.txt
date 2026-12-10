@@ -43,6 +43,7 @@ set(TWX_CORE_SOURCES
   src/tia.c
   src/riot.c
   src/snapshot.c
+  src/diagnostics.c
 )
 
 add_library(twentysixhundo STATIC ${TWX_CORE_SOURCES})

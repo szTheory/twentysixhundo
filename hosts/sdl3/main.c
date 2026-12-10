@@ -101,6 +101,20 @@ int main(int argc,char **argv)
 #else
     if(!twx_app_open(&app,false,NULL,NULL,NULL)) goto done;
 #endif
+    /* SDL may install its own SIGINT/SIGTERM handlers during init on some
+     * platforms. Re-install the host's handlers after SDL is up so a terminal
+     * signal always sets terminal_interrupt and traverses normal teardown. */
+    if(signal(SIGINT,interrupt_requested)==SIG_ERR || signal(SIGTERM,interrupt_requested)==SIG_ERR) {
+        fputs("Host stopped: terminal signal handling unavailable.\n",stderr); goto done;
+    }
+    /* Announce the headless product path only after the handlers above are in
+     * place, so an automated launcher that signals on this line never races
+     * startup. Explicitly automated callers print the same line in app.c. */
+    if(SDL_GetCurrentVideoDriver() && !strcmp(SDL_GetCurrentVideoDriver(),"dummy") &&
+        SDL_GetCurrentAudioDriver() && !strcmp(SDL_GetCurrentAudioDriver(),"dummy")) {
+        puts("SDL3_DUMMY_READY: dummy video/audio hidden software renderer");
+        fflush(stdout);
+    }
     puts("2600-ntsc-color-joystick-p0");
     print_controls(stdout);
     if(!twx_video_draw(&app.video,&host.presentation)||!twx_video_present(&app.video)) { app.failure="renderer"; goto done; }

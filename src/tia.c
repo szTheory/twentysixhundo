@@ -192,10 +192,14 @@ static bool ball_pixel(const twx_machine *machine)
  * clock 68, so the comb's extra blanking does not shift the field. */
 static bool playfield_pixel(const twx_machine *machine)
 {
-    unsigned int cell =
-        (machine->horizontal_clock - TWX_HBLANK_COLOR_CLOCKS) / 4u;
+    unsigned int cell;
     unsigned int bit;
     uint8_t graphics;
+
+    if (machine->horizontal_clock < TWX_HBLANK_COLOR_CLOCKS) {
+        return false;
+    }
+    cell = (machine->horizontal_clock - TWX_HBLANK_COLOR_CLOCKS) / 4u;
 
     if (cell >= 20u) {
         cell = (machine->tia_registers[0x0au] & 1u) != 0u
@@ -564,6 +568,8 @@ static void twx_tia_audio_tick(twx_machine *machine)
                    channel->effective_volume != 0u) {
             /* Other sequences are deliberately unsupported. The scheduler
              * observes this latch immediately after this TIA edge. */
+            twx_diagnostics_capture_stop(machine, TWX_DIAG_DOMAIN_AUDIO,
+                                         TWX_STOP_UNSUPPORTED_EXECUTION);
             machine->unsupported_execution = true;
         }
     }

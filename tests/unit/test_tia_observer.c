@@ -214,7 +214,7 @@ static bool test_color_profile_survives_reset_and_replacement(void)
     if (!ok) {
         return false;
     }
-    machine->profile_id = TWX_PROFILE_NTSC_COLOR;
+    initialize_observer(machine, TWX_PROFILE_NTSC_COLOR);
     twx_tia_write(machine, 0u, 0x02u);
     twx_tia_tick(machine);
     tick_next_h0_sample(machine);

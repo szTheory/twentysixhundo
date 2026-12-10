@@ -41,7 +41,7 @@ bool twx_video_open(twx_video *v,bool hidden,const twx_video_ops *ops)
     if(!SDL_SetRenderVSync(v->renderer,0))return failed(v);
     v->texture=v->ops.create(v->renderer,SDL_PIXELFORMAT_ARGB8888,SDL_TEXTUREACCESS_STREAMING,160,192);
     if(!v->texture || !SDL_SetTextureScaleMode(v->texture,SDL_SCALEMODE_NEAREST) ||
-        !SDL_SetRenderLogicalPresentation(v->renderer,640,480,SDL_LOGICAL_PRESENTATION_LETTERBOX)) return failed(v);
+        !SDL_SetRenderLogicalPresentation(v->renderer,640,480,SDL_LOGICAL_PRESENTATION_INTEGER_SCALE)) return failed(v);
     return true;
 }
 bool twx_video_drawable(int width,int height,bool minimized)
@@ -52,6 +52,11 @@ bool twx_video_draw(twx_video *v,const twx_presentation *p)
     v->drawable=false;
     if(!v->renderer || !v->texture || !p || !v->ops.output_size(v->renderer,&w,&h)) return failed(v);
     if(!twx_video_drawable(w,h,(SDL_GetWindowFlags(v->window)&SDL_WINDOW_MINIMIZED)!=0)) return true;
+    /* Integer scaling keeps the 1-pixel guest strokes crisp at any window size
+     * that can hold the 640x480 logical area. A smaller window falls back to
+     * letterbox so the content still fits instead of overflowing the target. */
+    if(!SDL_SetRenderLogicalPresentation(v->renderer,640,480,
+        (w>=640 && h>=480)?SDL_LOGICAL_PRESENTATION_INTEGER_SCALE:SDL_LOGICAL_PRESENTATION_LETTERBOX)) return failed(v);
     /* Clear the physical target as well as logical content, including bars.
      * SDL's letterbox transform owns coordinates; source pitch is fixed640. */
     if(!SDL_SetRenderDrawColor(v->renderer,0,0,0,255) || !SDL_RenderClear(v->renderer)) return failed(v);

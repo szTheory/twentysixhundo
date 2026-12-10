@@ -82,7 +82,8 @@ twx_add_sst_control(sst_notice_private notice-private SST_NOTICE_PRIVATE)
 # Flat-bus CPU oracle runner (test-only; compiles the production CPU against a
 # runner-owned test bus and links no core target).
 add_executable(sst_runner sst_runner.c sst_bus.c sst_json.c
-  "${PROJECT_SOURCE_DIR}/src/cpu6507.c")
+  "${PROJECT_SOURCE_DIR}/src/cpu6507.c"
+  "${PROJECT_SOURCE_DIR}/src/diagnostics.c")
 set_target_properties(sst_runner PROPERTIES
   C_STANDARD 17
   C_STANDARD_REQUIRED YES

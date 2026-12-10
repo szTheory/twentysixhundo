@@ -38,7 +38,15 @@ static int launch(const char *executable,const char *rom,int signal_number)
         while(used<sizeof output-1 && (n=read(descriptors[0],output+used,sizeof output-1-used))>0)used+=(size_t)n;
         output[used]=0;
         if(strstr(output,"SDL3_DUMMY_READY: dummy video/audio hidden software renderer"))ready=1;
-        if(ready&&!signaled) {if(kill(child,signal_number))goto failed;signaled=1;}
+        if(ready&&!signaled) {
+            /* Let startup settle before signaling: some platforms arm their
+             * terminal handlers a few milliseconds after the ready line, and a
+             * real launcher never signals during that window. */
+            const struct timespec settle={0,50000000};
+            nanosleep(&settle,NULL);
+            if(kill(child,signal_number))goto failed;
+            signaled=1;
+        }
         pid_t result=waitpid(child,&status,WNOHANG);
         if(result<0)goto failed;
         exited=result==child;

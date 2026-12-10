@@ -31,9 +31,70 @@ if(BUILD_TESTING AND DEFINED TWX_GAME2048_IMAGE AND DEFINED TWX_GAME2048_NO_MOVE
   set_tests_properties(installed_sdl3_source_pixels PROPERTIES TIMEOUT 15
     PASS_REGULAR_EXPRESSION "SDL3_SOURCE_PIXELS_PASS:")
 endif()
+add_executable(twx_sdl3_object_picture ../../tests/host/object_picture.c app.c host.c rom.c state_file.c presentation.c video.c)
+set_target_properties(twx_sdl3_object_picture PROPERTIES
+  C_STANDARD 17 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
+target_include_directories(twx_sdl3_object_picture PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../fixtures"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/fixtures")
+target_link_libraries(twx_sdl3_object_picture PRIVATE twentysixhundo::core SDL3::SDL3)
+if(TWX_ENABLE_SANITIZERS)
+  target_compile_options(twx_sdl3_object_picture PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+  target_link_options(twx_sdl3_object_picture PRIVATE -fsanitize=address,undefined)
+endif()
+if(BUILD_TESTING AND DEFINED TWX_OBJECT_PROBE_IMAGE)
+  add_test(NAME installed_sdl3_object_picture COMMAND twx_sdl3_object_picture "${TWX_OBJECT_PROBE_IMAGE}")
+  set_tests_properties(installed_sdl3_object_picture PROPERTIES TIMEOUT 15
+    ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy"
+    PASS_REGULAR_EXPRESSION "SDL3_OBJECT_PICTURE_PASS: frame=0 pixels=30720 controls=3 synthetic input software picture"
+    FAIL_REGULAR_EXPRESSION "HARNESS_FAILURE|SDL3_OBJECT_PICTURE_(WRONG_PIXEL|MISSING_READBACK|STALE_FRAME)_PASS")
+  foreach(CONTROL IN ITEMS
+      "wrong_pixel|wrong-pixel|SDL3_OBJECT_PICTURE_WRONG_PIXEL_PASS: PICTURE_MISMATCH: source pixel \\(74,35\\)"
+      "missing_readback|missing-readback|SDL3_OBJECT_PICTURE_MISSING_READBACK_PASS: MISSING_OUTPUT: no fresh readback and present"
+      "stale_frame|stale-frame|SDL3_OBJECT_PICTURE_STALE_FRAME_PASS: STATE_MISMATCH: stale publication")
+    string(REPLACE "|" ";" CONTROL_FIELDS "${CONTROL}")
+    list(GET CONTROL_FIELDS 0 CONTROL_SUFFIX)
+    list(GET CONTROL_FIELDS 1 CONTROL_NAME)
+    list(GET CONTROL_FIELDS 2 CONTROL_MESSAGE)
+    add_test(NAME installed_sdl3_object_picture_${CONTROL_SUFFIX}
+      COMMAND twx_sdl3_object_picture "${TWX_OBJECT_PROBE_IMAGE}"
+        --control "${CONTROL_NAME}")
+    set_tests_properties(installed_sdl3_object_picture_${CONTROL_SUFFIX} PROPERTIES
+      TIMEOUT 15
+      ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy"
+      PASS_REGULAR_EXPRESSION "${CONTROL_MESSAGE}"
+      FAIL_REGULAR_EXPRESSION "HARNESS_FAILURE")
+  endforeach()
+endif()
+if(UNIX)
+  add_executable(twx_sdl3_first_fault ../../tests/host/first_fault.c host.c rom.c state_file.c presentation.c)
+  set_target_properties(twx_sdl3_first_fault PROPERTIES
+    C_STANDARD 17 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
+  target_include_directories(twx_sdl3_first_fault PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+  target_link_libraries(twx_sdl3_first_fault PRIVATE twentysixhundo::core SDL3::SDL3)
+  if(TWX_ENABLE_SANITIZERS)
+    target_compile_options(twx_sdl3_first_fault PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(twx_sdl3_first_fault PRIVATE -fsanitize=address,undefined)
+  endif()
+  if(BUILD_TESTING)
+    add_test(NAME installed_sdl3_first_fault COMMAND twx_sdl3_first_fault)
+    set_tests_properties(installed_sdl3_first_fault PROPERTIES TIMEOUT 15
+      ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy"
+      PASS_REGULAR_EXPRESSION "SDL3_FIRST_FAULT_PASS:")
+  endif()
+endif()
 find_package(twentysixhundo 0.3.0 EXACT CONFIG REQUIRED
   PATHS "${TWX_PACKAGE_PREFIX}" NO_DEFAULT_PATH)
 find_package(SDL3 3.2 CONFIG REQUIRED COMPONENTS SDL3-shared)
+add_executable(twx_sdl3_driver_probe driver_probe.c)
+set_target_properties(twx_sdl3_driver_probe PROPERTIES
+  C_STANDARD 17 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
+target_link_libraries(twx_sdl3_driver_probe PRIVATE SDL3::SDL3)
+if(TWX_ENABLE_SANITIZERS)
+  target_compile_options(twx_sdl3_driver_probe PRIVATE
+    -fsanitize=address,undefined -fno-omit-frame-pointer)
+  target_link_options(twx_sdl3_driver_probe PRIVATE -fsanitize=address,undefined)
+endif()
 message(STATUS "HOST_SDL_SDK: ${SDL3_VERSION}")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/sdl-includes.txt"
   CONTENT "$<JOIN:$<TARGET_PROPERTY:SDL3::Headers,INTERFACE_INCLUDE_DIRECTORIES>,\n>\n")
@@ -109,6 +170,15 @@ if(BUILD_TESTING AND TARGET twx_sdl3_contexts AND DEFINED TWX_HEADLESS_SOURCE)
   set_tests_properties(installed_sdl3_build_controls PROPERTIES TIMEOUT 60
     ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy"
     PASS_REGULAR_EXPRESSION "SDL3_BUILD_CONTROLS_PASS: exact package SDL headless contexts prefix ownership")
+endif()
+if(BUILD_TESTING AND UNIX AND TARGET twx_sdl3_driver_probe)
+  add_test(NAME installed_sdl3_owner_launch_controls COMMAND "${CMAKE_COMMAND}"
+    "-DTWX_LAUNCHER=${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/launch-beacon-relay.sh"
+    "-DTWX_DRIVER_PROBE=$<TARGET_FILE:twx_sdl3_driver_probe>"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/host/owner_launch_controls.cmake")
+  set_tests_properties(installed_sdl3_owner_launch_controls PROPERTIES TIMEOUT 60
+    ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy"
+    PASS_REGULAR_EXPRESSION "SDL3_OWNER_LAUNCH_CONTROLS_PASS:")
 endif()
 
 add_executable(twx_sdl3_files ../../tests/host/files.c host.c rom.c state_file.c presentation.c)

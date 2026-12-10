@@ -11,6 +11,7 @@
 #define TWX_HOST_STATE_SIZE_V4 393u
 #define TWX_HOST_STATE_SIZE_CURRENT TWX_HOST_STATE_SIZE_V4
 #define TWX_HOST_STATE_SIZE_MAX TWX_HOST_STATE_SIZE_V4
+#define TWX_HOST_DIAGNOSTIC_EVENTS 32u
 enum {
     TWX_HOST_STATE_NONE,
     TWX_HOST_STATE_SAVED,
@@ -45,6 +46,8 @@ typedef struct twx_host {
     twx_input first_advance_input;
     uint8_t physical_down, held_key_suppression;
     bool first_advance_pending, guest_clock_pending;
+    twx_diagnostic_event diagnostic_events[TWX_HOST_DIAGNOSTIC_EVENTS];
+    twx_diagnostics diagnostics;
 } twx_host;
 bool twx_host_open(twx_host *host, const char *path, twx_cartridge_id board);
 bool twx_host_advance(twx_host *host, uint64_t budget);
@@ -53,6 +56,7 @@ bool twx_host_key(twx_host *,int scancode,bool down,bool repeat,uint64_t now);
 void twx_host_focus(twx_host *,bool gained,uint64_t now);
 const char *twx_host_title(const twx_host *);
 const char *twx_host_error_message(twx_host_error);
+bool twx_host_first_fault_message(const twx_host *, char *out, size_t capacity);
 void twx_host_close(twx_host *host);
 bool twx_host_clock(twx_host *host, uint64_t now_ns);
 void twx_host_rebase(twx_host *host, uint64_t now_ns);

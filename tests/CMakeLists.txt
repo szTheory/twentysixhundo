@@ -777,6 +777,75 @@ set_tests_properties(snapshot_allocation PROPERTIES
   PASS_REGULAR_EXPRESSION "SNAPSHOT_ALLOCATION_PASS"
 )
 
+add_executable(diagnostics unit/test_diagnostics.c)
+set_target_properties(diagnostics PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO
+)
+target_include_directories(diagnostics PRIVATE "${PROJECT_SOURCE_DIR}/src")
+target_compile_definitions(diagnostics PRIVATE TWX_TEST_TRACE=1)
+target_link_libraries(diagnostics PRIVATE twx_test_core)
+twx_enable_test_sanitizers(diagnostics)
+add_test(NAME diagnostics_api_layout COMMAND diagnostics --case=api-layout)
+set_tests_properties(diagnostics_api_layout PROPERTIES
+  TIMEOUT 30
+  PASS_REGULAR_EXPRESSION "DIAGNOSTICS_API_LAYOUT_PASS"
+)
+add_test(NAME diagnostics_first_fault COMMAND diagnostics --case=first-fault)
+set_tests_properties(diagnostics_first_fault PROPERTIES
+  TIMEOUT 30
+  PASS_REGULAR_EXPRESSION "DIAGNOSTICS_FIRST_FAULT_PASS"
+)
+add_test(NAME diagnostics_wrong_stop_site
+  COMMAND diagnostics --case=wrong-stop-site)
+set_tests_properties(diagnostics_wrong_stop_site PROPERTIES
+  TIMEOUT 30
+  PASS_REGULAR_EXPRESSION "DIAGNOSTICS_WRONG_STOP_SITE_PASS"
+)
+add_test(NAME diagnostics_missing_capture
+  COMMAND diagnostics --case=missing-capture)
+set_tests_properties(diagnostics_missing_capture PROPERTIES
+  TIMEOUT 30
+  PASS_REGULAR_EXPRESSION "DIAGNOSTICS_MISSING_CAPTURE_PASS"
+)
+add_test(NAME diagnostics_ring_wrap
+  COMMAND diagnostics --case=ring-wrap)
+set_tests_properties(diagnostics_ring_wrap PROPERTIES
+  TIMEOUT 30
+  PASS_REGULAR_EXPRESSION "DIAGNOSTICS_RING_WRAP_PASS"
+)
+add_test(NAME diagnostics_overflow_sequence
+  COMMAND diagnostics --case=overflow-sequence)
+set_tests_properties(diagnostics_overflow_sequence PROPERTIES
+  TIMEOUT 30
+  PASS_REGULAR_EXPRESSION "DIAGNOSTICS_OVERFLOW_SEQUENCE_PASS"
+)
+add_test(NAME diagnostics_canary_bounds
+  COMMAND diagnostics --case=canary-bounds)
+set_tests_properties(diagnostics_canary_bounds PROPERTIES
+  TIMEOUT 30
+  PASS_REGULAR_EXPRESSION "DIAGNOSTICS_CANARY_BOUNDS_PASS"
+)
+add_test(NAME diagnostics_bit_identity
+  COMMAND diagnostics --case=bit-identity)
+set_tests_properties(diagnostics_bit_identity PROPERTIES
+  TIMEOUT 30
+  PASS_REGULAR_EXPRESSION "DIAGNOSTICS_BIT_IDENTITY_PASS"
+)
+add_test(NAME diagnostics_snapshot_isolation
+  COMMAND diagnostics --case=snapshot-isolation)
+set_tests_properties(diagnostics_snapshot_isolation PROPERTIES
+  TIMEOUT 30
+  PASS_REGULAR_EXPRESSION "DIAGNOSTICS_SNAPSHOT_ISOLATION_PASS"
+)
+add_test(NAME diagnostics_no_allocation
+  COMMAND diagnostics --case=no-allocation)
+set_tests_properties(diagnostics_no_allocation PROPERTIES
+  TIMEOUT 30
+  PASS_REGULAR_EXPRESSION "DIAGNOSTICS_NO_ALLOCATION_PASS"
+)
+
 add_executable(snapshot_codec unit/test_snapshot_codec.c)
 set_target_properties(snapshot_codec PROPERTIES
   C_STANDARD 17
@@ -949,5 +1018,93 @@ twx_enable_test_sanitizers(diagnostic_perf)
 if(WIN32)
   target_link_libraries(diagnostic_perf PRIVATE Psapi)
 endif()
+
+# --- missingno pinned external self-test cross-check (EVID-06) -------------
+add_executable(missingno_selftest machine/test_missingno_selftest.c)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/machine/test_missingno_selftest.c"
+  "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/missingno/manifest.cmake")
+set_target_properties(missingno_selftest PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO)
+target_link_libraries(missingno_selftest PRIVATE twentysixhundo::core)
+twx_enable_test_sanitizers(missingno_selftest)
+
+set(TWX_MISSINGNO_ADMISSION_DIR
+  "${CMAKE_CURRENT_BINARY_DIR}/missingno-admission")
+set(TWX_MISSINGNO_RUNTIME_MANIFEST
+  "${TWX_MISSINGNO_ADMISSION_DIR}/runtime-manifest.txt")
+add_test(NAME missingno_admission
+  COMMAND "${CMAKE_COMMAND}"
+    "-DTWX_MISSINGNO_FIXTURE_DIR=${PROJECT_SOURCE_DIR}/tests/fixtures/missingno"
+    "-DTWX_MISSINGNO_WORK_DIR=${TWX_MISSINGNO_ADMISSION_DIR}"
+    "-DTWX_DASM_ARCHIVE=${TWX_DASM_ARCHIVE}"
+    "-DTWX_DASM_EXECUTABLE=${TWX_GAME2048_TOOL}"
+    -P "${PROJECT_SOURCE_DIR}/scripts/missingno-admission.cmake")
+set_tests_properties(missingno_admission PROPERTIES
+  TIMEOUT 180
+  FIXTURES_SETUP twx_missingno_admitted
+  PASS_REGULAR_EXPRESSION "MISSINGNO_ADMISSION_OK tests=14 selected=14([^0-9]|$)")
+
+add_test(NAME missingno_selftest COMMAND missingno_selftest)
+set_tests_properties(missingno_selftest PROPERTIES
+  TIMEOUT 180
+  FIXTURES_REQUIRED twx_missingno_admitted
+  ENVIRONMENT "TWX_MISSINGNO_MANIFEST=${TWX_MISSINGNO_RUNTIME_MANIFEST}"
+  PASS_REGULAR_EXPRESSION "MISSINGNO_SELFTEST_PASS tests=14 selected=14([^0-9]|$)")
+
+add_test(NAME missingno_manifest_verify
+  COMMAND "${CMAKE_COMMAND}"
+    -DTWX_MISSINGNO_MODE=subset
+    "-DTWX_MISSINGNO_MANIFEST=${PROJECT_SOURCE_DIR}/tests/fixtures/missingno/manifest.cmake"
+    "-DTWX_MISSINGNO_FIXTURE_DIR=${PROJECT_SOURCE_DIR}/tests/fixtures/missingno"
+    -P "${PROJECT_SOURCE_DIR}/scripts/missingno-verify.cmake")
+set_tests_properties(missingno_manifest_verify PROPERTIES
+  TIMEOUT 60
+  FIXTURES_SETUP twx_missingno_manifest_verified
+  PASS_REGULAR_EXPRESSION "MISSINGNO_VERIFY_SUBSET_OK files=19([^0-9]|$)")
+
+set(TWX_MISSINGNO_CONTROL_ROOT
+  "${CMAKE_CURRENT_BINARY_DIR}/missingno-controls")
+function(twx_add_missingno_manifest_control TEST_NAME CASE)
+  add_test(NAME ${TEST_NAME}
+    COMMAND "${CMAKE_COMMAND}"
+      "-DTWX_MISSINGNO_CONTROL=${CASE}"
+      "-DTWX_MISSINGNO_CONTROL_ROOT=${TWX_MISSINGNO_CONTROL_ROOT}"
+      "-DTWX_MISSINGNO_SCRIPTS=${PROJECT_SOURCE_DIR}/scripts"
+      "-DTWX_MISSINGNO_FIXTURE_SRC=${PROJECT_SOURCE_DIR}/tests/fixtures/missingno"
+      -P "${PROJECT_SOURCE_DIR}/tests/missingno_controls.cmake")
+  set_tests_properties(${TEST_NAME} PROPERTIES
+    TIMEOUT 60
+    PASS_REGULAR_EXPRESSION "MISSINGNO_CONTROL_OK ${CASE}"
+    FAIL_REGULAR_EXPRESSION "MISSINGNO_CONTROL_(UNEXPECTED_SUCCESS|WRONG_CODE)")
+endfunction()
+twx_add_missingno_manifest_control(missingno_manifest_wrong_digest manifest-wrong-digest)
+twx_add_missingno_manifest_control(missingno_manifest_missing_file manifest-missing-file)
+twx_add_missingno_manifest_control(missingno_manifest_extra_file manifest-extra-file)
+twx_add_missingno_manifest_control(missingno_license_altered license-altered)
+twx_add_missingno_manifest_control(missingno_notice_missing notice-missing)
+twx_add_missingno_manifest_control(missingno_notice_private notice-private)
+twx_add_missingno_manifest_control(missingno_screenshot_rejected screenshot-rejected)
+
+function(twx_add_missingno_selftest_control TEST_NAME CASE DIAGNOSTIC)
+  add_test(NAME ${TEST_NAME} COMMAND missingno_selftest --control ${CASE})
+  set_tests_properties(${TEST_NAME} PROPERTIES
+    TIMEOUT 180
+    FIXTURES_REQUIRED twx_missingno_admitted
+    ENVIRONMENT "TWX_MISSINGNO_MANIFEST=${TWX_MISSINGNO_RUNTIME_MANIFEST}"
+    PASS_REGULAR_EXPRESSION "${DIAGNOSTIC}")
+endfunction()
+twx_add_missingno_selftest_control(missingno_selftest_wrong_verdict
+  wrong-verdict "ORACLE_MISMATCH: missingno verdict")
+twx_add_missingno_selftest_control(missingno_selftest_missing_image
+  missing-image "CONTENT_INPUT_FAILURE: missingno image missing")
+twx_add_missingno_selftest_control(missingno_selftest_bad_digest
+  bad-digest "CONTENT_INPUT_FAILURE: missingno image digest")
+twx_add_missingno_selftest_control(missingno_selftest_no_progress
+  no-progress "ORACLE_MISMATCH: no progress")
+twx_add_missingno_selftest_control(missingno_selftest_unsupported_stop
+  unsupported-stop "ORACLE_MISMATCH: unsupported stop")
 
 add_subdirectory(oracle)

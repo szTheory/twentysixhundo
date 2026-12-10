@@ -88,8 +88,10 @@ static const uint8_t format3_object_golden[TWX_SNAPSHOT_V3_SIZE] = {
  * the dedicated latch bytes so the encoder fixed point holds, new graphics
  * 0x5a/0x0f), ball state (phase 150, motion 2, delay 1, direction 1), ball
  * enables 0x02/0x03, the full fifteen-bit collision mask 0x7fff and the
- * 76-clock HBLANK comb. Bytes 293/372 and 298/373 mirror each other because
- * the encoder writes old_graphics to both places. */
+ * 76-clock HBLANK comb. The matching GRP0/GRP1/ENABL register bytes at absolute
+ * offsets 231/232/235 are 0x5a/0x0f/0x02 so the Color new-latch mirror rule
+ * holds. Bytes 293/372 and 298/373 mirror each other because the encoder writes
+ * old_graphics to both places. */
 static const uint8_t format4_full_golden[TWX_SNAPSHOT_V4_SIZE] = {
     [0] = 'T', [1] = 'W', [2] = 'X', [3] = 'S',
     [4] = 'T', [5] = 'A', [6] = 'T', [7] = 'E',
@@ -110,6 +112,7 @@ static const uint8_t format4_full_golden[TWX_SNAPSHOT_V4_SIZE] = {
     [292] = 100, [293] = 0x3c, [294] = 3, [295] = 1, [296] = 1,
     [297] = 40, [298] = 0x66, [299] = 2, [300] = 0, [301] = 0,
     [306] = 0x24,
+    [231] = 0x5a, [232] = 0x0f, [235] = 0x02, /* GRP0, GRP1, ENABL */
     [372] = 0x3c, [373] = 0x66,
     [382] = 150, [383] = 2, [384] = 1, [385] = 1,
     [386] = 0x5a, [387] = 0x0f,
@@ -431,7 +434,11 @@ static const invalid_case invalid_snapshot_cases[] = {
     ONE("collision mask bit fifteen", 391, 0x80),
     ONE("hblank comb below range", 392, 67),
     ONE("hblank comb above range", 392, 69),
-    ONE("format four payload extent", 28, 0x48)
+    ONE("format four payload extent", 28, 0x48),
+    ONE("diagnostic collision latches clear", 390, 1),
+    ONE("diagnostic comb at rest", 392, 76),
+    ONE("diagnostic player zero new graphics clear", 386, 1),
+    ONE("diagnostic player one new graphics clear", 387, 1)
 };
 
 #undef ONE
@@ -974,6 +981,12 @@ static int case_color_scalar_domains(void)
         {"color ball motion delay range", {{384, 4}}, 1u,
          TWX_SNAPSHOT_RESULT_INVALID},
         {"color ball direction range", {{385, 2}}, 1u,
+         TWX_SNAPSHOT_RESULT_INVALID},
+        {"color collision mask bit fifteen", {{391, 0x80}}, 1u,
+         TWX_SNAPSHOT_RESULT_INVALID},
+        {"color hblank comb below range", {{392, 67}}, 1u,
+         TWX_SNAPSHOT_RESULT_INVALID},
+        {"color hblank comb above range", {{392, 69}}, 1u,
          TWX_SNAPSHOT_RESULT_INVALID}
     };
     static const uint8_t supported_modes[] = {1u, 8u};
@@ -1004,6 +1017,55 @@ static int case_color_scalar_domains(void)
         if (!expect_decode_result_unchanged(test->name, target, offered,
                                             sizeof(offered), test->expected))
             goto done;
+    }
+
+    /* The Color new-graphics and ball-new-enable latches must mirror their raw
+     * registers; a crafted record that breaks either mirror is refused
+     * atomically. format4_full_golden is a hand-built Color record whose
+     * latches and registers agree after the Phase 27 update. The register-side
+     * edits prove the equality is symmetric, and the player-one control covers
+     * the second player. */
+    (void)memcpy(offered, format4_full_golden, sizeof(offered));
+    offered[386] = 0x5bu; /* differs from GRP0 0x5a */
+    if (!expect_decode_result_unchanged("color new graphics mirrors GRP0",
+                                        target, offered, sizeof(offered),
+                                        TWX_SNAPSHOT_RESULT_INVALID)) {
+        goto done;
+    }
+    (void)memcpy(offered, format4_full_golden, sizeof(offered));
+    offered[387] = 0x00u; /* differs from GRP1 0x0f */
+    if (!expect_decode_result_unchanged(
+            "color player one new graphics mirrors GRP1", target, offered,
+            sizeof(offered), TWX_SNAPSHOT_RESULT_INVALID)) {
+        goto done;
+    }
+    (void)memcpy(offered, format4_full_golden, sizeof(offered));
+    offered[388] = 0x03u; /* differs from ENABL 0x02 */
+    if (!expect_decode_result_unchanged("color ball new enable mirrors ENABL",
+                                        target, offered, sizeof(offered),
+                                        TWX_SNAPSHOT_RESULT_INVALID)) {
+        goto done;
+    }
+    (void)memcpy(offered, format4_full_golden, sizeof(offered));
+    offered[231] = 0x00u; /* GRP0 no longer equals latch 0x5a */
+    if (!expect_decode_result_unchanged(
+            "color GRP0 register mirrors new graphics", target, offered,
+            sizeof(offered), TWX_SNAPSHOT_RESULT_INVALID)) {
+        goto done;
+    }
+    (void)memcpy(offered, format4_full_golden, sizeof(offered));
+    offered[232] = 0x00u; /* GRP1 no longer equals latch 0x0f */
+    if (!expect_decode_result_unchanged(
+            "color GRP1 register mirrors new graphics", target, offered,
+            sizeof(offered), TWX_SNAPSHOT_RESULT_INVALID)) {
+        goto done;
+    }
+    (void)memcpy(offered, format4_full_golden, sizeof(offered));
+    offered[235] = 0x00u; /* ENABL no longer equals latch 0x02 */
+    if (!expect_decode_result_unchanged(
+            "color ENABL register mirrors new enable", target, offered,
+            sizeof(offered), TWX_SNAPSHOT_RESULT_INVALID)) {
+        goto done;
     }
 
     (void)memcpy(offered, base, sizeof(offered));

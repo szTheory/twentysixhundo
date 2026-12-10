@@ -1343,6 +1343,218 @@ static const uint8_t edge_target[] = {
 };
 static const uint8_t edge_reset_vector[] = {0x00u, 0xf0u};
 
+/* Object probe: a project-authored 4 KiB unbanked guest that drives every
+ * required TIA object family through public state and records the results in
+ * RIOT RAM $80-$9F plus the $A0 completion marker.
+ *
+ * Every byte below is authored here. No assembler output and no emulator
+ * output contributes to the image. The observation schedule is line-scripted:
+ * each script begins with a zero-page STA WSYNC; after the release at the next
+ * line's H=0 edge the j-th post-release CPU cycle completes at H=3*(j-1), so a
+ * store's write commits on its last cycle. Blank-armed RESP/RESM/RESBL writes
+ * therefore land at x=3 (player) and x=2 (missile/ball); two early HMOVEs
+ * (HMM0=$80) move M0 right by 8 clocks each to x=18; the legal mid-line GRP0
+ * write is padded to commit at H=75 (x=7). The frame loop then publishes a
+ * stable 262-line picture (3 VSYNC + 38 VBLANK + 192 visible + 29 overscan)
+ * with a single P0 block at x=3-10 in COLUP0 over the black background.
+ *
+ * The expected RAM cells and raw A/V anchors are authored independently in
+ * tests/fixtures/tia_object_probe_expectations.h. The scripts are ordered so
+ * that the header's line constants match: line 1 is the combed HMOVE line,
+ * line 4 the first-pixel line, line 20 the copy line, line 64 the mid-line
+ * write, line 85 normal priority, line 86 PFP, line 88 score, line 89 marker.
+ */
+static const uint8_t op_setup[] = {
+    0xa9u, 0x1eu, 0x85u, 0x06u, /* LDA #$1E; STA COLUP0 */
+    0xa9u, 0x2eu, 0x85u, 0x07u, /* LDA #$2E; STA COLUP1 */
+    0xa9u, 0x3eu, 0x85u, 0x08u, /* LDA #$3E; STA COLUPF */
+    0xa9u, 0x00u, 0x85u, 0x09u, /* LDA #$00; STA COLUBK */
+    0xa9u, 0x80u, 0x85u, 0x22u, /* LDA #$80; STA HMM0 */
+    0xa9u, 0x02u, 0x85u, 0x1du, /* LDA #$02; STA ENAM0 */
+    0xa9u, 0x00u, 0x85u, 0x1bu, /* LDA #$00; STA GRP0 */
+    0x85u, 0x1cu,              /* STA GRP1 */
+    0x85u, 0x04u,              /* STA NUSIZ0 */
+    0x85u, 0x05u,              /* STA NUSIZ1 */
+    0x85u, 0x0au,              /* STA CTRLPF */
+    0x85u, 0x0du,              /* STA PF0 */
+    0x85u, 0x0eu,              /* STA PF1 */
+    0x85u, 0x0fu,              /* STA PF2 */
+    0x85u, 0x01u               /* STA VBLANK */
+};
+static const uint8_t op_s1[] = {
+    0x85u, 0x02u, 0xa9u, 0x00u, 0x85u, 0x12u, 0x85u, 0x2au
+};
+static const uint8_t op_s2[] = {0x85u, 0x02u, 0x85u, 0x2au};
+static const uint8_t op_s3[] = {
+    0x85u, 0x02u, 0xa9u, 0xffu, 0x85u, 0x1bu
+};
+static const uint8_t op_copy_line[] = {
+    0x85u, 0x02u, 0xa9u, 0x00u, 0x85u, 0x1du, 0xa9u, 0x01u, 0x85u, 0x04u,
+    0x85u, 0x10u
+};
+static const uint8_t op_a0[] = {
+    0x85u, 0x02u, 0x85u, 0x2cu, 0xa9u, 0x00u, 0x85u, 0x1du, 0xa9u, 0x80u,
+    0x85u, 0x1bu, 0x85u, 0x1cu
+};
+static const uint8_t op_a1[] = {
+    0x85u, 0x02u, 0xa9u, 0x00u, 0x85u, 0x04u, 0x85u, 0x05u, 0x85u, 0x0cu
+};
+static const uint8_t op_a2[] = {
+    0x85u, 0x02u, 0x85u, 0x2cu, 0xa9u, 0x00u, 0x85u, 0x0bu, 0x85u, 0x10u,
+    0x85u, 0x11u
+};
+static const uint8_t op_a3[] = {
+    0x85u, 0x02u, 0x85u, 0x2cu, 0xa9u, 0x08u, 0x85u, 0x0bu, 0x85u, 0x10u,
+    0x85u, 0x11u
+};
+static const uint8_t op_read_cxppmm[] = {0x85u, 0x02u, 0xa5u, 0x37u, 0x85u};
+static const uint8_t op_v0[] = {
+    0x85u, 0x02u, 0x85u, 0x2cu, 0xa9u, 0x00u, 0x85u, 0x1bu, 0x85u, 0x1cu,
+    0x85u, 0x26u, 0x85u, 0x1du, 0x85u, 0x0bu, 0x85u, 0x0cu
+};
+static const uint8_t op_v1[] = {
+    0x85u, 0x02u, 0xa9u, 0x30u, 0x85u, 0x0au, 0xa9u, 0x02u, 0x85u, 0x1fu,
+    0xa9u, 0x01u, 0x85u, 0x26u
+};
+static const uint8_t op_v2[] = {
+    0x85u, 0x02u, 0xa9u, 0xffu, 0x85u, 0x1cu, 0x85u, 0x10u, 0x85u, 0x11u
+};
+static const uint8_t op_read_cxp1fb[] = {0x85u, 0x02u, 0xa5u, 0x33u, 0x85u};
+static const uint8_t op_v4[] = {
+    0x85u, 0x02u, 0xa9u, 0x00u, 0x85u, 0x1bu
+};
+static const uint8_t op_v6[] = {
+    0x85u, 0x02u, 0x85u, 0x2cu, 0xa9u, 0x00u, 0x85u, 0x26u, 0x85u, 0x1bu,
+    0x85u, 0x1cu, 0xa9u, 0x01u, 0x85u, 0x25u
+};
+static const uint8_t op_v7[] = {
+    0x85u, 0x02u, 0xa9u, 0xffu, 0x85u, 0x1bu, 0x85u, 0x10u, 0x85u, 0x11u
+};
+static const uint8_t op_read_cxp0fb[] = {0x85u, 0x02u, 0xa5u, 0x32u, 0x85u};
+static const uint8_t op_v9[] = {
+    0x85u, 0x02u, 0xa9u, 0x00u, 0x85u, 0x1cu
+};
+static const uint8_t op_v14[] = {
+    0x85u, 0x02u, 0xa9u, 0x00u, 0x85u, 0x1cu
+};
+static const uint8_t op_v11[] = {
+    0x85u, 0x02u, 0x85u, 0x2cu, 0xa9u, 0x01u, 0x85u, 0x27u, 0xa9u, 0x00u,
+    0x85u, 0x25u, 0x85u, 0x1fu, 0x85u, 0x1bu, 0x85u, 0x1cu
+};
+static const uint8_t op_v12[] = {
+    0x85u, 0x02u, 0xa9u, 0x02u, 0x85u, 0x1fu, 0xa9u, 0xffu, 0x85u, 0x1bu,
+    0x85u, 0x10u, 0x85u, 0x11u
+};
+static const uint8_t op_w0[] = {
+    0x85u, 0x02u, 0xa9u, 0x00u, 0x85u, 0x27u, 0x85u, 0x1fu, 0x85u, 0x1bu,
+    0x85u, 0x1cu, 0x85u, 0x0du
+};
+static const uint8_t op_w1[] = {
+    0x85u, 0x02u, 0xa9u, 0x40u, 0x85u, 0x0eu, 0xa9u, 0x00u, 0x85u, 0x0fu,
+    0x85u, 0x0bu
+};
+static const uint8_t op_w2[] = {
+    0x85u, 0x02u, 0x85u, 0x0cu, 0xa9u, 0x02u, 0x85u, 0x1du, 0xa9u, 0x00u,
+    0x85u, 0x1eu
+};
+static const uint8_t op_read_cxm0fb[] = {0x85u, 0x02u, 0xa5u, 0x34u, 0x85u};
+static const uint8_t op_b0[] = {
+    0x85u, 0x02u, 0xa9u, 0x00u, 0x85u, 0x0eu, 0xa9u, 0x20u, 0x85u, 0x0du,
+    0xa9u, 0x00u, 0x85u, 0x1du, 0x85u, 0x1eu, 0xa9u, 0x02u, 0x85u, 0x1fu
+};
+static const uint8_t op_read_cxblpf[] = {0x85u, 0x02u, 0xa5u, 0x36u, 0x85u};
+static const uint8_t op_m0s[] = {
+    0x85u, 0x02u, 0xa9u, 0x00u, 0x85u, 0x1bu, 0x85u, 0x0eu, 0xa9u, 0x40u,
+    0x85u, 0x0du, 0x85u, 0x1fu
+};
+static const uint8_t op_m0w[] = {
+    0x85u, 0x02u, 0x85u, 0x10u,
+    0xeau, 0xeau, 0xeau, 0xeau, 0xeau, 0xeau, 0xeau, 0xeau, 0xeau,
+    0xa9u, 0xffu, 0x85u, 0x1bu
+};
+static const uint8_t op_m1s[] = {
+    0x85u, 0x02u, 0xa9u, 0xffu, 0x85u, 0x1bu, 0xa9u, 0x00u, 0x85u, 0x0eu,
+    0xa9u, 0x20u, 0x85u, 0x0du
+};
+static const uint8_t op_m1w[] = {
+    0x85u, 0x02u, 0x85u, 0x2cu, 0x85u, 0x10u,
+    0xeau, 0xeau, 0xeau, 0xeau, 0xeau, 0xeau,
+    0xa5u, 0x80u, 0xa9u, 0x00u, 0x85u, 0x1bu
+};
+static const uint8_t op_h1[] = {
+    0x85u, 0x02u, 0x85u, 0x2bu, 0x85u, 0x2au, 0xa9u, 0x01u, 0x85u, 0x04u
+};
+static const uint8_t op_h2[] = {
+    0x85u, 0x02u, 0xa9u, 0x02u, 0x85u, 0x1du, 0xa9u, 0xffu, 0x85u, 0x1bu,
+    0x85u, 0x10u
+};
+static const uint8_t op_read_cxm0p[] = {0x85u, 0x02u, 0xa5u, 0x30u, 0x85u};
+static const uint8_t op_p0[] = {
+    0x85u, 0x02u, 0x85u, 0x2cu, 0xa9u, 0x00u, 0x85u, 0x1du, 0x85u, 0x1eu,
+    0x85u, 0x04u, 0x85u, 0x05u
+};
+static const uint8_t op_p1[] = {
+    0x85u, 0x02u, 0xa9u, 0xffu, 0x85u, 0x1bu, 0x85u, 0x1cu, 0x85u, 0x10u,
+    0x85u, 0x11u
+};
+static const uint8_t op_m0[] = {
+    0x85u, 0x02u, 0x85u, 0x2cu, 0xa9u, 0x00u, 0x85u, 0x1bu, 0x85u, 0x1cu,
+    0xa9u, 0x02u, 0x85u, 0x1du
+};
+static const uint8_t op_m1[] = {
+    0x85u, 0x02u, 0x85u, 0x1eu, 0x85u, 0x12u, 0x85u, 0x13u
+};
+static const uint8_t op_rs0[] = {
+    0x85u, 0x02u, 0x85u, 0x2cu, 0xa9u, 0x02u, 0x85u, 0x28u, 0xa9u, 0x02u,
+    0x85u, 0x1du, 0x85u, 0x1eu, 0x85u, 0x13u
+};
+static const uint8_t op_x0[] = {
+    0x85u, 0x02u, 0x85u, 0x2cu, 0xa9u, 0xffu, 0x85u, 0x1bu, 0x85u, 0x1cu,
+    0x85u, 0x10u, 0x85u, 0x11u
+};
+static const uint8_t op_x1[] = {
+    0x85u, 0x02u, 0x85u, 0x2cu, 0xa9u, 0x00u, 0x85u, 0x1bu, 0x85u, 0x1cu
+};
+static const uint8_t op_z0[] = {0x85u, 0x02u, 0x85u, 0x2cu};
+static const uint8_t op_nrm[] = {
+    0x85u, 0x02u, 0xa9u, 0x00u, 0x85u, 0x0au, 0x85u, 0x0du, 0xa9u, 0xffu,
+    0x85u, 0x1bu, 0x85u, 0x1cu
+};
+static const uint8_t op_pfp[] = {
+    0x85u, 0x02u, 0xa9u, 0x04u, 0x85u, 0x0au, 0xa9u, 0x10u, 0x85u, 0x0du
+};
+static const uint8_t op_score_setup[] = {
+    0x85u, 0x02u, 0xa9u, 0x02u, 0x85u, 0x0au, 0xa9u, 0x10u, 0x85u, 0x0du
+};
+static const uint8_t op_score_pos[] = {0x85u, 0x02u, 0x85u, 0x10u, 0x85u, 0x11u};
+static const uint8_t op_marker[] = {
+    0x85u, 0x02u, 0xa9u, 0xa5u, 0x85u, 0xa0u
+};
+static const uint8_t op_picture_setup[] = {
+    0xa9u, 0xffu, 0x85u, 0x1bu, /* LDA #$FF; STA GRP0 */
+    0xa9u, 0x00u,              /* LDA #$00 */
+    0x85u, 0x1cu,              /* STA GRP1 */
+    0x85u, 0x0du,              /* STA PF0 */
+    0x85u, 0x0eu,              /* STA PF1 */
+    0x85u, 0x0fu,              /* STA PF2 */
+    0x85u, 0x0au,              /* STA CTRLPF */
+    0x85u, 0x04u,              /* STA NUSIZ0 */
+    0x85u, 0x05u,              /* STA NUSIZ1 */
+    0x85u, 0x1du,              /* STA ENAM0 */
+    0x85u, 0x1eu,              /* STA ENAM1 */
+    0x85u, 0x12u,              /* STA RESM0 */
+    0x85u, 0x13u,              /* STA RESM1 */
+    0x85u, 0x28u,              /* STA RESMP0 */
+    0x85u, 0x29u,              /* STA RESMP1 */
+    0x85u, 0x0bu,              /* STA REFP0 */
+    0x85u, 0x0cu,              /* STA REFP1 */
+    0x85u, 0x25u,              /* STA VDELP0 */
+    0x85u, 0x26u,              /* STA VDELP1 */
+    0x85u, 0x27u,              /* STA VDELBL */
+    0x85u, 0x01u               /* STA VBLANK */
+};
+static const uint8_t object_probe_reset_vector[] = {0x00u, 0xf0u};
+
 /* Fragments are bound-checked against the vector bytes and overlap-checked
  * before any copy; the vectors are written last. */
 static int make_edge_image(uint8_t image[TWX_FIXTURE_ROM_SIZE])
@@ -1387,6 +1599,182 @@ static int make_edge_image(uint8_t image[TWX_FIXTURE_ROM_SIZE])
     return 1;
 }
 
+/* The 4 KiB unbanked object probe uses the same bounded fragment contract as
+ * the edge image: subtraction-based bounds checks against the vector bytes,
+ * half-open overlap checks, an $EA fill, fragment copies, and the reset vector
+ * written last. The guest is authored, not assembled or captured. */
+static int make_object_probe_image(uint8_t image[TWX_FIXTURE_ROM_SIZE])
+{
+    uint8_t program[TWX_FIXTURE_ROM_SIZE];
+    size_t length = 0u;
+    size_t frame_offset;
+    size_t index;
+    size_t other;
+    twx_stack_fragment fragments[1];
+
+#define OP_EMIT(bytes) \
+    do { \
+        if (!emit_bytes(program, sizeof(program), &length, (bytes), \
+                        sizeof(bytes))) { \
+            return 0; \
+        } \
+    } while (0)
+#define OP_EMIT_READ(base, address) \
+    do { \
+        uint8_t op_read_address[1] = {(uint8_t)(address)}; \
+        OP_EMIT(base); \
+        OP_EMIT(op_read_address); \
+    } while (0)
+
+    OP_EMIT(op_setup);
+    OP_EMIT(op_s1);
+    OP_EMIT(op_s2);
+    OP_EMIT(op_s3);
+    for (index = 0u; index < 8u; index++) {
+        uint8_t nusiz_setup[10] = {
+            0x85u, 0x02u, 0x85u, 0x2cu, 0xa9u,
+            (uint8_t)(0x10u | index), 0x85u, 0x04u, 0x85u, 0x10u
+        };
+        uint8_t nusiz_read[6] = {
+            0x85u, 0x02u, 0xa5u, 0x30u, 0x85u,
+            (uint8_t)(0x80u + index)
+        };
+        OP_EMIT(nusiz_setup);
+        OP_EMIT(nusiz_read);
+    }
+    OP_EMIT(op_copy_line);
+    OP_EMIT(op_a0);
+    OP_EMIT(op_a1);
+    OP_EMIT(op_a2);
+    OP_EMIT_READ(op_read_cxppmm, 0x88u);
+    OP_EMIT(op_a3);
+    OP_EMIT_READ(op_read_cxppmm, 0x89u);
+    OP_EMIT(op_v0);
+    OP_EMIT(op_v1);
+    OP_EMIT(op_v2);
+    OP_EMIT_READ(op_read_cxp1fb, 0x8au);
+    OP_EMIT(op_v4);
+    OP_EMIT_READ(op_read_cxp1fb, 0x8bu);
+    OP_EMIT(op_v6);
+    OP_EMIT(op_v7);
+    OP_EMIT_READ(op_read_cxp0fb, 0x8cu);
+    OP_EMIT(op_v9);
+    OP_EMIT_READ(op_read_cxp0fb, 0x8du);
+    OP_EMIT(op_v11);
+    OP_EMIT(op_v12);
+    OP_EMIT_READ(op_read_cxp0fb, 0x8eu);
+    OP_EMIT(op_v14);
+    OP_EMIT_READ(op_read_cxp0fb, 0x8fu);
+    OP_EMIT(op_w0);
+    OP_EMIT(op_w1);
+    OP_EMIT(op_w2);
+    for (index = 0u; index < 4u; index++) {
+        uint8_t missile_width[8] = {
+            0x85u, 0x02u, 0x85u, 0x2cu, 0xa9u,
+            (uint8_t)(index << 4), 0x85u, 0x04u
+        };
+        OP_EMIT(missile_width);
+        OP_EMIT_READ(op_read_cxm0fb, 0x90u + index);
+    }
+    OP_EMIT(op_b0);
+    for (index = 0u; index < 4u; index++) {
+        uint8_t ball_width[10] = {
+            0x85u, 0x02u, 0x85u, 0x2cu, 0xa9u,
+            (uint8_t)(index << 4), 0x85u, 0x0au, 0x85u, 0x14u
+        };
+        OP_EMIT(ball_width);
+        OP_EMIT_READ(op_read_cxblpf, 0x94u + index);
+    }
+    OP_EMIT(op_m0s);
+    OP_EMIT(op_m0w);
+    OP_EMIT_READ(op_read_cxp0fb, 0x98u);
+    OP_EMIT(op_m1s);
+    OP_EMIT(op_m1w);
+    OP_EMIT_READ(op_read_cxp0fb, 0x99u);
+    OP_EMIT(op_h1);
+    OP_EMIT(op_h2);
+    OP_EMIT_READ(op_read_cxm0p, 0x9au);
+    OP_EMIT(op_p0);
+    OP_EMIT(op_p1);
+    OP_EMIT_READ(op_read_cxppmm, 0x9bu);
+    OP_EMIT(op_m0);
+    OP_EMIT(op_m1);
+    OP_EMIT_READ(op_read_cxppmm, 0x9cu);
+    OP_EMIT(op_rs0);
+    OP_EMIT_READ(op_read_cxppmm, 0x9du);
+    OP_EMIT(op_x0);
+    OP_EMIT(op_x1);
+    OP_EMIT_READ(op_read_cxppmm, 0x9eu);
+    OP_EMIT(op_z0);
+    OP_EMIT_READ(op_read_cxm0p, 0x9fu);
+    OP_EMIT(op_nrm);
+    OP_EMIT(op_pfp);
+    OP_EMIT(op_score_setup);
+    OP_EMIT(op_score_pos);
+    OP_EMIT(op_marker);
+    OP_EMIT(op_picture_setup);
+
+    /* Stable 262-line frame: 3 VSYNC + 38 VBLANK + 192 visible + 29
+     * overscan. Every visible line re-arms P0 at x=3 so the single P0 block
+     * at x=3-10 in COLUP0 is reproduced on all 192 rows. */
+    frame_offset = length;
+    {
+        static const uint8_t frame_head[] = {
+            0xa9u, 0x02u, 0x85u, 0x00u, /* LDA #$02; STA VSYNC */
+            0xa2u, 0x03u,              /* LDX #$03 */
+            0x85u, 0x02u, 0xcau, 0xd0u, 0xfbu, /* STA WSYNC; DEX; BNE */
+            0xa9u, 0x00u, 0x85u, 0x00u, /* LDA #$00; STA VSYNC */
+            0xa9u, 0x02u, 0x85u, 0x01u, /* LDA #$02; STA VBLANK */
+            0xa2u, 0x26u,              /* LDX #$26 (38) */
+            0x85u, 0x02u, 0xcau, 0xd0u, 0xfbu,
+            0xa9u, 0x00u, 0x85u, 0x01u, /* LDA #$00; STA VBLANK */
+            0xa2u, 0xc0u,              /* LDX #$C0 (192) */
+            0x85u, 0x02u, 0x85u, 0x10u, 0xcau, 0xd0u, 0xf9u,
+            0xa9u, 0x02u, 0x85u, 0x01u, /* LDA #$02; STA VBLANK */
+            0xa2u, 0x1du,              /* LDX #$1D (29) */
+            0x85u, 0x02u, 0xcau, 0xd0u, 0xfbu
+        };
+        uint8_t jump[3];
+        const uint16_t target = (uint16_t)(0xf000u + frame_offset);
+
+        OP_EMIT(frame_head);
+        jump[0] = 0x4cu;
+        jump[1] = (uint8_t)(target & 0xffu);
+        jump[2] = (uint8_t)(target >> 8);
+        OP_EMIT(jump);
+    }
+#undef OP_EMIT_READ
+#undef OP_EMIT
+
+    if (length == 0u || length > 0xffcu) {
+        return 0;
+    }
+    fragments[0].bytes = program;
+    fragments[0].offset = 0x000u;
+    fragments[0].length = length;
+    for (index = 0u; index < 1u; index++) {
+        if (fragments[index].bytes == NULL || fragments[index].length == 0u ||
+            fragments[index].offset >= 0xffcu ||
+            fragments[index].length > 0xffcu - fragments[index].offset) {
+            return 0;
+        }
+        for (other = index + 1u; other < 1u; other++) {
+            if (fragments[index].offset <
+                    fragments[other].offset + fragments[other].length &&
+                fragments[other].offset <
+                    fragments[index].offset + fragments[index].length) {
+                return 0;
+            }
+        }
+    }
+    (void)memset(image, 0xeau, TWX_FIXTURE_ROM_SIZE);
+    (void)memcpy(image + fragments[0].offset, fragments[0].bytes,
+                 fragments[0].length);
+    (void)memcpy(image + 0xffcu, object_probe_reset_vector,
+                 sizeof(object_probe_reset_vector));
+    return 1;
+}
+
 int main(int argc, char **argv)
 {
     uint8_t image[TWX_FIXTURE_MAX_IMAGE];
@@ -1419,6 +1807,7 @@ int main(int argc, char **argv)
                      "riot-ports-variant\nriot-timer\n"
                      "riot-timer-variant\ntimed-wsync\n"
                      "timed-wsync-variant\naudio\naudio-variant\nstack\nedge\n"
+                     "object-probe\n"
                      "f8-reset-any\nf8\nf6-reset-any\nf6\n"
                      "f4-reset-any\nf4\n");
         return 0;
@@ -1515,6 +1904,12 @@ int main(int argc, char **argv)
         layout = NULL;
     } else if (strcmp(argv[2], "edge") == 0) {
         if (!make_edge_image(image)) {
+            (void)fprintf(stderr, "diagnostic_recipe: invalid fixture layout\n");
+            return 1;
+        }
+        layout = NULL;
+    } else if (strcmp(argv[2], "object-probe") == 0) {
+        if (!make_object_probe_image(image)) {
             (void)fprintf(stderr, "diagnostic_recipe: invalid fixture layout\n");
             return 1;
         }

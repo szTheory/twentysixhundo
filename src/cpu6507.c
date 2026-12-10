@@ -604,6 +604,8 @@ static void mode_tick(twx_machine *machine, const cpu_entry *entry)
         machine->micro_op++;
         return;
     default:
+        twx_diagnostics_capture_stop(machine, TWX_DIAG_DOMAIN_CPU,
+                                     TWX_STOP_UNSUPPORTED_EXECUTION);
         machine->unsupported_execution = true;
         machine->cpu_stage = TWX_CPU_STOPPED;
         return;
@@ -906,6 +908,8 @@ static void control_tick(twx_machine *machine, const cpu_entry *entry)
         machine->micro_op++;
         return;
     default:
+        twx_diagnostics_capture_stop(machine, TWX_DIAG_DOMAIN_CPU,
+                                     TWX_STOP_UNSUPPORTED_EXECUTION);
         machine->unsupported_execution = true;
         machine->cpu_stage = TWX_CPU_STOPPED;
         return;
@@ -1285,6 +1289,8 @@ void twx_cpu_tick(twx_machine *machine)
             machine->cpu_stage = TWX_CPU_FETCH;
             break;
         default:
+            twx_diagnostics_capture_stop(machine, TWX_DIAG_DOMAIN_CPU,
+                                         TWX_STOP_UNSUPPORTED_EXECUTION);
             machine->unsupported_execution = true;
             machine->cpu_stage = TWX_CPU_STOPPED;
             return;
@@ -1298,6 +1304,8 @@ void twx_cpu_tick(twx_machine *machine)
         machine->program_counter++;
         machine->micro_op = 0u;
         if (!opcode_supported(machine->opcode)) {
+            twx_diagnostics_capture_stop(machine, TWX_DIAG_DOMAIN_CPU,
+                                         TWX_STOP_UNSUPPORTED_EXECUTION);
             machine->unsupported_execution = true;
             machine->cpu_stage = TWX_CPU_STOPPED;
         } else {
@@ -1333,6 +1341,8 @@ void twx_cpu_tick(twx_machine *machine)
             }
             return;
         default:
+            twx_diagnostics_capture_stop(machine, TWX_DIAG_DOMAIN_CPU,
+                                         TWX_STOP_UNSUPPORTED_EXECUTION);
             machine->unsupported_execution = true;
             machine->cpu_stage = TWX_CPU_STOPPED;
             return;

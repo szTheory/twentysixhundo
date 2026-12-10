@@ -21,15 +21,31 @@ artifact hashes and the admitted fixture hashes before cleanup.
 | CMake / CTest | 4.4.3 / 4.4.3 |
 | Generator / configuration | Unix Makefiles / Release |
 | Language mode | C17, required, extensions disabled; core and installed consumer compile commands checked |
-| Regular canonical inventory | 149 core + 120 installed-consumer and host lanes (97 consumer, 23 SDL3 host); all required lanes must execute and pass |
-| Sanitized canonical inventory | Same 149 core + 120 installed-consumer and host lanes, with the relocated consumers and host instrumented too |
-| Fixture inventory | The authored probe images (the fourteen original 4 KiB images, the stack and edge guests, and the F8, F6 and F4 probe images with their reset-any variants), the admitted 2048 image and the admitted 8 KiB F8 game image, each checked against `tests/fixtures/PROVENANCE.md` |
+| Regular canonical inventory | Required inventory for the next paired run (not yet observed): 182 required core lanes and 131 installed consumer and host lanes: 172 pre-Phase-26 core lanes plus 10 Phase 26 core lanes; 102 installed consumer lanes; 29 SDL3 host lanes (28 pre-Phase-26 plus one Phase 26 host lane); all required lanes must execute and pass |
+| Sanitized canonical inventory | Same required inventory for the next paired run (182 core lanes and 131 installed consumer and host lanes), with the relocated consumers and host instrumented too |
+| Fixture inventory | The 23 authored probe images (the fourteen original 4 KiB images, the stack, edge and object-probe guests, and the F8, F6 and F4 probe images with their reset-any variants), the admitted 2048 image, the two finite scenario images, the admitted 8 KiB F8 game image, and the pinned missingno MIT source subset with its 14 assembled RAM-verdict self-test images; the authored probes and admitted images are checked against `tests/fixtures/PROVENANCE.md` and the missingno subset against its manifest |
 | Host runtime | SDL SDK and runtime 3.4.10 with the dummy video and audio drivers; no window or audio device |
 | Core runtime dependencies | None |
+
+The core and installed additions are registered exactly once in the fail-closed inventory:
+the exact 182 core, 102 consumer and 29 SDL3 host entries match the committed
+manifest, no required lane is disabled, skipped or `WILL_FAIL`, and every host
+lane is matched to its own numbered marker row. The canonical check rejects a
+missing, extra, duplicated, disabled, skipped or inverted required lane before
+acceptance.
 
 The current exact run is recorded under "Current paired run" below. Sections
 after it that carry older artifact hashes and lane counts remain historical. The
 supported statement is limited to the current run and these local configurations.
+The 2026-12-08 paired run predates the fifteen Phase 24 core lanes and the
+nine Phase 24 installed lanes; its recorded 149/120 counts remain that run's
+observation. The 2026-12-10 pair predates the Phase 25 owner-launch host lane
+and the Phase 26 diagnostics lanes; its recorded 172/129 counts remain that
+run's observation (102 consumer and 27 SDL3 host lanes). The exact current
+inventory is 182 required core lanes and 131
+installed consumer and host lanes: 172 pre-Phase-26 core lanes plus 10 Phase 26
+core lanes, 102 installed consumer lanes unchanged, and 28 pre-Phase-26 SDL3
+host lanes plus one Phase 26 host lane.
 
 ## Candidate and unavailable environments
 
@@ -41,8 +57,8 @@ supported statement is limited to the current run and these local configurations
 | CMake 3.21 | Design floor; not executed | Configure, build, required tests and relocated consumer under exactly CMake/CTest 3.21 |
 | Remote CI | Unavailable; not configured or run | An authorized provider and an actual run of the same canonical command |
 | SDL versions other than 3.4.10 | Not run | Fresh canonical runs against each named SDL version, including the minimum claimed |
-| Real windows and audio devices | Not run | A human-observed or instrumented run on a named desktop with real devices; the automated lanes use only the dummy drivers |
-| Human perception of picture and sound | Not run | A recorded human review of the picture and sound of the game on a named host |
+| Real windows and audio devices | human_observed | A human-observed run on a named desktop with real devices, recorded in the [human observation attestation](human-observation-v0.7.md); the automated lanes use only the dummy drivers |
+| Human perception of picture and sound | human_observed | A recorded human review of the picture and sound of the game on a named host, recorded in the [human observation attestation](human-observation-v0.7.md) |
 | Other boards and titles | Not run | Evidence for any board or title beyond the unbanked 2 KiB and 4 KiB, F8, F6 and F4 images and the two admitted games |
 | Physical Atari hardware | Not part of this qualification | Separate hardware capture and comparison; model assumptions remain explicitly labeled |
 
@@ -64,45 +80,60 @@ Command, run in the background with the SDL dummy drivers and no window opened:
 
 | Field | Observed value |
 |---|---|
-| Run token | `2e3acfe90c2a98de609648ad`; bound 180 seconds per canonical run |
-| Date | 2026-12-08 (UTC) |
-| Source identity | Base commit `a006b2e48fa3a8c7d7c78e83502b59beb46514eb`; source tree SHA-256 `b64de2d25295eb91bde1fc73cc360cea2f36f5ba3f921472d3fd3b1579a9fd1d`, identical in both transcripts |
+| Run token | `1337e84033d03aae7e56b4aa`; bound 180 seconds per canonical run |
+| Date | 2026-12-10 (UTC) |
+| Source identity | Base commit `59e287f8c63491e3b718b128b4e2a3df9dd2c97c`; source tree SHA-256 `9af716317a5142979165e08e731c4251e8223a6b6c3c65a2f92c82e713212131`, identical in both transcripts |
 | Toolchain | CMake/CTest 4.4.3; AppleClang 21.0.0.21000101; Darwin/arm64; SDL 3.4.10 SDK/runtime; Unix Makefiles, Release, C17 |
 | Result lines | Both modes: `FULL_HOST_CHECK_PASSED`; outer driver: `QUALIFICATION_PASSED: regular and ASan+UBSan canonical runs`; exit status 0 |
-| Regular | 149/149 core lanes (4.20264 s CTest) and 120/120 installed consumer/host lanes (8.68967 s CTest); relocated consumer build 7.46192 s; whole mode 30.1688 s, 17% of its bound |
-| ASan + UBSan | 149/149 core lanes (18.4921 s CTest) and 120/120 installed consumer/host lanes (22.106 s CTest); relocated consumer build 11.4952 s; whole mode 64.3307 s, 36% of its bound; no sanitizer finding |
+| Regular | 172/172 core lanes (5.34 s CTest) and 129/129 installed consumer/host lanes (10.93 s CTest); relocated consumer build 11.5211 s; whole mode 39.5831 s, 22% of its bound |
+| ASan + UBSan | 172/172 core lanes (35.46 s CTest) and 129/129 installed consumer/host lanes (31.90 s CTest); relocated consumer build 15.012 s; whole mode 105.052 s, 58% of its bound; no sanitizer finding |
+| Artifact identities | Core archive `f427ad2a130a5e4c149ff4c6f4074bb29e05569a8b6c96b14834bf9783f3fcfe` (regular) and `3c29d2c0aa2fec955a7f467adc629e75dc10b47f650fa9e0c78d03e5fdc25b2c` (ASan+UBSan); relocated `twx_object_probe_consumer` `4c3447048dd0f84f666ef636ff187b34ec33e71ed34353c31ecba618dda57285` / `99ba6d60ed55f3cfd151a8ece32a866b4683bd7b958147b2fab6ae70adf3b6ba`; host `sdl3/twx_sdl3_object_picture` `5c04c5ce51a18850876440261f70d91d73333f2d85e52cdf8b5a25326b7acf61` / `0f076431ff4120e66532b85b078bb9538b85e7c036b27075e4c2c18855e69187`; the complete consumer and host set is in the retained transcripts |
+| Missingno cross-check | Admission and differential runner remain part of the core CTest total; all 14 selected RAM-verdict tests assembled twice offline and reached their own `$A5` verdict |
 | SDL output | SDL SDK/runtime 3.4.10; both video and audio used dummy drivers; `SDL3_DUMMY_READY` confirmed a hidden software renderer |
-| Transcripts | `regular.log` and `asan-ubsan.log` under `build/qualification-2e3acfe90c2a98de609648ad/`; per-mode build roots were removed by the driver |
+| Transcripts | `regular.log` and `asan-ubsan.log` under `build/qualification-1337e84033d03aae7e56b4aa/`; per-mode build roots were removed by the driver |
+
+This run supersedes the `686bbf692e6611272a1af2ff` pair. That earlier sanitized run
+emitted a recoverable UBSan shift diagnostic from `playfield_pixel` when a
+test-only machine skipped `twx_tia_restart`; the current source guards the decode
+at HBLANK and initializes that observer machine, and the current sanitized
+transcript contains no runtime-error line.
+
 
 The pair ran in the same Darwin/arm64 environment with one fresh core build and
 one relocated consumer build per mode. Each transcript records the same source
 base and source tree digest. The exact Beacon model, F6/F4 core routes, native
-consumer routes and mutations, and SDL3 positive routes and six controls passed
-in both modes. Both Beacon receipts report `boundary_controls=pass`: duplicate
-publication generations are rejected, complete PCM intervals at the cue start
-and exact end are included, and intervals crossing either boundary are excluded.
-The raster checker rejects unknown model colors, checks sample coordinates
-before readback, and requires each positive board receipt. Positive SDL routes
-run through a bounded wrapper that requires exit 0, exact board-specific stdout,
-and empty stderr; its classifier control rejects a nonzero exit even when stdout
-contains the matching success receipt.
+consumer routes and mutations, the Phase 24 object-probe and SDL3 object-picture
+lanes with their controls, the missingno admission and differential lanes, and
+the SDL3 positive routes and controls passed in both modes. Both Beacon receipts
+report `boundary_controls=pass`: duplicate publication generations are rejected,
+complete PCM intervals at the cue start and exact end are included, and intervals
+crossing either boundary are excluded. The raster checker rejects unknown model
+colors, checks sample coordinates before readback, and requires each positive
+board receipt. Positive SDL routes run through a bounded wrapper that requires
+exit 0, exact board-specific stdout, and empty stderr; its classifier control
+rejects a nonzero exit even when stdout contains the matching success receipt.
 Automated host evidence uses synthetic input and dummy software picture/audio
 output; it does not measure physical devices or subjective output.
 
+### Earlier stage breakdown (historical)
+
+The per-stage table below belongs to the superseded `686bbf692e6611272a1af2ff`
+run. The current run's per-stage timings are in its retained transcripts.
+
 | Observed qualification stage, seconds | Regular | ASan+UBSan |
 |---|---:|---:|
-| Fresh DASM provisioning and adversarial controls | 0.777818 | 0.825388 |
-| 2048 fixture admission | 0.0757677 | 0.0788491 |
-| Finite scenario admission | 0.100677 | 0.101364 |
-| F8 game admission | 0.050051 | 0.0538538 |
-| Beacon F6/16K admission | 0.13141 | 0.131605 |
-| Beacon F4/32K admission | 0.185677 | 0.187157 |
-| 24 core probe fixture generations, combined | 0.03189597 | 0.02967954 |
-| Core configure / build / CTest | 0.347439 / 5.79337 / 4.20264 | 0.448097 / 7.72917 / 18.4921 |
-| Core install / install relocation | 0.016782 / 0.00363942 | 0.0253531 / 0.00468008 |
-| External source, oracle and admitted fixture/image copies, six stages combined | 0.03267263 | 0.04139797 |
-| External consumer configure / build / CTest | 0.340088 / 7.46192 / 8.68967 | 0.511341 / 11.4952 / 22.106 |
-| Complete mode | 30.1688 | 64.3307 |
+| Fresh DASM provisioning and adversarial controls | 1.91755 | 0.944391 |
+| 2048 fixture admission | 0.142454 | 0.11076 |
+| Finite scenario admission | 0.175856 | 0.131219 |
+| F8 game admission | 0.0943687 | 0.0647793 |
+| Beacon F6/16K admission | 0.230576 | 0.174975 |
+| Beacon F4/32K admission | 0.309886 | 0.252117 |
+| 25 core probe fixture generations, combined | 0.05482391 | 0.03739641 |
+| Core configure / build / CTest | 0.573266 / 10.4475 / 8.39039 | 0.565338 / 10.8712 / 25.1048 |
+| Core install / install relocation | 0.0283588 / 0.00596704 | 0.0258282 / 0.00501079 |
+| External source, oracle and admitted fixture/image copies, six stages combined | 0.06208142 | 0.04941769 |
+| External consumer configure / build / CTest | 0.626232 / 11.8092 / 11.4764 | 0.549052 / 14.0929 / 31.2469 |
+| Complete mode | 50.1384 | 87.2431 |
 
 These are qualification pipeline costs, not emulator throughput. Per-mode
 totals include setup, compilation, checks and cleanup, and stayed below the
@@ -187,12 +218,30 @@ trigger. No matrix or timeout change was needed. The separate Release receipt
 without treating qualification time as runtime cost.
 
 Not run: other operating systems and compilers, the minimum supported CMake
-version, remote CI, physical Atari hardware, real windows and audio devices,
-human perception of picture and sound, SDL versions other than 3.4.10, and any
-board or title beyond those named above. Selected-cut continuation agreement
-establishes within-build model consistency; it does not establish original
-hardware accuracy, broader title/platform compatibility or cross-build gameplay
-identity. This record is limited to the two local configurations.
+version, remote CI, physical Atari hardware, SDL versions other than 3.4.10,
+and any board or title beyond those named above. Real windows and audio devices
+and human perception of picture and sound are recorded as `human_observed` in the
+[human observation attestation](human-observation-v0.7.md); they are never
+recorded as `passed`.
+Selected-cut continuation agreement establishes within-build model consistency;
+it does not establish original hardware accuracy, broader title/platform
+compatibility or cross-build gameplay identity. This record is limited to the
+two local configurations.
+
+## Phase 25 owner-observed playable proof
+
+The real-window, default-audio result is owned by the human observation
+attestation in [human-observation-v0.7.md](human-observation-v0.7.md). The
+current-commit build and launch commands are in the
+[owner playable proof guide](owner-playable-proof.md): one
+`cmake -DTWX_DASM_ARCHIVE=build/inputs/dasm-v2.20.18.tar.gz -P scripts/build-owner-proof.cmake`
+build command and the `scripts/launch-beacon-relay.sh` F6/F4 launches. The host lane
+`installed_sdl3_owner_launch_controls` proves only the isolation control: the
+real probe under forced dummy drivers reports `video=dummy audio=dummy`, and the
+copied launcher refuses dummy, offscreen or empty drivers. Automated lanes
+remain dummy-driver-only and cannot contribute to the human result. The human
+result is recorded only as `pending_human_observation` or `human_observed`;
+it is never recorded as `passed`.
 
 ## Earlier run evidence (core-only inventory, historical)
 
@@ -371,3 +420,88 @@ The two F4 `MISSING_OUTPUT` cases are separate witnesses: active-stage
 picture readback plus real presentation, and collection-cue PCM capture before
 submission. The F6 picture, submitted-PCM and stalled-progress controls retain
 their distinct `PICTURE_MISMATCH`, `PCM_MISMATCH` and `NO_PROGRESS` results.
+
+## Phase 24 installed evidence and external cross-check matrix
+
+Each exact identity below is registered in the required core, installed consumer
+or SDL3 host suite and in `tests/required-tests.cmake`. A negative control passes
+only for its own diagnostic; the positive lane for the same subject must pass
+first. The documentation gate in `scripts/check.cmake` fails with
+`INVENTORY_MATRIX_MISSING` naming any lane absent from this section or from the
+fail-closed required inventory. The object-picture and missingno counts are
+pinned; only the Beacon `frame=<n>`/`sample index=<n>` indices and the
+object-probe `0x..` values remain run-dependent placeholders.
+
+| Exact lane | Expected receipt or diagnostic |
+|---|---|
+| `installed_object_probe` | `OBJECT_PROBE_PASS` |
+| `installed_object_probe_wrong_expectation` | `ORACLE_MISMATCH: RAM offset 0x.. expected 0x.. actual 0x..` |
+| `installed_object_probe_no_progress` | `ORACLE_MISMATCH: no progress` |
+| `installed_object_probe_unsupported_stop` | `ORACLE_MISMATCH: unsupported stop` |
+| `installed_object_probe_wrong_sample` | `ORACLE_MISMATCH: raw sample clock=.. expected color=.. flags=.. actual color=.. flags=..` |
+| `installed_sdl3_object_picture` | `SDL3_OBJECT_PICTURE_PASS: frame=0 pixels=30720 controls=3 synthetic input software picture` |
+| `installed_sdl3_object_picture_wrong_pixel` | `SDL3_OBJECT_PICTURE_WRONG_PIXEL_PASS: PICTURE_MISMATCH: source pixel (74,35)` |
+| `installed_sdl3_object_picture_missing_readback` | `SDL3_OBJECT_PICTURE_MISSING_READBACK_PASS: MISSING_OUTPUT: no fresh readback and present` |
+| `installed_sdl3_object_picture_stale_frame` | `SDL3_OBJECT_PICTURE_STALE_FRAME_PASS: STATE_MISMATCH: stale publication` |
+| `missingno_manifest_verify` | `MISSINGNO_VERIFY_SUBSET_OK files=19` |
+| `missingno_admission` | `MISSINGNO_ADMISSION_OK tests=14 selected=14` |
+| `missingno_selftest` | `MISSINGNO_SELFTEST_PASS tests=14 selected=14` |
+| `missingno_manifest_wrong_digest` | `MISSINGNO_MANIFEST_DIGEST` |
+| `missingno_manifest_missing_file` | `MISSINGNO_MANIFEST_MISSING` |
+| `missingno_manifest_extra_file` | `MISSINGNO_MANIFEST_EXTRA` |
+| `missingno_license_altered` | `MISSINGNO_LICENSE_ALTERED` |
+| `missingno_notice_missing` | `MISSINGNO_NOTICE_MISSING` |
+| `missingno_notice_private` | `MISSINGNO_NOTICE_PRIVATE` |
+| `missingno_screenshot_rejected` | `MISSINGNO_SCREENSHOT_REJECTED` |
+| `missingno_selftest_wrong_verdict` | `ORACLE_MISMATCH: missingno verdict` |
+| `missingno_selftest_missing_image` | `CONTENT_INPUT_FAILURE: missingno image missing` |
+| `missingno_selftest_bad_digest` | `CONTENT_INPUT_FAILURE: missingno image digest` |
+| `missingno_selftest_no_progress` | `ORACLE_MISMATCH: no progress` |
+| `missingno_selftest_unsupported_stop` | `ORACLE_MISMATCH: unsupported stop` |
+
+The `installed_object_probe` positive lane drives the authored object-probe guest
+through the installed public API only and compares literal RIOT RAM cells and raw
+A/V samples; its four controls perturb one expectation, the progress path, the
+stop classification and one raw sample. The SDL3 lane publishes the same guest's
+picture through the production host under the dummy drivers and compares the
+hidden software readback; its controls force a wrong pixel, a missing fresh
+readback and a stale publication. The missingno lanes verify the committed MIT
+source subset offline, assemble the selected RAM-verdict tests once per mode, and
+run them in one bounded differential runner; no screenshot or emulator-output
+expectation is used.
+
+## Phase 26 first-fault diagnostics matrix
+
+Each exact identity below is registered in the required core suite or the SDL3
+host suite and in `tests/required-tests.cmake`. The documentation gate in
+`scripts/check.cmake` fails with `INVENTORY_MATRIX_MISSING` naming any lane
+absent from this section or from the fail-closed required inventory. The ten
+core lanes prove the append-only public record layout, the capture timing and
+PC semantics, and the named negative controls; the host lane proves the bounded
+fixed-text surfacing. Diagnostics never appear in a snapshot and do not change
+machine output when absent.
+
+| Exact lane | Expected receipt or diagnostic |
+|---|---|
+| `diagnostics_api_layout` | `DIAGNOSTICS_API_LAYOUT_PASS` |
+| `diagnostics_first_fault` | `DIAGNOSTICS_FIRST_FAULT_PASS` |
+| `diagnostics_wrong_stop_site` | `DIAGNOSTICS_WRONG_STOP_SITE_PASS` |
+| `diagnostics_missing_capture` | `DIAGNOSTICS_MISSING_CAPTURE_PASS` |
+| `diagnostics_ring_wrap` | `DIAGNOSTICS_RING_WRAP_PASS` |
+| `diagnostics_overflow_sequence` | `DIAGNOSTICS_OVERFLOW_SEQUENCE_PASS` |
+| `diagnostics_canary_bounds` | `DIAGNOSTICS_CANARY_BOUNDS_PASS` |
+| `diagnostics_bit_identity` | `DIAGNOSTICS_BIT_IDENTITY_PASS` |
+| `diagnostics_snapshot_isolation` | `DIAGNOSTICS_SNAPSHOT_ISOLATION_PASS` |
+| `diagnostics_no_allocation` | `DIAGNOSTICS_NO_ALLOCATION_PASS` |
+| `installed_sdl3_first_fault` | `SDL3_FIRST_FAULT_PASS: FIRST_FAULT: pc=<hex> opcode=<hex> stage=<stage> clock=<n> reason=<reason> domain=<domain> seq=<n>` |
+
+The `diagnostics_wrong_stop_site` control fails if capture moves after the stop
+bookkeeping is overwritten; `diagnostics_missing_capture` proves a detached or
+absent ring stays empty; `diagnostics_ring_wrap` and
+`diagnostics_overflow_sequence` prove oldest-event eviction, the overwrite count
+and a monotonic sequence; `diagnostics_canary_bounds` proves a mismatched
+ownership canary sets the corrupt flag instead of writing; and
+`diagnostics_bit_identity`, `diagnostics_snapshot_isolation` and
+`diagnostics_no_allocation` prove unchanged output, snapshot isolation and zero
+core allocation after setup. The host lane captures real stderr and requires
+exactly one bounded, path-free `FIRST_FAULT` line with the listed fields.

@@ -23,17 +23,19 @@ cmake -DTWX_DASM_ARCHIVE=build/inputs/dasm-v2.20.18.tar.gz \
   -DTWX_ENABLE_SDL3_HOST=ON -P scripts/qualify.cmake
 ```
 
-Full mode requires installed SDL3 CONFIG discovery and all 149 core plus 120
-external consumer and host identities: 97 consumer lanes and the 23 SDL3 host
-lanes. Only this route emits `FULL_HOST_CHECK_PASSED`. The paired driver
+Full mode requires installed SDL3 CONFIG discovery and all 182 required core lanes
+plus 131 installed consumer and host lanes: 102 installed consumer lanes and
+29 SDL3 host lanes. That inventory is 172 pre-Phase-26 core lanes plus 10 Phase 26
+core lanes, 102 installed consumer lanes unchanged, and 28 pre-Phase-26 SDL3 host
+lanes plus one Phase 26 host lane. Only this route emits `FULL_HOST_CHECK_PASSED`. The paired driver
 requires that completion marker independently in fresh regular and ASan+UBSan
 runs and retains both transcripts under
 `build/qualification-<run-id>/{regular.log,asan-ubsan.log}`. Every mode uses one
 pinned tool provision, one admitted baseline/scenario set, one core build and
 one relocated external consumer build. It never installs or downloads SDL.
 
-Omitting the flag, or explicitly passing `OFF`, retains the SDL-free 149/97
-headless check and its `CHECK PASSED` marker. `ON` and `OFF` are the only
+Omitting the flag, or explicitly passing `OFF`, retains the SDL-free 182 core
+and 102 consumer headless check and its `CHECK PASSED` marker. `ON` and `OFF` are the only
 accepted spellings. Full mode rejects focused, documentation, control and
 performance-handoff selectors; paired qualification owns both sanitizer modes.
 Focused checks remain development evidence and cannot satisfy full acceptance.
@@ -55,6 +57,9 @@ Focused checks remain development evidence and cannot satisfy full acceptance.
 | `installed_sdl3_perf_controls` | Six short board/score/RNG/progress/pixel/audio wrong-expectation cases plus exact snapshot-report parsing controls; no sustained timing |
 | `installed_sdl3_f8game` | The F8 game played for 90 calls through synthetic SDL key events handled by the production handler under the dummy drivers: RAM cells, hand-derived anchors, every crop pixel of each published frame and PCM against the model, plus seven perturbation controls (pixel position, score, one-row shift, color, band swap, empty presentation reported missing, wrong score in the RAM comparison); pass line `SDL3_F8GAME_PASS:` with `controls=7` |
 | `installed_sdl3_inventory_controls` | Empty/missing/duplicate/disabled/skipped/inverted/zero/aliased/tail results, wrong suite and missing markers; reversed/permuted success |
+| `installed_sdl3_object_picture` | The production host publishes the authored object-probe frame under the dummy drivers, toggles logical presentation for a full-target software readback and compares every literal ARGB source row; the wrong-pixel, missing-readback and stale-frame controls each fail with their own diagnostic; pass line `SDL3_OBJECT_PICTURE_PASS:` with `controls=3` |
+| `installed_sdl3_owner_launch_controls` | The named owner-launch isolation control: the real probe under forced dummy reports `video=dummy audio=dummy`, the copied launcher refuses forced dummy and a comma-list containing dummy, the parser matrix refuses dummy/offscreen/empty/null-sentinel/malformed probe lines plus traversal/absolute manifest paths, missing-manifest, invalid-current and host-hash-mismatch inputs, the `--check` preflight applies the same refusals and reports readiness without execing the host, and the real-driver accept path reaches a stub host with `--rom` and `--board f6-16k`; pass line `SDL3_OWNER_LAUNCH_CONTROLS_PASS:` with `16` cases |
+| `installed_sdl3_first_fault` | The production host owns a bounded 32-event diagnostics ring, attaches it for the session under the dummy drivers and prints exactly one fixed-text `FIRST_FAULT` line on a guest fault or unsupported stop. The lane captures real stderr and proves the listed field values, an under-160-byte path-free line, clock-failure suppression, F5 clearing and cartridge-replacement clearing; pass line `SDL3_FIRST_FAULT_PASS:` |
 
 The exact Beacon Relay route and control identities, receipts, and expected
 diagnostics are listed in the [Beacon Relay qualification matrix](qualification.md#beacon-relay-route-and-control-matrix).
@@ -87,27 +92,45 @@ computer. Queue bytes describe stream input, never device latency.
 
 | Field | Observed value |
 |---|---|
-| Run token and UTC date | `2e3acfe90c2a98de609648ad`; 2026-12-08 |
-| Source identity | Base `a006b2e48fa3a8c7d7c78e83502b59beb46514eb`; source tree SHA-256 `b64de2d25295eb91bde1fc73cc360cea2f36f5ba3f921472d3fd3b1579a9fd1d`, identical in both transcripts |
+| Run token and UTC date | `1337e84033d03aae7e56b4aa`; 2026-12-10 |
+| Source identity | Base `59e287f8c63491e3b718b128b4e2a3df9dd2c97c`; source tree SHA-256 `9af716317a5142979165e08e731c4251e8223a6b6c3c65a2f92c82e713212131`, identical in both transcripts |
 | Target and toolchain | Darwin/arm64; CMake/CTest 4.4.3; AppleClang 21.0.0.21000101; Unix Makefiles, Release, C17; SDL SDK/runtime 3.4.10 |
 | Automated SDL output | `SDL_VIDEO_DRIVER=dummy`, `SDL_AUDIO_DRIVER=dummy`; `SDL3_DUMMY_READY` reported hidden software rendering |
-| Required inventory | 149/149 core and 120/120 installed consumer/host lanes per mode (97 consumer and 23 SDL3 host lanes) |
+| Required inventory | 172/172 core and 129/129 installed consumer/host lanes per mode (102 consumer and 27 SDL3 host lanes) |
 | Beacon routes | F6: 49 frames, 4 stages, 6 pictures, 5 cue samples; F4: 75 frames, 8 stages, 10 pictures, 5 cue samples; both receipts include `boundary_controls=pass` |
-| Regular | `FULL_HOST_CHECK_PASSED`; core CTest 4.20264 s, consumer/host CTest 8.68967 s, external build 7.46192 s, complete mode 30.1688 s |
-| ASan + UBSan | `FULL_HOST_CHECK_PASSED`; core CTest 18.4921 s, consumer/host CTest 22.106 s, external build 11.4952 s, complete mode 64.3307 s; no sanitizer finding |
+| Regular | `FULL_HOST_CHECK_PASSED`; core CTest 5.34 s, consumer/host CTest 10.93 s, external build 11.5211 s, complete mode 39.5831 s |
+| ASan + UBSan | `FULL_HOST_CHECK_PASSED`; core CTest 35.46 s, consumer/host CTest 31.90 s, external build 15.012 s, complete mode 105.052 s; no sanitizer finding |
 | Paired completion | `QUALIFICATION_PASSED: regular and ASan+UBSan canonical runs`; exit status 0; both modes stayed within the 180-second cap |
-| Retained transcripts | `build/qualification-2e3acfe90c2a98de609648ad/regular.log` and `build/qualification-2e3acfe90c2a98de609648ad/asan-ubsan.log` |
+| Retained transcripts | `build/qualification-1337e84033d03aae7e56b4aa/regular.log` and `build/qualification-1337e84033d03aae7e56b4aa/asan-ubsan.log` |
+
+This run supersedes the `686bbf692e6611272a1af2ff` pair. That earlier sanitized run
+emitted a recoverable UBSan shift diagnostic from `playfield_pixel` when a
+test-only machine skipped `twx_tia_restart`; the current source guards the decode
+at HBLANK and initializes that observer machine, and the current sanitized
+transcript contains no runtime-error line.
+
+The 2026-12-08 pair recorded before this run predates the fifteen Phase 24 core
+lanes and the nine Phase 24 installed lanes; its 149/120 counts remain that
+run's observation. The 2026-12-10 pair predates the Phase 25 owner-launch host
+lane and the Phase 26 diagnostics lanes; its 172/129 counts remain that run's
+observation (102 consumer and 27 SDL3 host). The exact current
+inventory is 182 required core lanes and 131 installed consumer and host lanes
+(102 consumer and 29 SDL3 host).
 
 Both transcripts include the Beacon model and F6/F4 core routes, installed
-native routes and mutation controls, SDL3 F6/F4 routes, all six SDL controls
-with distinct expected diagnostics, and the runtime generation/PCM endpoint
-boundary controls in both positive route receipts. Each positive SDL route uses
+native routes and mutation controls, the Phase 24 object-probe consumer and SDL3
+object-picture lanes with their controls, SDL3 F6/F4 routes, all six Beacon SDL
+controls with distinct expected diagnostics, and the runtime generation/PCM
+endpoint boundary controls in both positive route receipts. Each positive SDL route uses
 a bounded wrapper that requires exit 0, its exact complete stdout (readiness plus
 board receipt), and empty stderr. The classifier control rejects a nonzero exit
 that emits the matching success receipt. Automated evidence is bounded to
 synthetic input, dummy-driver software picture output and submitted PCM. It does
 not establish behavior with physical devices, human perception, other
-platforms, toolchains or SDL versions. The [qualification record](qualification.md#current-paired-run)
+platforms, toolchains or SDL versions. The human result is recorded only in the
+[human observation attestation](human-observation-v0.7.md); the automated lanes
+remain dummy-driver-only and cannot contribute to it. The
+[qualification record](qualification.md#current-paired-run)
 contains the stage timing breakdown and prior dated evidence.
 
 ## Historical paired qualification: 2026-12-04
@@ -195,9 +218,11 @@ implementation and measurement receipts stay historical; passing tests alone
 do not refresh review seals.
 
 Physical display, audibility, keyboard/controller behavior and latency, real
-windows and audio devices, human perception of picture and sound, real
 hardware, analog/silicon accuracy, other OS/toolchains, minimum CMake/SDL versions
-and remote CI remain unrun. Local SDL SDK/runtime 3.4.10 is an observation, not
+and remote CI remain unrun. Real windows and audio devices and human perception
+of picture and sound are recorded as `human_observed` in the
+[human observation attestation](human-observation-v0.7.md); automated lanes
+remain dummy-driver-only and the result is never recorded as `passed`. Local SDL SDK/runtime 3.4.10 is an observation, not
 a tested minimum-version claim. No publication, bundled SDL, license grant or
 later milestone follows from this record.
 

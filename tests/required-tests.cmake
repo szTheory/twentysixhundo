@@ -155,6 +155,21 @@ set(TWX_REQUIRED_TESTS
   "opcode_doc_drift_refused|core"
   "opcode_doc_drift_count|core"
   "required_inventory|core"
+  "missingno_admission|core"
+  "missingno_selftest|core"
+  "missingno_manifest_verify|core"
+  "missingno_manifest_wrong_digest|core"
+  "missingno_manifest_missing_file|core"
+  "missingno_manifest_extra_file|core"
+  "missingno_license_altered|core"
+  "missingno_notice_missing|core"
+  "missingno_notice_private|core"
+  "missingno_screenshot_rejected|core"
+  "missingno_selftest_wrong_verdict|core"
+  "missingno_selftest_missing_image|core"
+  "missingno_selftest_bad_digest|core"
+  "missingno_selftest_no_progress|core"
+  "missingno_selftest_unsupported_stop|core"
   "guest_boot_progress|consumer"
   "installed_relocated_consumer|consumer"
   "installed_package_version|consumer"
@@ -196,6 +211,11 @@ set(TWX_REQUIRED_TESTS
   "installed_cpu_edge_guest_wrong_expectation|consumer"
   "installed_cpu_edge_guest_no_progress|consumer"
   "installed_cpu_edge_guest_unsupported_stop|consumer"
+  "installed_object_probe|consumer"
+  "installed_object_probe_wrong_expectation|consumer"
+  "installed_object_probe_no_progress|consumer"
+  "installed_object_probe_unsupported_stop|consumer"
+  "installed_object_probe_wrong_sample|consumer"
   "installed_fseries_f8_reset_any|consumer"
   "installed_fseries_f8_reset_any_wrong_expectation|consumer"
   "installed_fseries_f8_main|consumer"
@@ -253,10 +273,20 @@ set(TWX_REQUIRED_TESTS
   "installed_beacon_native_f4_transition_redirect|consumer"
   "installed_beacon_native_f4_transition_missing|consumer"
   "beacon_route_control_classifier|core"
+  "diagnostics_api_layout|core"
+  "diagnostics_first_fault|core"
+  "diagnostics_wrong_stop_site|core"
+  "diagnostics_missing_capture|core"
+  "diagnostics_ring_wrap|core"
+  "diagnostics_overflow_sequence|core"
+  "diagnostics_canary_bounds|core"
+  "diagnostics_bit_identity|core"
+  "diagnostics_snapshot_isolation|core"
+  "diagnostics_no_allocation|core"
 )
 
 # Host registrations are separate from the invariant headless inventory.
-set(TWX_REQUIRED_HOST_TESTS installed_sdl3_tracer installed_sdl3_build_controls installed_sdl3_presentation installed_sdl3_source_pixels installed_sdl3_video installed_sdl3_files installed_sdl3_controls installed_sdl3_events installed_sdl3_pcm installed_sdl3_pacing installed_sdl3_audio_queue installed_sdl3_perf_controls installed_sdl3_inventory_controls installed_sdl3_f8game)
+set(TWX_REQUIRED_HOST_TESTS installed_sdl3_tracer installed_sdl3_build_controls installed_sdl3_presentation installed_sdl3_source_pixels installed_sdl3_video installed_sdl3_files installed_sdl3_controls installed_sdl3_events installed_sdl3_pcm installed_sdl3_pacing installed_sdl3_audio_queue installed_sdl3_perf_controls installed_sdl3_inventory_controls installed_sdl3_f8game installed_sdl3_object_picture)
 list(APPEND TWX_REQUIRED_HOST_TESTS installed_sdl3_beacon_f6_route)
 list(APPEND TWX_REQUIRED_HOST_TESTS installed_sdl3_beacon_f4_route)
 list(APPEND TWX_REQUIRED_HOST_TESTS
@@ -266,6 +296,10 @@ list(APPEND TWX_REQUIRED_HOST_TESTS
   installed_sdl3_beacon_wrong_audio
   installed_sdl3_beacon_missing_picture
   installed_sdl3_beacon_missing_audio)
+list(APPEND TWX_REQUIRED_HOST_TESTS
+  installed_sdl3_object_picture_wrong_pixel
+  installed_sdl3_object_picture_missing_readback
+  installed_sdl3_object_picture_stale_frame)
 
 # Marker identity is checked against the matching CTest numeric id, never adjacency.
 set(TWX_REQUIRED_HOST_MARKERS
@@ -282,7 +316,8 @@ set(TWX_REQUIRED_HOST_MARKERS
   "installed_sdl3_audio_queue|SDL3_AUDIO_QUEUE_PASS"
   "installed_sdl3_perf_controls|PERF_CONTROLS_PASS"
   "installed_sdl3_inventory_controls|SDL3_INVENTORY_CONTROLS_PASS"
-  "installed_sdl3_f8game|SDL3_F8GAME_PASS")
+  "installed_sdl3_f8game|SDL3_F8GAME_PASS"
+  "installed_sdl3_object_picture|SDL3_OBJECT_PICTURE_PASS")
 list(APPEND TWX_REQUIRED_HOST_MARKERS
   "installed_sdl3_beacon_f6_route|SDL3_BEACON_F6_PASS"
   "installed_sdl3_beacon_f4_route|SDL3_BEACON_F4_PASS"
@@ -292,12 +327,23 @@ list(APPEND TWX_REQUIRED_HOST_MARKERS
   "installed_sdl3_beacon_wrong_audio|INSTALLED_SDL3_BEACON_WRONG_AUDIO_PASS"
   "installed_sdl3_beacon_missing_picture|INSTALLED_SDL3_BEACON_MISSING_PICTURE_PASS"
   "installed_sdl3_beacon_missing_audio|INSTALLED_SDL3_BEACON_MISSING_AUDIO_PASS")
+list(APPEND TWX_REQUIRED_HOST_MARKERS
+  "installed_sdl3_object_picture_wrong_pixel|SDL3_OBJECT_PICTURE_WRONG_PIXEL_PASS"
+  "installed_sdl3_object_picture_missing_readback|SDL3_OBJECT_PICTURE_MISSING_READBACK_PASS"
+  "installed_sdl3_object_picture_stale_frame|SDL3_OBJECT_PICTURE_STALE_FRAME_PASS")
 
-# This integration test exercises POSIX file semantics (O_NOFOLLOW, regular-file
-# admission, temporary staging, and atomic replacement). The host refuses state
-# file operations on other platforms, where CMake does not register the test.
+# These integration tests exercise POSIX file semantics (O_NOFOLLOW, regular-file
+# admission, temporary staging, and atomic replacement) and POSIX `sh` launcher
+# semantics. The host refuses state file operations on other platforms, and the
+# launcher is POSIX sh, so CMake registers neither test off UNIX.
 if(UNIX)
   list(APPEND TWX_REQUIRED_HOST_TESTS installed_sdl3_state_files)
   list(APPEND TWX_REQUIRED_HOST_MARKERS
     "installed_sdl3_state_files|SDL3_STATE_FILE_REPLACEMENT_PASS")
+  list(APPEND TWX_REQUIRED_HOST_TESTS installed_sdl3_owner_launch_controls)
+  list(APPEND TWX_REQUIRED_HOST_MARKERS
+    "installed_sdl3_owner_launch_controls|SDL3_OWNER_LAUNCH_CONTROLS_PASS")
+  list(APPEND TWX_REQUIRED_HOST_TESTS installed_sdl3_first_fault)
+  list(APPEND TWX_REQUIRED_HOST_MARKERS
+    "installed_sdl3_first_fault|SDL3_FIRST_FAULT_PASS")
 endif()

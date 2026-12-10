@@ -34,8 +34,9 @@ find_package(twentysixhundo 0.3.0 EXACT CONFIG REQUIRED)
 target_link_libraries(my_app PRIVATE twentysixhundo::core)
 ```
 
-The layout changes since 0.2.0 are append-only (new enumerators, one record
-and one function), so `TWX_API_VERSION` stays `1`. Predecessor package versions
+The layout changes since 0.2.0 are append-only (new enumerators, new records
+including the caller-owned diagnostics ring, and new functions), so
+`TWX_API_VERSION` stays `1`. Predecessor package versions
 are rejected by the exact version check. These commands are retained as
 rejection examples and no longer resolve:
 
@@ -232,6 +233,21 @@ the model's exact sample-before-bus-commit point is an explicit tested policy.
 The CPU semantics draw on the [MOS MCS6500 Programming
 Manual](https://www.bitsavers.org/components/mosTechnology/6500-50A_MCS6500pgmManJan76.pdf).
 
+## Supported object model (Phase 24)
+
+The public machine implements the exact supported object model documented in
+[`hardware-timing.md`](hardware-timing.md): player, missile and ball copies;
+REFP reflection on D3; the three VDEL cross-loads; player, missile and ball
+widths; legal mid-line writes; the normal, PFP and score priority tiers; the
+fifteen per-color-clock collision latches; and the documented reset and HMOVE
+behavior, including the four-phase counter, W+5/W+6/W+4 reset starts, the
+blank-armed starts and the early/late/deferred HMOVE comb.
+
+Phase 24 adds no API. `twx_profile_id`, `twx_stop_reason`, `twx_cartridge_id`
+and the public function set are unchanged, as are the two profiles, five boards
+and four snapshot formats. The object-probe and SDL3 object-picture lanes
+exercise this model through public calls only.
+
 ## Cartridge boards
 
 Boards are selected only by explicit `twx_cartridge_id`; the core never infers
@@ -345,6 +361,51 @@ The public record fields and constants are:
 | `twx_machine_reset(machine)` | Retains the cartridge and applies the deterministic profile reset policy. | Null gives `TWX_INVALID_ARGUMENT`; absent cartridge gives `TWX_NO_CARTRIDGE` and leaves the machine unchanged. |
 | `twx_machine_advance(machine, input, budget, output, result)` | Consumes the exact positive budget up to 65,536 clocks, or returns a truthful prefix if guest execution reaches an unsupported opcode. | See the advance rules below. Every refused call preserves machine state, `result`, and caller sample bytes. |
 | `twx_machine_read_riot_ram(machine, offset, out, count)` | Copies a read-only range of the 128-byte RIOT RAM without bus side effects. | Null machine, nonzero count with null output, or an out-of-range span gives `TWX_INVALID_ARGUMENT` before copying. A refused read leaves the destination unchanged. Count zero accepts offsets 0–128 and a null output. |
+| `twx_diagnostics_init(diagnostics, events, capacity)` | Validates a caller-owned record and event array, clears the ring, records the capacity and sets the ownership canary. | Null record, null events or zero capacity gives `TWX_INVALID_ARGUMENT` and leaves the record unchanged. No core allocation. |
+| `twx_machine_set_diagnostics(machine, diagnostics)` | Attaches a caller-owned record to the machine; a null pointer detaches. The machine retains only the pointer and never allocates or copies the ring. | A null machine has no effect. The event array and record must outlive the attachment. |
+| `twx_diagnostics_count(diagnostics)` | Returns the retained event count, `min(total appended, capacity)`. | A null record returns zero. |
+| `twx_diagnostics_overwrites(diagnostics)` | Returns the number of oldest-event evictions. | A null record returns zero. |
+| `twx_diagnostics_sequence(diagnostics)` | Returns the total appended count, saturating at `UINT64_MAX`. | A null record returns zero. |
+| `twx_diagnostics_corrupt(diagnostics)` | Returns true when the record is null, already flagged corrupt, or its ownership canary no longer matches the value stored by init. | A null record returns true. |
+| `twx_diagnostics_get_event(diagnostics, index, out)` | Copies retained event `index`, where 0 is the oldest retained event. | Null argument, out-of-range index or corrupt record gives `TWX_INVALID_ARGUMENT` and leaves `out` unchanged. |
+| `twx_diagnostics_first_fault(diagnostics, out)` | Copies the first-fault record, including its `present` flag, captured once per initialized record (until the caller re-initializes it). | Null argument or corrupt record gives `TWX_INVALID_ARGUMENT` and leaves `out` unchanged. |
+
+## First-fault diagnostics
+
+Diagnostics are an opt-in, append-only layout-1 extension: `twx_diagnostic_domain`,
+`twx_diagnostic_cpu_stage`, `twx_diagnostic_event`, `twx_diagnostic_first_fault`
+and `twx_diagnostics` are new types, and every existing enumerator keeps its
+numeric value. The caller owns a fixed `twx_diagnostic_event` array and a
+`twx_diagnostics` record, initializes them with `twx_diagnostics_init` and
+attaches the record with `twx_machine_set_diagnostics`. The machine retains only
+the pointer and never allocates or copies the ring, so both the event array and
+the record must outlive the attachment; `twx_machine_set_diagnostics` with a
+null record detaches. The core performs no heap allocation for diagnostics, so
+setup, advance and capture allocate nothing.
+
+The ring is append-only and bounded by the caller's capacity. When full it
+overwrites the oldest event, increments `twx_diagnostics_overwrites` and keeps a
+monotonic `twx_diagnostics_sequence`. `twx_diagnostics_get_event` indexes 0 as
+the oldest retained event. When the machine decides to stop on an
+unsupported-execution fault it appends one event before it overwrites its stop
+bookkeeping, so the recorded stage is the pre-stop
+stage. The first-fault record is written exactly once per initialized record
+(until the caller re-initializes it) at that same
+site; later stops never replace it, and `twx_diagnostics_first_fault` copies it
+out with `present` set. For a CPU FETCH-stage fault the recorded PC is the
+faulting instruction address (`program_counter - 1`); for every other fault,
+including a TIA or audio fault that lands in the FETCH interval, it is the
+current program counter. Reset and cartridge replacement never clear core
+diagnostics; a
+host that wants a fresh session re-initializes its own ring. Diagnostics are
+never serialized into any snapshot format, and attaching or detaching them does
+not change snapshot bytes or machine output.
+
+A record whose ownership canary was overwritten is reported as corrupt;
+`twx_diagnostics_corrupt` returns true, and `get_event` and `first_fault` return
+`TWX_INVALID_ARGUMENT` without a partial write instead of reading through it.
+`twx_diagnostics_count`, `twx_diagnostics_overwrites` and
+`twx_diagnostics_sequence` return zero for a null record.
 
 ## Machine snapshots
 

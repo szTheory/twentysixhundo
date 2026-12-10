@@ -404,7 +404,11 @@ static bool readback_picture(beacon_run *run, SDL_Renderer *renderer)
         return route_fail(run, "MISSING_OUTPUT", run->checkpoint,
                           "renderer present was stale or had no scheduled model owner");
     }
-    if (!SDL_GetRenderLogicalPresentationRect(renderer, &area) ||
+    int logical_w = 0, logical_h = 0;
+    SDL_RendererLogicalPresentation logical_mode = SDL_LOGICAL_PRESENTATION_DISABLED;
+    if (!SDL_GetRenderLogicalPresentation(renderer, &logical_w, &logical_h,
+            &logical_mode) ||
+        !SDL_GetRenderLogicalPresentationRect(renderer, &area) ||
         !isfinite(area.x) || !isfinite(area.y) ||
         !isfinite(area.w) || !isfinite(area.h) ||
         area.w <= 0.0f || area.h <= 0.0f) {
@@ -417,8 +421,8 @@ static bool readback_picture(beacon_run *run, SDL_Renderer *renderer)
                           "software renderer could not expose the full target for readback");
     }
     surface = SDL_RenderReadPixels(renderer, NULL);
-    restored = SDL_SetRenderLogicalPresentation(renderer, 640, 480,
-        SDL_LOGICAL_PRESENTATION_LETTERBOX);
+    restored = SDL_SetRenderLogicalPresentation(renderer, logical_w, logical_h,
+        logical_mode);
     if (surface == NULL || !restored) {
         if (surface != NULL) SDL_DestroySurface(surface);
         return route_fail(run, "MISSING_OUTPUT", run->checkpoint,
