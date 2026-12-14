@@ -23,10 +23,10 @@ case "$version" in
 esac
 
 git rev-parse --verify "HEAD^{commit}" >/dev/null
-git rev-parse --verify "$remote/$branch" >/dev/null 2>&1 || {
-    echo "publish-release: fetching $remote..." >&2
-    git fetch "$remote" "$branch"
-}
+# Fetch the base unconditionally so the snapshot commit is built on the current
+# public branch tip and the later push is a fast-forward.
+echo "publish-release: fetching $remote..." >&2
+git fetch "$remote" "$branch"
 
 sh scripts/check-public-tree.sh
 
@@ -43,8 +43,14 @@ commit=$(printf 'Sync through release %s\n\nSource: %s %s\n' \
     "$version" "$(git rev-parse --short=12 HEAD)" "$subject" |
     git commit-tree "$tree" -p "$base")
 
-# A failed workflow leaves the tag behind with no release. Re-publishing the
-# same version replaces it, so remove the old tag locally and remotely first.
+# Push the snapshot commit first. The base was fetched above and the commit is
+# built on it, so this is a fast-forward; if it still fails (branch protection,
+# or a concurrent advance), a previously published tag is left intact.
+git push "$remote" "$commit:refs/heads/$branch" || exit 1
+
+# The commit is now confirmed on the branch, so replacing the tag cannot strand
+# a prior release. A failed workflow leaves the tag behind with no release;
+# re-publishing the same version removes and recreates it.
 if git rev-parse -q --verify "refs/tags/$version" >/dev/null; then
     git tag -d "$version" >/dev/null
 fi
@@ -53,8 +59,6 @@ if git ls-remote --tags "$remote" "refs/tags/$version" | grep -q .; then
 fi
 
 git tag -a "$version" "$commit" -m "twentysixhundo $version"
-
-git push "$remote" "$commit:refs/heads/$branch"
 git push "$remote" "$version"
 
 echo "published: $version -> $commit"

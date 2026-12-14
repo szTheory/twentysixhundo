@@ -421,6 +421,7 @@ set(TWX_REQUIRED_LIBRETRO_TESTS
   libretro_packaging_contract_missing_commit
   libretro_packaging_contract_bad_epoch
   libretro_packaging_contract_bad_commit
+  libretro_packaging_contract_bad_version
   libretro_packaging_contract_changed_epoch
   libretro_packaging_contract_tampered_member
   libretro_packaging_contract_extra_member

@@ -1026,6 +1026,7 @@ rate and sample rate cannot drift from the core the archive ships.
 | `libretro_packaging_contract_missing_commit` | 35 | Named control: an unset `TWX_SOURCE_COMMIT` is refused before staging. Marker `LIBRETRO_PACKAGING_CONTROL_MISSING_COMMIT_PASS`. |
 | `libretro_packaging_contract_bad_epoch` | 35 | Named control: a non-integer `SOURCE_DATE_EPOCH` is refused. Marker `LIBRETRO_PACKAGING_CONTROL_BAD_EPOCH_PASS`. |
 | `libretro_packaging_contract_bad_commit` | 35 | Named control: a commit that is not 40 lowercase hex characters is refused. Marker `LIBRETRO_PACKAGING_CONTROL_BAD_COMMIT_PASS`. |
+| `libretro_packaging_contract_bad_version` | 35 | Named control: a present-but-malicious `TWX_VERSION` (a path-traversal form or a bare `..` segment) is refused before it reaches a path or the `.info` rewrite. Marker `LIBRETRO_PACKAGING_CONTROL_BAD_VERSION_PASS`. |
 | `libretro_packaging_contract_changed_epoch` | 35 | Named control: a changed epoch changes the measured archive SHA-256, proving the epoch is actually used. Marker `LIBRETRO_PACKAGING_CONTROL_CHANGED_EPOCH_PASS: sha256_a=<digest> sha256_b=<digest>`. |
 | `libretro_packaging_contract_tampered_member` | 35 | Named control: a mutated member fails `sha256sum -c SHA256SUMS`. Marker `LIBRETRO_PACKAGING_CONTROL_TAMPERED_MEMBER_PASS`. |
 | `libretro_packaging_contract_extra_member` | 35 | Named control: an extra archive member is reported by name as unexpected. Marker `LIBRETRO_PACKAGING_CONTROL_EXTRA_MEMBER_PASS`. |
@@ -1037,7 +1038,7 @@ rate and sample rate cannot drift from the core the archive ships.
 | `libretro_release_workflow_missing_file_tool` | 35 | Named control: a libretro build job without the `file` tool is rejected. Marker `LIBRETRO_RELEASE_WORKFLOW_CONTROL_MISSING_FILE_TOOL_PASS`. |
 | `libretro_release_workflow_missing_package_step` | 35 | Named control: a libretro build job without the packaging step is rejected. Marker `LIBRETRO_RELEASE_WORKFLOW_CONTROL_MISSING_PACKAGE_STEP_PASS`. |
 
-The arithmetic is 24 Phase 35 lanes: nine `libretro_core_info_contract` lanes, eight `libretro_packaging_contract` lanes and seven `libretro_release_workflow` lanes. The fail-closed inventory now counts 73 required libretro lanes (the 49 Phase 34 lanes plus these 24). They do not change the 186 required core lanes or the 131 installed consumer and host lanes. The Linux x86_64 lane is build and qualification evidence only and is never performance evidence, and the sanitized module is never loaded into RetroArch.
+The arithmetic is 25 Phase 35 lanes: nine `libretro_core_info_contract` lanes, nine `libretro_packaging_contract` lanes and seven `libretro_release_workflow` lanes. The fail-closed inventory now counts 74 required libretro lanes (the 49 Phase 34 lanes plus these 25). They do not change the 186 required core lanes or the 131 installed consumer and host lanes. The Linux x86_64 lane is build and qualification evidence only and is never performance evidence, and the sanitized module is never loaded into RetroArch.
 
 The prerelease is `v0.8.0-preview.1`. Its libretro archive stages
 `twx_libretro.so` beside the basename-matched `twx_libretro.info`, a
@@ -1056,20 +1057,20 @@ commit.
 
 | Field | Observed value |
 |---|---|
-| Source commit | `2d48845e5e190f45e4712159ca245876b8b97eb8` for the paired libretro lane and the Darwin canonical check; the documentation-only gate re-checked this document at the commit that records these results, whose only delta from the tested tree is this evidence table |
+| Source commit | `89dbdbc` (the review-fix tree) for the paired libretro lane and the Darwin canonical check; the documentation-only gate re-checked this document at the commit that records these results, whose only delta from the tested tree is this evidence table |
 | Base image | `twx-libretro-build:ubuntu24.04`, image ID `sha256:ca69ab0b67f53a18b43c0bdda3b5a49c23bb1a6a46de8c77b060dec21b6b678d` |
 | Lane toolchain | GCC 13.3.0, CMake/CTest 3.28.3, GNU ld (binutils) 2.42, `file` 5.45, glibc 2.39 |
-| Release lane | `LIBRETRO_LANE_MODE_PASS: mode=release tests=78`; 100% passed out of 78 |
+| Release lane | `LIBRETRO_LANE_MODE_PASS: mode=release tests=79`; 100% passed out of 79 |
 | Sanitized lane | `LIBRETRO_LANE_MODE_PASS: mode=sanitized tests=62`; 100% passed out of 62, with no AddressSanitizer, LeakSanitizer or UBSan report |
-| Combined lane | `LIBRETRO_LANE_PASS: release=78 sanitized=62`, exit 0 |
+| Combined lane | `LIBRETRO_LANE_PASS: release=79 sanitized=62`, exit 0 |
 | Core info lane | `LIBRETRO_INFO_PASS: basename=twx_libretro license=Apache-2.0 core_options=2.0 display_version=0.8.0 geometry=160x192 fps=59.922743 sample_rate=48000` on the repository `.info`; the packaged `.info` reports `display_version=v0.8.0-preview.1` |
 | Packaging lane | `LIBRETRO_PACKAGING_PASS: members=8 deterministic=sha256:b76a446e473c3565dc0e5a60989304fb1c993294a14466474b54ba05d00089b4 display_version=v0.8.0-preview.1` |
 | Workflow lane | `LIBRETRO_RELEASE_WORKFLOW_PASS: jobs=3 publishers=1 tag_guard=1 concurrency=1` |
-| Inventory | `LIBRETRO_INVENTORY_PASS: lanes=73` (both modes) |
+| Inventory | `LIBRETRO_INVENTORY_PASS: lanes=74` (both modes) |
 | Canonical check | `FULL_HOST_CHECK_PASSED`, exit 0; 186/186 core lanes and 131/131 installed consumer/host lanes passed |
-| Published release | `PUBLISH_BLOCKED: public mirror remote not configured`; the annotated tag `v0.8.0-preview.1` is created locally on the tested tree and awaits the owner's push from the public mirror |
-| Libretro archive SHA-256 | Local deterministic archive `b76a446e473c3565dc0e5a60989304fb1c993294a14466474b54ba05d00089b4` from the packaging lane; the published asset is pending the public-mirror workflow run |
-| Published .info display_version | Local packaged `.info` is `v0.8.0-preview.1`; the published asset is pending the public-mirror workflow run |
+| Published release | `v0.8.0-preview.1` (GitHub prerelease) published by the `release-linux-x86_64` workflow from the public snapshot commit `cbbe7f73b3b82b91e1c3bbfdc169da2bf181b570`; run `49379569304` passed all three jobs |
+| Libretro archive SHA-256 | `14b7bbdb772725b849a5b2e5fc6f5bd16fa202df0bb4ae426d1dec7df2c7625e` for the published `twentysixhundo-libretro-linux-x86_64-v0.8.0-preview.1.tar.gz`; verified with `shasum -a 256 -c` after download |
+| Published .info display_version | The published libretro archive carries `twx_libretro.info` with `display_version = "v0.8.0-preview.1"` and the seven other expected members |
 
 The counts and markers in this table are this run's observation. The Linux
 x86_64 lane is build and qualification evidence only and is never performance

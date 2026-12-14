@@ -415,6 +415,27 @@ control_extra_member() {
     echo "LIBRETRO_PACKAGING_CONTROL_EXTRA_MEMBER_PASS"
 }
 
+# A present-but-malicious version must be refused before it reaches a path or
+# the .info rewrite. Both a path-traversal form and a bare '..' segment fail
+# closed with the same diagnostic; neither is allowed to stage or delete.
+control_bad_version() {
+    bv_root="$control_root/bad_version"
+    mkdir -p "$bv_root"
+    for bv_version in '../../tmp/twx-victim' 'v0.8.0..preview.1' 'v0.8.0/preview.1'; do
+        if bv_output=$(package_into "$bv_root" "$bv_version" "$commit" \
+            "$epoch" 2>&1); then
+            fail "bad_version accepted a malicious version: $bv_version"
+        fi
+        case "$bv_output" in
+            *"invalid version"*) ;;
+            *)
+                fail "bad_version produced an unexpected diagnostic for $bv_version: $bv_output"
+                ;;
+        esac
+    done
+    echo "LIBRETRO_PACKAGING_CONTROL_BAD_VERSION_PASS"
+}
+
 case "$control" in
     missing_version)
         expect_fail_contains missing_version "TWX_VERSION is required" \
@@ -433,6 +454,9 @@ case "$control" in
     bad_commit)
         expect_fail_contains bad_commit "invalid commit" \
             package_into "$control_root/bad_commit" "$version" xyz "$epoch"
+        ;;
+    bad_version)
+        control_bad_version
         ;;
     changed_epoch)
         control_changed_epoch

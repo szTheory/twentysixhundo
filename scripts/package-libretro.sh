@@ -34,6 +34,26 @@ out=$1
 : "${TWX_LICENSE:?TWX_LICENSE is required}"
 : "${TWX_NOTICE:?TWX_NOTICE is required}"
 
+# The version is interpolated into the staged directory name, the README and
+# the .info rewrite. It must be a leading 'v' followed only by safe filename
+# characters, and it must never contain '..': otherwise a caller-supplied value
+# could make the stage path escape the output directory before rm -rf. Reject
+# it before any path or substitution uses it.
+case "$TWX_VERSION" in
+    v?*)
+        case "$TWX_VERSION" in
+            *[!A-Za-z0-9._-]*|*..*)
+                echo "invalid version: TWX_VERSION must start with 'v', contain only [0-9A-Za-z._-], and must not contain '..'" >&2
+                exit 1
+                ;;
+        esac
+        ;;
+    *)
+        echo "invalid version: TWX_VERSION must start with 'v' and contain only [0-9A-Za-z._-]" >&2
+        exit 1
+        ;;
+esac
+
 for f in "$TWX_CORE" "$TWX_INFO" "$TWX_LICENSE" "$TWX_NOTICE"; do
     [ -f "$f" ] || { echo "missing input: $f" >&2; exit 1; }
 done
@@ -70,9 +90,16 @@ cp "$TWX_NOTICE" "$stage/NOTICE"
 
 # Rewrite display_version from the release tag in the staged copy only, so the
 # repository file stays valid at the library version while the shipped metadata
-# names the exact release. Exactly one display_version line must remain.
-sed "s/^display_version[[:space:]]*=.*/display_version = \"${TWX_VERSION}\"/" \
-    "$stage/twx_libretro.info" > "$stage/twx_libretro.info.rewrite"
+# names the exact release. awk is used instead of sed so the version is treated
+# literally: sed would expand '&' to the matched line and choke on '/'. Exactly
+# one display_version line must remain.
+awk -v version="$TWX_VERSION" '
+    /^display_version[[:space:]]*=/ {
+        print "display_version = \"" version "\""
+        next
+    }
+    { print }
+' "$stage/twx_libretro.info" > "$stage/twx_libretro.info.rewrite"
 mv "$stage/twx_libretro.info.rewrite" "$stage/twx_libretro.info"
 display_version_count=$(grep -c '^display_version[[:space:]]*=' "$stage/twx_libretro.info" || true)
 [ "$display_version_count" -eq 1 ] || {
@@ -180,11 +207,17 @@ chmod 0644 "$stage/twx_libretro.info" "$stage/README.txt" \
     "$stage/ES-DE-COMMAND.txt" "$stage/SHA256SUMS" \
     "$stage/LICENSE" "$stage/NOTICE"
 
+# Write the tar to a temporary file and check its exit status before compressing
+# it: POSIX sh has no pipefail, so a 'tar | gzip' pipeline would report gzip's
+# status and could claim success on a failed tar.
 tar --sort=name \
     --mtime="@${SOURCE_DATE_EPOCH}" \
     --owner=0 --group=0 --numeric-owner \
     --format=ustar \
-    -C "$out" -cf - "$name" | gzip -n > "$out/$name.tar.gz"
+    -C "$out" -cf "$out/.twx-stage.tar" "$name" \
+    || { echo "tar failed" >&2; exit 1; }
+gzip -n -c "$out/.twx-stage.tar" > "$out/$name.tar.gz"
+rm -f "$out/.twx-stage.tar"
 ( cd "$out" && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256" )
 
 echo "packaged: $out/$name.tar.gz"

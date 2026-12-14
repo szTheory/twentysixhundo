@@ -1479,13 +1479,13 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
       "INVENTORY_MATRIX_MISSING: Phase 34 lane list has ${TWX_PHASE34_LANE_COUNT}, expected 7")
   endif()
   list(LENGTH TWX_REQUIRED_LIBRETRO_TESTS TWX_REQUIRED_LIBRETRO_COUNT)
-  # Phase 35 added 24 lanes (nine core-info, eight packaging, seven
-  # release-workflow), raising the inventory from 49 to 73. The Phase 34
+  # Phase 35 added 25 lanes (nine core-info, nine packaging, seven
+  # release-workflow), raising the inventory from 49 to 74. The Phase 34
   # section keeps its historical 49-lane statement; the live count is asserted
   # here and again by the Phase 35 block.
-  if(NOT TWX_REQUIRED_LIBRETRO_COUNT EQUAL 73)
+  if(NOT TWX_REQUIRED_LIBRETRO_COUNT EQUAL 74)
     message(FATAL_ERROR
-      "INVENTORY_MATRIX_MISSING: required libretro inventory has ${TWX_REQUIRED_LIBRETRO_COUNT}, expected 73")
+      "INVENTORY_MATRIX_MISSING: required libretro inventory has ${TWX_REQUIRED_LIBRETRO_COUNT}, expected 74")
   endif()
   foreach(TWX_PHASE34_FIELD IN ITEMS
       "7 Phase 34 lanes"
@@ -1525,6 +1525,7 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     libretro_packaging_contract_missing_commit
     libretro_packaging_contract_bad_epoch
     libretro_packaging_contract_bad_commit
+    libretro_packaging_contract_bad_version
     libretro_packaging_contract_changed_epoch
     libretro_packaging_contract_tampered_member
     libretro_packaging_contract_extra_member
@@ -1573,18 +1574,18 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     endif()
   endforeach()
   list(LENGTH TWX_PHASE35_MATRIX_LANES TWX_PHASE35_LANE_COUNT)
-  if(NOT TWX_PHASE35_LANE_COUNT EQUAL 24)
+  if(NOT TWX_PHASE35_LANE_COUNT EQUAL 25)
     message(FATAL_ERROR
-      "INVENTORY_MATRIX_MISSING: Phase 35 lane list has ${TWX_PHASE35_LANE_COUNT}, expected 24")
+      "INVENTORY_MATRIX_MISSING: Phase 35 lane list has ${TWX_PHASE35_LANE_COUNT}, expected 25")
   endif()
   list(LENGTH TWX_REQUIRED_LIBRETRO_TESTS TWX_REQUIRED_LIBRETRO_COUNT)
-  if(NOT TWX_REQUIRED_LIBRETRO_COUNT EQUAL 73)
+  if(NOT TWX_REQUIRED_LIBRETRO_COUNT EQUAL 74)
     message(FATAL_ERROR
-      "INVENTORY_MATRIX_MISSING: required libretro inventory has ${TWX_REQUIRED_LIBRETRO_COUNT}, expected 73")
+      "INVENTORY_MATRIX_MISSING: required libretro inventory has ${TWX_REQUIRED_LIBRETRO_COUNT}, expected 74")
   endif()
   foreach(TWX_PHASE35_FIELD IN ITEMS
-      "24 Phase 35 lanes"
-      "73 required libretro lanes"
+      "25 Phase 35 lanes"
+      "74 required libretro lanes"
       "186 required core lanes"
       "131 installed consumer and host lanes"
       "never performance evidence"
