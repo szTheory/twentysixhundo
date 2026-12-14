@@ -4,6 +4,9 @@ include(CTest)
 if(NOT DEFINED TWX_PACKAGE_PREFIX OR NOT IS_DIRECTORY "${TWX_PACKAGE_PREFIX}")
   message(FATAL_ERROR "TWX_PACKAGE_PREFIX must name the relocated install")
 endif()
+option(TWX_ENABLE_PACED_LANE
+  "Build and register the opt-in wall-clock paced host lane"
+  OFF)
 add_executable(twx_sdl3_presentation ../../tests/host/presentation.c host.c rom.c state_file.c presentation.c)
 set_target_properties(twx_sdl3_presentation PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
 target_include_directories(twx_sdl3_presentation PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -371,6 +374,32 @@ if(BUILD_TESTING)
   set_tests_properties(installed_sdl3_pacing PROPERTIES TIMEOUT 15 PASS_REGULAR_EXPRESSION "SDL3_PACING_PASS:")
 endif()
 
+if(TWX_ENABLE_PACED_LANE)
+  add_executable(twx_sdl3_paced_lane ../../tests/host/paced_lane.c
+    app.c host.c rom.c state_file.c presentation.c video.c)
+  set_target_properties(twx_sdl3_paced_lane PROPERTIES
+    C_STANDARD 17 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
+  target_include_directories(twx_sdl3_paced_lane PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+  target_link_libraries(twx_sdl3_paced_lane PRIVATE twentysixhundo::core SDL3::SDL3)
+  if(TWX_ENABLE_SANITIZERS)
+    target_compile_options(twx_sdl3_paced_lane PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(twx_sdl3_paced_lane PRIVATE -fsanitize=address,undefined)
+  endif()
+  if(BUILD_TESTING AND DEFINED TWX_GAME2048_IMAGE AND NOT TWX_ENABLE_SANITIZERS)
+    add_test(NAME opt_in_sdl3_paced_lane COMMAND twx_sdl3_paced_lane
+      --rom "${TWX_GAME2048_IMAGE}" --board unbanked-2k)
+    set_tests_properties(opt_in_sdl3_paced_lane PROPERTIES TIMEOUT 180
+      ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy"
+      PASS_REGULAR_EXPRESSION "SDL3_PACED_PASS:")
+    add_test(NAME opt_in_sdl3_paced_starve_control COMMAND twx_sdl3_paced_lane
+      --rom "${TWX_GAME2048_IMAGE}" --board unbanked-2k --expect-fail)
+    set_tests_properties(opt_in_sdl3_paced_starve_control PROPERTIES TIMEOUT 120
+      ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy;TWX_PACED_STARVE=2"
+      PASS_REGULAR_EXPRESSION "SDL3_PACED_STARVE_PASS:"
+      FAIL_REGULAR_EXPRESSION "HARNESS_FAILURE")
+  endif()
+endif()
+
 add_executable(twx_sdl3_audio_queue ../../tests/host/audio_queue.c app.c video.c host.c rom.c state_file.c presentation.c)
 set_target_properties(twx_sdl3_audio_queue PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
 target_include_directories(twx_sdl3_audio_queue PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -391,8 +420,15 @@ if(BUILD_TESTING)
   set_tests_properties(installed_sdl3_inventory_controls PROPERTIES TIMEOUT 15
     PASS_REGULAR_EXPRESSION "SDL3_INVENTORY_CONTROLS_PASS:")
   get_property(HOST_TESTS DIRECTORY PROPERTY TESTS)
-  set_tests_properties(${HOST_TESTS} PROPERTIES
-    ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy")
+  # Apply the dummy-driver default only where a test has not set its own
+  # environment, so an explicit test-only variable is never discarded.
+  foreach(HOST_TEST IN LISTS HOST_TESTS)
+    get_test_property("${HOST_TEST}" ENVIRONMENT HOST_TEST_ENVIRONMENT)
+    if(NOT HOST_TEST_ENVIRONMENT OR HOST_TEST_ENVIRONMENT STREQUAL "NOTFOUND")
+      set_tests_properties("${HOST_TEST}" PROPERTIES
+        ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy")
+    endif()
+  endforeach()
 endif()
 
 # Enumerate every executable, including the standalone process guard, for the

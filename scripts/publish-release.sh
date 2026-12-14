@@ -1,0 +1,52 @@
+#!/bin/sh
+# Publish a release snapshot of this working tree to the public repository.
+#
+# Usage:
+#   scripts/publish-release.sh v0.8.0-preview.1
+#
+# The working repository keeps the full local history, including the era when
+# planning records were still in the public tree. The public repository must not
+# receive that history, so this script builds a single snapshot commit from the
+# tested HEAD on top of the public branch, tags it, and pushes both. The tag
+# triggers the release workflow.
+#
+# One directory, one command. No mirror checkout.
+set -eu
+
+version=${1:?usage: $0 <version>}
+remote=${TWX_PUBLIC_REMOTE:-public}
+branch=${TWX_PUBLIC_BRANCH:-main}
+
+case "$version" in
+    v*) ;;
+    *) echo "publish-release: version must start with 'v': $version" >&2; exit 2 ;;
+esac
+
+git rev-parse --verify "HEAD^{commit}" >/dev/null
+git rev-parse --verify "$remote/$branch" >/dev/null 2>&1 || {
+    echo "publish-release: fetching $remote..." >&2
+    git fetch "$remote" "$branch"
+}
+
+sh scripts/check-public-tree.sh
+
+# Build a tree from HEAD without touching the working tree or the index.
+index=$(mktemp "${TMPDIR:-/tmp}/twx-publish-index-XXXXXX")
+rm -f "$index"
+trap 'rm -f "$index"' EXIT
+GIT_INDEX_FILE=$index git read-tree HEAD
+tree=$(GIT_INDEX_FILE=$index git write-tree)
+
+base=$(git rev-parse "$remote/$branch")
+subject=$(git log -1 --format=%s HEAD)
+commit=$(printf 'Sync through release %s\n\nSource: %s %s\n' \
+    "$version" "$(git rev-parse --short=12 HEAD)" "$subject" |
+    git commit-tree "$tree" -p "$base")
+
+git tag -a "$version" "$commit" -m "twentysixhundo $version"
+
+git push "$remote" "$commit:refs/heads/$branch"
+git push "$remote" "$version"
+
+echo "published: $version -> $commit"
+echo "watch: gh run list -R $(git config --get remote.$remote.url | sed 's#^https://github.com/##; s#\.git$##') --workflow release-linux.yml"

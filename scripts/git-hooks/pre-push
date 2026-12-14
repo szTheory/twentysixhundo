@@ -1,0 +1,23 @@
+#!/bin/sh
+# Parent-repository pre-push hook.
+#
+# Keeps the private planning sidecar current before any public push, then
+# refuses to publish a tree that tracks planning records or a pointer to them.
+set -eu
+ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
+
+if [ -x "$ROOT/scripts/planning-sync.sh" ]; then
+    "$ROOT/scripts/planning-sync.sh" || {
+        echo "pre-push: planning sidecar sync failed; refusing to push" >&2
+        exit 1
+    }
+fi
+
+if [ -x "$ROOT/scripts/check-public-tree.sh" ]; then
+    "$ROOT/scripts/check-public-tree.sh" || {
+        echo "pre-push: public-tree check failed; refusing to push" >&2
+        exit 1
+    }
+fi
+
+exit 0

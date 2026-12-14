@@ -6,6 +6,9 @@ corrected 2 KiB 2048 2600 derivative through an optional installed-package SDL3
 host. It also retains the deterministic 4 KiB diagnostic profile. Compatibility
 is limited to the admitted workload and selected digital behavior.
 
+The working planning record is private and is not part of this repository; see
+[planning records](docs/planning-records.md).
+
 ## Build and reproduce the local evidence
 
 Requirements are CMake 3.21 or newer and a C17 compiler. The currently

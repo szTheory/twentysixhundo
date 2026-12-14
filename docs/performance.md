@@ -31,6 +31,18 @@ runner observes process peak RSS through `getrusage(RUSAGE_SELF).ru_maxrss`
 (bytes on macOS; KiB converted to bytes on Linux) and uses a monotonic host
 counter. The measurements are observations from this run, not thresholds.
 
+The refresh below was measured on 2026-12-11 from source commit
+`91ea332bda5005c06da16004eddc08b147bc697a` with source-tree identity
+`4c568cdd346ee7330550458895d480d59d2bd8fd39c8ae9ef6614d6dac45d197`. The
+source-tree identity covers source, hosts, scripts and tests; it does not cover
+this record, so a later record-only commit does not change it.
+Later Phase 29 commits changed only `scripts/check.cmake` (the documentation
+gate) and records; the measured performance path is unchanged. The final paired
+qualification identity is `f80896372e6e5fbaaad9da7dd06b1f9392f4296c24f97365514a21d9fc74efda`. The code-review
+fixes after the earlier receipt changed the paced-lane test source, so this
+refresh re-measures the current tree; the diagnostic runner and driver bytes
+are unchanged.
+
 ## Executed run
 
 | Field | Value |
@@ -40,10 +52,10 @@ counter. The measurements are observations from this run, not thresholds.
 | Build / language | Release / C17, required, extensions disabled |
 | Profile | `NTSC_DIAGNOSTIC` |
 | Timer | `mach_absolute_time`, converted to nanoseconds with the host timebase |
-| Peak process RSS | 1,671,168 bytes, `getrusage(RUSAGE_SELF)` |
+| Peak process RSS | 1,802,240 bytes, `getrusage(RUSAGE_SELF)` |
 | Semantic gate | Independent checks passed before and after measurements; two audio instances also passed 10 interleaved 1,500-clock steps each |
 | Wrong-expectation control | Exited 3 with `ORACLE_MISMATCH`; no `PERF_REPORT` was emitted |
-| Raw transcript | Retained in ignored local `build/performance-runs/` output |
+| Raw transcript | Retained in ignored local `build/performance-runs/cbe859be383515f9407dd8aa/performance.log` |
 | Runner SHA-256 | `26731e283de565950439179dbcc5054c9fbeb7575d28f1947c7b439a76f3f10f` |
 | Driver SHA-256 | `163615b9ab59814fd4d71978f518ee513fde4c7495c0497aac4ce6afeff878b5` |
 
@@ -54,12 +66,12 @@ from the source-authored expectation table, not from emulator output.
 
 | Workload | Budget (clocks/call) | Throughput, capture (clocks/s) | Throughput, no capture (clocks/s) | Capture median / p95 (ns) | No-capture median / p95 (ns) |
 |---|---:|---:|---:|---:|---:|
-| `boot` | 100 | 248,725,283 | 352,920,416 | 375 / 500 | 250 / 292 |
-| `boot-variant` | 100 | 277,430,989 | 377,928,949 | 334 / 375 | 250 / 292 |
-| `input` | 240 | 231,325,301 | 318,217,979 | 1,041 / 1,084 | 750 / 792 |
-| `input-variant` | 240 | 231,794,476 | 315,623,356 | 1,000 / 1,208 | 709 / 916 |
-| `audio` | 15,000 | 301,028,313 | 445,131,596 | 50,792 / 51,959 | 33,333 / 34,875 |
-| `audio-variant` | 15,000 | 345,025,877 | 394,304,663 | 43,292 / 44,042 | 37,791 / 41,958 |
+| `boot` | 100 | 231,884,058 | 358,230,342 | 417 / 458 | 250 / 292 |
+| `boot-variant` | 100 | 242,424,242 | 372,093,023 | 417 / 417 | 250 / 292 |
+| `input` | 240 | 204,988,042 | 313,050,284 | 1,166 / 1,209 | 750 / 792 |
+| `input-variant` | 240 | 208,315,250 | 326,330,818 | 1,125 / 1,209 | 709 / 750 |
+| `audio` | 15,000 | 255,183,413 | 386,888,603 | 57,875 / 59,167 | 38,959 / 39,834 |
+| `audio-variant` | 15,000 | 273,110,123 | 399,600,400 | 54,625 / 56,041 | 37,334 / 38,542 |
 
 Latency uses the nearest-rank p95 across 20 calls. Small boot and input
 budgets are included to exercise those semantics; their per-call throughput
@@ -77,22 +89,22 @@ creation and cartridge loading from the timed interval.
 
 ## Canonical check cost
 
-The fresh regular canonical run inside the final `cmake -P
-scripts/qualify.cmake` passed all 19 core and 13 relocated-consumer lanes on the
-same host. Its existing timed stages reported:
+The regular canonical check run for this record passed all 182 core and 131
+installed consumer/host lanes on the same host. Its existing timed stages
+reported:
 
 | Stage | Elapsed |
 |---|---:|
-| Regular canonical check total | 11.191 s |
-| Core configure | 0.445 s |
-| Core build, including `diagnostic_perf` | 3.547 s |
-| Core CTest (19/19) | 5.464 s |
-| Core install and relocation | 0.033 s |
-| External consumer configure/build | 0.756 s |
-| Relocated-consumer CTest (13/13) | 0.345 s |
-| Named-stage sum, including fixture generation and setup | 10.844 s |
+| Regular canonical check total | 36.5 s |
+| Core configure | 0.334 s |
+| Core build, including `diagnostic_perf` | 6.659 s |
+| Core CTest (182/182) | 5.149 s |
+| Core install and relocation | 0.023 s |
+| External consumer configure/build | 9.746 s |
+| Relocated-consumer CTest (131/131) | 10.675 s |
+| Named-stage sum, including fixture generation and setup | 33.874 s |
 
-These are CMake's existing `twx_run_timed_stage` measurements. The 19 + 13
+These are CMake's existing `twx_run_timed_stage` measurements. The 182 + 131
 inventory remains intact. The separate clean regular and ASan/UBSan
 qualification, including the instrumented installed consumer, is recorded in
 [`qualification.md`](qualification.md). Linux, Windows, CMake 3.21 execution,

@@ -97,6 +97,26 @@ if(BUILD_TESTING)
   endif()
 endif()
 
+option(TWX_BUILD_LIBRETRO
+  "Build the libretro core twx_libretro.so"
+  OFF
+)
+if(TWX_BUILD_LIBRETRO)
+  if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    message(FATAL_ERROR
+      "TWX_BUILD_LIBRETRO requires a Linux target; the libretro lane is "
+      "Linux x86_64 only")
+  endif()
+  if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+    message(FATAL_ERROR "TWX_BUILD_LIBRETRO requires a 64-bit target")
+  endif()
+  if(NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$")
+    message(FATAL_ERROR
+      "TWX_BUILD_LIBRETRO requires x86_64; got ${CMAKE_SYSTEM_PROCESSOR}")
+  endif()
+  add_subdirectory(hosts/libretro)
+endif()
+
 install(TARGETS twentysixhundo
   EXPORT twentysixhundoTargets
   ARCHIVE DESTINATION lib

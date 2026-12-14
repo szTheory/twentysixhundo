@@ -23,22 +23,27 @@ cmake -DTWX_DASM_ARCHIVE=build/inputs/dasm-v2.20.18.tar.gz \
   -DTWX_ENABLE_SDL3_HOST=ON -P scripts/qualify.cmake
 ```
 
-Full mode requires installed SDL3 CONFIG discovery and all 182 required core lanes
+Full mode requires installed SDL3 CONFIG discovery and all 186 required core lanes
 plus 131 installed consumer and host lanes: 102 installed consumer lanes and
 29 SDL3 host lanes. That inventory is 172 pre-Phase-26 core lanes plus 10 Phase 26
-core lanes, 102 installed consumer lanes unchanged, and 28 pre-Phase-26 SDL3 host
-lanes plus one Phase 26 host lane. Only this route emits `FULL_HOST_CHECK_PASSED`. The paired driver
+core lanes plus 4 Phase 30 core lanes, 102 installed consumer lanes unchanged,
+and 28 pre-Phase-26 SDL3 host lanes plus one Phase 26 host lane. Only this route emits `FULL_HOST_CHECK_PASSED`. The paired driver
 requires that completion marker independently in fresh regular and ASan+UBSan
 runs and retains both transcripts under
 `build/qualification-<run-id>/{regular.log,asan-ubsan.log}`. Every mode uses one
 pinned tool provision, one admitted baseline/scenario set, one core build and
 one relocated external consumer build. It never installs or downloads SDL.
 
-Omitting the flag, or explicitly passing `OFF`, retains the SDL-free 182 core
+Omitting the flag, or explicitly passing `OFF`, retains the SDL-free 186 core
 and 102 consumer headless check and its `CHECK PASSED` marker. `ON` and `OFF` are the only
 accepted spellings. Full mode rejects focused, documentation, control and
 performance-handoff selectors; paired qualification owns both sanitizer modes.
 Focused checks remain development evidence and cannot satisfy full acceptance.
+The two Phase 28 wall-clock lanes `opt_in_sdl3_paced_lane` and
+`opt_in_sdl3_paced_starve_control` are opt-in, are not registered in the
+fail-closed inventory, and are excluded from the canonical and paired routes
+under PACE-04 because the canonical check must stay deterministic and
+load-insensitive.
 
 | Required external host lane | Owning evidence and intended controls |
 |---|---|
@@ -92,29 +97,35 @@ computer. Queue bytes describe stream input, never device latency.
 
 | Field | Observed value |
 |---|---|
-| Run token and UTC date | `1337e84033d03aae7e56b4aa`; 2026-12-10 |
-| Source identity | Base `59e287f8c63491e3b718b128b4e2a3df9dd2c97c`; source tree SHA-256 `9af716317a5142979165e08e731c4251e8223a6b6c3c65a2f92c82e713212131`, identical in both transcripts |
-| Target and toolchain | Darwin/arm64; CMake/CTest 4.4.3; AppleClang 21.0.0.21000101; Unix Makefiles, Release, C17; SDL SDK/runtime 3.4.10 |
+| Run token and UTC date | `2892550bc95af3a168e47cd4`; 2026-12-11 |
+| Source identity | Base `ed6912fb2e11365ee434a713a4d0c0eeb045fbbb`; source tree SHA-256 `f80896372e6e5fbaaad9da7dd06b1f9392f4296c24f97365514a21d9fc74efda`, identical in both transcripts |
+| Target and toolchain | Darwin/arm64; CMake/CTest 4.4.3; AppleClang 21.0.0.21000101; Unix Makefiles, Release, C17; SDL SDK/runtime 3.4.22 |
 | Automated SDL output | `SDL_VIDEO_DRIVER=dummy`, `SDL_AUDIO_DRIVER=dummy`; `SDL3_DUMMY_READY` reported hidden software rendering |
-| Required inventory | 172/172 core and 129/129 installed consumer/host lanes per mode (102 consumer and 27 SDL3 host lanes) |
+| Required inventory | 186/186 core and 131/131 installed consumer/host lanes per mode (102 consumer and 29 SDL3 host lanes) |
 | Beacon routes | F6: 49 frames, 4 stages, 6 pictures, 5 cue samples; F4: 75 frames, 8 stages, 10 pictures, 5 cue samples; both receipts include `boundary_controls=pass` |
-| Regular | `FULL_HOST_CHECK_PASSED`; core CTest 5.34 s, consumer/host CTest 10.93 s, external build 11.5211 s, complete mode 39.5831 s |
-| ASan + UBSan | `FULL_HOST_CHECK_PASSED`; core CTest 35.46 s, consumer/host CTest 31.90 s, external build 15.012 s, complete mode 105.052 s; no sanitizer finding |
-| Paired completion | `QUALIFICATION_PASSED: regular and ASan+UBSan canonical runs`; exit status 0; both modes stayed within the 180-second cap |
-| Retained transcripts | `build/qualification-1337e84033d03aae7e56b4aa/regular.log` and `build/qualification-1337e84033d03aae7e56b4aa/asan-ubsan.log` |
+| Regular | `FULL_HOST_CHECK_PASSED`; core CTest 5.55 s, consumer/host CTest 10.82 s, external build 9.21426 s, complete mode 38.004 s |
+| ASan + UBSan | `FULL_HOST_CHECK_PASSED`; core CTest 27.08 s, consumer/host CTest 32.65 s, external build 13.8062 s, complete mode 88.6528 s; no sanitizer finding |
+| Paired completion | The outer driver printed `QUALIFICATION_PASSED: regular and ASan+UBSan canonical runs` and exited 0; both modes stayed within the 180-second cap. That driver output and exit status were observed at the terminal, not written to the retained per-mode transcripts, whose last check line is `FULL_HOST_CHECK_PASSED` |
+| Retained transcripts | `build/qualification-2892550bc95af3a168e47cd4/regular.log` and `build/qualification-2892550bc95af3a168e47cd4/asan-ubsan.log` |
 
-This run supersedes the `686bbf692e6611272a1af2ff` pair. That earlier sanitized run
-emitted a recoverable UBSan shift diagnostic from `playfield_pixel` when a
-test-only machine skipped `twx_tia_restart`; the current source guards the decode
-at HBLANK and initializes that observer machine, and the current sanitized
-transcript contains no runtime-error line.
+The `1337e84033d03aae7e56b4aa` pair of 2026-12-10 remains historical: it
+recorded 172/129 core and installed lanes (102 consumer and 27 SDL3 host) with
+SDL SDK/runtime 3.4.10 at base commit `59e287f8c63491e3b718b128b4e2a3df9dd2c97c`;
+those counts and that SDL version remain that run's observation.
 
-The 2026-12-08 pair recorded before this run predates the fifteen Phase 24 core
-lanes and the nine Phase 24 installed lanes; its 149/120 counts remain that
+The `1337e84033d03aae7e56b4aa` pair superseded the `686bbf692e6611272a1af2ff`
+pair. That earlier sanitized run emitted a recoverable UBSan shift diagnostic
+from `playfield_pixel` when a test-only machine skipped `twx_tia_restart`; the
+current source guards the decode at HBLANK and initializes that observer
+machine, and the current sanitized transcript contains no runtime-error line.
+
+The 2026-12-08 pair recorded before this run predates the twenty-three core
+lanes added in Phases 19-24 (eight Phase 19-22 lanes and fifteen Phase 24
+lanes) and the nine Phase 24 installed lanes; its 149/120 counts remain that
 run's observation. The 2026-12-10 pair predates the Phase 25 owner-launch host
 lane and the Phase 26 diagnostics lanes; its 172/129 counts remain that run's
 observation (102 consumer and 27 SDL3 host). The exact current
-inventory is 182 required core lanes and 131 installed consumer and host lanes
+inventory is 186 required core lanes and 131 installed consumer and host lanes
 (102 consumer and 29 SDL3 host).
 
 Both transcripts include the Beacon model and F6/F4 core routes, installed
@@ -222,7 +233,7 @@ hardware, analog/silicon accuracy, other OS/toolchains, minimum CMake/SDL versio
 and remote CI remain unrun. Real windows and audio devices and human perception
 of picture and sound are recorded as `human_observed` in the
 [human observation attestation](human-observation-v0.7.md); automated lanes
-remain dummy-driver-only and the result is never recorded as `passed`. Local SDL SDK/runtime 3.4.10 is an observation, not
+remain dummy-driver-only and the result is never recorded as `passed`. Local SDL SDK/runtime 3.4.22 is an observation, not
 a tested minimum-version claim. No publication, bundled SDL, license grant or
 later milestone follows from this record.
 
@@ -233,7 +244,7 @@ The admitted cartridge/source/generated-byte rights and exclusions are in the
 The authored integer palette and crop policy are explained in the
 [host guide](../hosts/sdl3/README.md) and source expectation header; no third-party
 palette is copied and no measured composite/CRT color is claimed. SDL is a
-system dependency under its [zlib license](https://github.com/libsdl-org/SDL/blob/release-3.4.10/LICENSE.txt).
+system dependency under its [zlib license](https://github.com/libsdl-org/SDL/blob/release-3.4.22/LICENSE.txt).
 Integration follows SDL's official [CMake guide](https://wiki.libsdl.org/SDL3/README-cmake),
 [driver environment contract](https://wiki.libsdl.org/SDL3/EnvironmentVariables),
 [event injection semantics](https://wiki.libsdl.org/SDL3/SDL_PushEvent),

@@ -283,6 +283,10 @@ set(TWX_REQUIRED_TESTS
   "diagnostics_bit_identity|core"
   "diagnostics_snapshot_isolation|core"
   "diagnostics_no_allocation|core"
+  "libretro_include_guard|core"
+  "libretro_include_guard_forbidden_include|core"
+  "libretro_include_guard_baseline_drift|core"
+  "libretro_include_guard_baseline_missing_file|core"
 )
 
 # Host registrations are separate from the invariant headless inventory.
@@ -347,3 +351,97 @@ if(UNIX)
   list(APPEND TWX_REQUIRED_HOST_MARKERS
     "installed_sdl3_first_fault|SDL3_FIRST_FAULT_PASS")
 endif()
+
+# Linux-only libretro lanes. These are registered only when the opt-in
+# TWX_BUILD_LIBRETRO target is configured on Linux x86_64, so they are kept in a
+# separate fail-closed inventory (tests/libretro/verify_libretro_inventory.cmake)
+# rather than the platform-independent TWX_REQUIRED_TESTS list. Each name is
+# listed exactly once.
+set(TWX_REQUIRED_LIBRETRO_TESTS
+  libretro_api_contract
+  libretro_api_contract_missing_export
+  libretro_api_contract_extra_export
+  libretro_api_contract_forbidden_needed
+  libretro_api_contract_forbidden_dynamic_entry
+  libretro_api_contract_wrong_class
+  libretro_api_contract_wrong_machine
+  libretro_api_contract_glibc_too_new
+  libretro_dlopen_lifecycle
+  libretro_dlopen_lifecycle_wrong_expectation
+  libretro_mapper_options
+  libretro_mapper_options_auto_present
+  libretro_mapper_options_accepted_wrong_size
+  libretro_mapper_options_applied_live_change
+  libretro_video_frame
+  libretro_video_frame_partial
+  libretro_video_frame_two_frames
+  libretro_video_frame_wrong_hash
+  libretro_video_rgb565
+  libretro_video_rgb565_wrong_truncation
+  libretro_video_fallback
+  libretro_video_fallback_unbounded
+  libretro_audio_frame
+  libretro_audio_frame_duplicated_swap
+  libretro_audio_frame_wrong_scale
+  libretro_audio_frame_dropped_sample
+  libretro_audio_frame_duplicated_sample
+  libretro_audio_frame_state_reset
+  libretro_audio_lifecycle
+  libretro_audio_lifecycle_null_callback
+  libretro_audio_lifecycle_missing_stop_silence
+  libretro_audio_lifecycle_audio_after_stop
+  libretro_input_contract
+  libretro_input_contract_swapped_reset_select
+  libretro_input_contract_extra_descriptor
+  libretro_input_contract_missing_descriptor
+  libretro_input_contract_polled_twice
+  libretro_input_contract_mid_frame_change
+  libretro_input_contract_missing_callbacks
+  libretro_input_contract_none_device
+  libretro_input_reset
+  libretro_input_reset_start_reboots
+  libretro_beacon_f6_route
+  libretro_beacon_f4_route
+  libretro_beacon_wrong_mapper_f6
+  libretro_beacon_wrong_mapper_f4
+  libretro_beacon_missing_image
+  libretro_beacon_bad_input_mapping_f6
+  libretro_beacon_bad_input_mapping_f4
+  libretro_core_info_contract
+  libretro_core_info_contract_wrong_basename
+  libretro_core_info_contract_missing_field
+  libretro_core_info_contract_wrong_license
+  libretro_core_info_contract_wrong_core_options_version
+  libretro_core_info_contract_wrong_savestate
+  libretro_core_info_contract_duplicate_key
+  libretro_core_info_contract_unquoted_value
+  libretro_core_info_contract_adapter_drift
+  libretro_packaging_contract
+  libretro_packaging_contract_missing_version
+  libretro_packaging_contract_missing_commit
+  libretro_packaging_contract_bad_epoch
+  libretro_packaging_contract_bad_commit
+  libretro_packaging_contract_changed_epoch
+  libretro_packaging_contract_tampered_member
+  libretro_packaging_contract_extra_member
+  libretro_release_workflow
+  libretro_release_workflow_two_publishers
+  libretro_release_workflow_missing_needs
+  libretro_release_workflow_missing_tag_guard
+  libretro_release_workflow_missing_concurrency
+  libretro_release_workflow_missing_file_tool
+  libretro_release_workflow_missing_package_step
+)
+
+# The declared, explicit definition of what the Linux-only observed set must
+# NOT contain: the platform-independent include-guard lanes (owned by
+# TWX_REQUIRED_TESTS and registered on both platforms) and the libretro_inventory
+# lane itself, which Plan 05 registers. Every excluded name must itself be
+# registered exactly once.
+set(TWX_LIBRETRO_INVENTORY_EXCLUDED_TESTS
+  libretro_include_guard
+  libretro_include_guard_forbidden_include
+  libretro_include_guard_baseline_drift
+  libretro_include_guard_baseline_missing_file
+  libretro_inventory
+)

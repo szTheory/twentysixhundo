@@ -1031,6 +1031,323 @@ size_t twx_fixture_build_fseries(
     return image_size;
 }
 
+/* Authored frame guests. Both are 4 KiB unbanked images assembled here from
+ * hand-authored bytes; no assembler output and no emulator output contributes
+ * to either image.
+ *
+ * The frame-probe guest writes a static playfield and then runs the verified
+ * object-probe frame kernel with a bare STA WSYNC visible loop: three VSYNC
+ * lines, thirty-eight VBLANK lines, 192 visible lines and twenty-nine overscan
+ * lines. STA WSYNC aligns every line to its start, so the three-line VSYNC
+ * pulse qualifies a frame boundary; because the visible loop writes no
+ * registers, every visible row is identical by construction. The playfield
+ * setup is COLUPF $3E, COLUBK $00, CTRLPF $00 (repeat, no reflect), PF0 $10
+ * (the leftmost four playfield pixels), PF1 $00 and PF2 $00.
+ *
+ * The frame-stall guest writes COLUBK and parks on a self jump. It consumes
+ * guest clocks but never writes VSYNC, so it drives the presentation's bounded
+ * no-sync refusal instead of producing a frame.
+ *
+ * The expected frame-probe picture is derived independently in
+ * tests/fixtures/frame_probe_expectations.h from these written registers and
+ * the documented palette/crop policy, never from a captured screenshot.
+ */
+static const uint8_t frame_probe_setup[] = {
+    0xa9u, 0x3eu, 0x85u, 0x08u, /* LDA #$3E; STA COLUPF */
+    0xa9u, 0x00u, 0x85u, 0x09u, /* LDA #$00; STA COLUBK */
+    0xa9u, 0x00u, 0x85u, 0x0au, /* LDA #$00; STA CTRLPF (repeat) */
+    0xa9u, 0x10u, 0x85u, 0x0du, /* LDA #$10; STA PF0 (leftmost four bits) */
+    0xa9u, 0x00u, 0x85u, 0x0eu, /* LDA #$00; STA PF1 */
+    0xa9u, 0x00u, 0x85u, 0x0fu  /* LDA #$00; STA PF2 */
+};
+/* The audio-probe guest prepends three audio register writes to the unchanged
+ * frame-probe playfield setup: AUDC0 $04 (pure tone), AUDF0 $1F (divider 31)
+ * and AUDV0 $0F (volume 15). All three bus writes complete before the first
+ * 114-clock reference edge, so the mode-4 oscillator starts high at that edge.
+ * The playfield bytes that follow are byte-identical to frame_probe_setup, so
+ * the Phase 31 frame-probe image is unchanged. */
+static const uint8_t audio_probe_setup[] = {
+    0xa9u, 0x04u, 0x85u, 0x15u, /* LDA #$04; STA AUDC0 */
+    0xa9u, 0x1fu, 0x85u, 0x17u, /* LDA #$1F; STA AUDF0 (31) */
+    0xa9u, 0x0fu, 0x85u, 0x19u, /* LDA #$0F; STA AUDV0 (15) */
+    0xa9u, 0x3eu, 0x85u, 0x08u, /* LDA #$3E; STA COLUPF */
+    0xa9u, 0x00u, 0x85u, 0x09u, /* LDA #$00; STA COLUBK */
+    0xa9u, 0x00u, 0x85u, 0x0au, /* LDA #$00; STA CTRLPF (repeat) */
+    0xa9u, 0x10u, 0x85u, 0x0du, /* LDA #$10; STA PF0 (leftmost four bits) */
+    0xa9u, 0x00u, 0x85u, 0x0eu, /* LDA #$00; STA PF1 */
+    0xa9u, 0x00u, 0x85u, 0x0fu  /* LDA #$00; STA PF2 */
+};
+static const uint8_t frame_probe_kernel[] = {
+    0xa9u, 0x02u, 0x85u, 0x00u, /* LDA #$02; STA VSYNC */
+    0xa2u, 0x03u,              /* LDX #$03 */
+    0x85u, 0x02u, 0xcau, 0xd0u, 0xfbu, /* STA WSYNC; DEX; BNE */
+    0xa9u, 0x00u, 0x85u, 0x00u, /* LDA #$00; STA VSYNC */
+    0xa9u, 0x02u, 0x85u, 0x01u, /* LDA #$02; STA VBLANK */
+    0xa2u, 0x26u,              /* LDX #$26 (38) */
+    0x85u, 0x02u, 0xcau, 0xd0u, 0xfbu,
+    0xa9u, 0x00u, 0x85u, 0x01u, /* LDA #$00; STA VBLANK */
+    0xa2u, 0xc0u,              /* LDX #$C0 (192) */
+    0x85u, 0x02u, 0xcau, 0xd0u, 0xfbu, /* bare STA WSYNC visible loop */
+    0xa9u, 0x02u, 0x85u, 0x01u, /* LDA #$02; STA VBLANK */
+    0xa2u, 0x1du,              /* LDX #$1D (29) */
+    0x85u, 0x02u, 0xcau, 0xd0u, 0xfbu
+};
+static const uint8_t frame_probe_reset_vector[] = {0x00u, 0xf0u};
+
+static const uint8_t frame_stall_program[] = {
+    0xa9u, 0x3eu, 0x85u, 0x09u, /* LDA #$3E; STA COLUBK */
+    0x4cu, 0x04u, 0xf0u        /* JMP $F004 (self) */
+};
+static const uint8_t frame_stall_reset_vector[] = {0x00u, 0xf0u};
+
+/* The "input-probe" guest samples the three active-low guest switch registers
+ * twice per frame and paints a four-region picture. Unlike the frame guests it
+ * must re-sample every frame, so its builder emits setup -> sample block ->
+ * four-region kernel -> JMP back to the sample block. All bytes are authored
+ * here from the MOS MCS6500 opcode table; no assembler or emulator output
+ * contributes to the image.
+ *
+ * RAM map (public offsets; offset 0 is CPU $80):
+ *   $80 SWCHA byte, $81 INPT4 & $80, $82 SWCHB & $03, $83 packed sample 1,
+ *   $8A boot sentinel $A5, $8B frame counter, $8C position counter,
+ *   $90..$93 the same four bytes sampled mid-visible.
+ *
+ * Packed code = ((SWCHA>>4)&$0F)<<3 | ((SWCHB&$03)<<1) | ((INPT4>>7)&1).
+ * The TIA publishes COLUBK >> 1, so every region writes the code shifted left
+ * by one; the published seven-bit code is then the raw packed value. */
+static const uint8_t input_probe_setup[] = {
+    0xa9u, 0x00u, 0x85u, 0x01u,       /* LDA #$00; STA VBLANK (disable latches) */
+    0xa9u, 0x00u, 0x8du, 0x83u, 0x02u, /* LDA #$00; STA $0283 (DDRB inputs) */
+    0xa9u, 0xa5u, 0x85u, 0x8au,       /* LDA #$A5; STA $8A (boot sentinel) */
+    0xa9u, 0x00u, 0x85u, 0x8bu,       /* LDA #$00; STA $8B (frame counter) */
+    0xa9u, 0x00u, 0x85u, 0x8cu        /* LDA #$00; STA $8C (position counter) */
+};
+/* Per-frame sample block, executed immediately before VSYNC. It reads the
+ * switches once, packs the seven observed bits, advances the frame counter and
+ * advances the position counter only while SWCHA D7 (D-pad Right) is low. */
+static const uint8_t input_probe_sample[] = {
+    0xadu, 0x80u, 0x02u, 0x85u, 0x80u,             /* LDA $0280; STA $80 */
+    0xadu, 0x0cu, 0x00u, 0x29u, 0x80u, 0x85u, 0x81u, /* LDA $000C; AND #$80; STA $81 */
+    0xadu, 0x82u, 0x02u, 0x29u, 0x03u, 0x85u, 0x82u, /* LDA $0282; AND #$03; STA $82 */
+    0xa5u, 0x80u, 0x4au, 0x4au, 0x4au, 0x4au,       /* LDA $80; LSR A x4 */
+    0x0au, 0x0au, 0x0au, 0x85u, 0x83u,             /* ASL A x3; STA $83 */
+    0xa5u, 0x82u, 0x0au, 0x05u, 0x83u, 0x85u, 0x83u, /* LDA $82; ASL A; ORA $83; STA $83 */
+    0xa5u, 0x81u, 0x4au, 0x4au, 0x4au, 0x4au,       /* LDA $81; LSR A x7 */
+    0x4au, 0x4au, 0x4au, 0x05u, 0x83u, 0x85u, 0x83u, /* LSR A x3; ORA $83; STA $83 */
+    0xe6u, 0x8bu,                                  /* INC $8B (frame counter) */
+    0xadu, 0x80u, 0x02u, 0x29u, 0x80u, 0xd0u, 0x02u, /* LDA $0280; AND #$80; BNE +2 */
+    0xe6u, 0x8cu                                   /* INC $8C (while Right held) */
+};
+/* Mid-visible copy of the sample block: the same four stores into $90..$93 and
+ * no counter tail, so a second sample inside one frame paints the same code
+ * without advancing the counters twice. */
+static const uint8_t input_probe_sample_mid[] = {
+    0xadu, 0x80u, 0x02u, 0x85u, 0x90u,             /* LDA $0280; STA $90 */
+    0xadu, 0x0cu, 0x00u, 0x29u, 0x80u, 0x85u, 0x91u, /* LDA $000C; AND #$80; STA $91 */
+    0xadu, 0x82u, 0x02u, 0x29u, 0x03u, 0x85u, 0x92u, /* LDA $0282; AND #$03; STA $92 */
+    0xa5u, 0x90u, 0x4au, 0x4au, 0x4au, 0x4au,       /* LDA $90; LSR A x4 */
+    0x0au, 0x0au, 0x0au, 0x85u, 0x93u,             /* ASL A x3; STA $93 */
+    0xa5u, 0x92u, 0x0au, 0x05u, 0x93u, 0x85u, 0x93u, /* LDA $92; ASL A; ORA $93; STA $93 */
+    0xa5u, 0x91u, 0x4au, 0x4au, 0x4au, 0x4au,       /* LDA $91; LSR A x7 */
+    0x4au, 0x4au, 0x4au, 0x05u, 0x93u, 0x85u, 0x93u  /* LSR A x3; ORA $93; STA $93 */
+};
+/* Kernel head: 3 VSYNC lines, 38 VBLANK lines, then region 1 (48 visible
+ * lines) painting the first sample code. */
+static const uint8_t input_probe_kernel[] = {
+    0xa9u, 0x02u, 0x85u, 0x00u,             /* LDA #$02; STA VSYNC */
+    0xa2u, 0x03u,                           /* LDX #$03 */
+    0x85u, 0x02u, 0xcau, 0xd0u, 0xfbu,       /* STA WSYNC; DEX; BNE */
+    0xa9u, 0x00u, 0x85u, 0x00u,             /* LDA #$00; STA VSYNC */
+    0xa9u, 0x02u, 0x85u, 0x01u,             /* LDA #$02; STA VBLANK */
+    0xa2u, 0x26u,                           /* LDX #$26 (38) */
+    0x85u, 0x02u, 0xcau, 0xd0u, 0xfbu,
+    0xa9u, 0x00u, 0x85u, 0x01u,             /* LDA #$00; STA VBLANK */
+    0xa5u, 0x83u, 0x0au, 0x85u, 0x09u,       /* LDA $83; ASL A; STA COLUBK */
+    0xa2u, 0x30u,                           /* LDX #$30 (48) */
+    0x85u, 0x02u, 0xcau, 0xd0u, 0xfbu
+};
+/* Kernel rest: region 2 (mid sample), region 3 (position), region 4 (frame)
+ * and 29 overscan lines. The builder splices the mid sample block between the
+ * kernel head and this span. */
+static const uint8_t input_probe_kernel_rest[] = {
+    0xa5u, 0x93u, 0x0au, 0x85u, 0x09u,       /* LDA $93; ASL A; STA COLUBK */
+    0xa2u, 0x30u,
+    0x85u, 0x02u, 0xcau, 0xd0u, 0xfbu,
+    0xa5u, 0x8cu, 0x29u, 0x7fu, 0x0au, 0x85u, 0x09u, /* LDA $8C; AND #$7F; ASL A; STA COLUBK */
+    0xa2u, 0x30u,
+    0x85u, 0x02u, 0xcau, 0xd0u, 0xfbu,
+    0xa5u, 0x8bu, 0x29u, 0x7fu, 0x0au, 0x85u, 0x09u, /* LDA $8B; AND #$7F; ASL A; STA COLUBK */
+    0xa2u, 0x30u,
+    0x85u, 0x02u, 0xcau, 0xd0u, 0xfbu,
+    0xa9u, 0x02u, 0x85u, 0x01u,             /* LDA #$02; STA VBLANK */
+    0xa2u, 0x1du,                           /* LDX #$1D (29) */
+    0x85u, 0x02u, 0xcau, 0xd0u, 0xfbu
+};
+static const uint8_t input_probe_reset_vector[] = {0x00u, 0xf0u};
+
+static int make_input_probe_program(uint8_t *program,
+                                    size_t capacity,
+                                    size_t *length)
+{
+    uint8_t jump[3];
+    size_t sample_offset;
+    uint16_t target;
+
+    if (!emit_bytes(program, capacity, length, input_probe_setup,
+                    sizeof(input_probe_setup))) {
+        return 0;
+    }
+    sample_offset = *length;
+    if (!emit_bytes(program, capacity, length, input_probe_sample,
+                    sizeof(input_probe_sample))) {
+        return 0;
+    }
+    if (!emit_bytes(program, capacity, length, input_probe_kernel,
+                    sizeof(input_probe_kernel))) {
+        return 0;
+    }
+    if (!emit_bytes(program, capacity, length, input_probe_sample_mid,
+                    sizeof(input_probe_sample_mid))) {
+        return 0;
+    }
+    if (!emit_bytes(program, capacity, length, input_probe_kernel_rest,
+                    sizeof(input_probe_kernel_rest))) {
+        return 0;
+    }
+    if (sample_offset > 0xffffu - 0xf000u) {
+        return 0;
+    }
+    target = (uint16_t)(0xf000u + sample_offset);
+    jump[0] = 0x4cu;
+    jump[1] = (uint8_t)(target & 0xffu);
+    jump[2] = (uint8_t)(target >> 8u);
+    return emit_bytes(program, capacity, length, jump, sizeof(jump));
+}
+
+static int make_frame_guest_program(uint8_t *program,
+                                    size_t capacity,
+                                    size_t *length,
+                                    const uint8_t *setup,
+                                    size_t setup_length)
+{
+    uint8_t jump[3];
+    size_t frame_offset;
+    uint16_t target;
+
+    if (!emit_bytes(program, capacity, length, setup, setup_length)) {
+        return 0;
+    }
+    frame_offset = *length;
+    if (!emit_bytes(program, capacity, length, frame_probe_kernel,
+                    sizeof(frame_probe_kernel))) {
+        return 0;
+    }
+    if (frame_offset > 0xffffu - 0xf000u) {
+        return 0;
+    }
+    target = (uint16_t)(0xf000u + frame_offset);
+    jump[0] = 0x4cu;
+    jump[1] = (uint8_t)(target & 0xffu);
+    jump[2] = (uint8_t)(target >> 8u);
+    return emit_bytes(program, capacity, length, jump, sizeof(jump));
+}
+
+static int make_frame_probe_program(uint8_t *program,
+                                    size_t capacity,
+                                    size_t *length)
+{
+    return make_frame_guest_program(program, capacity, length,
+                                    frame_probe_setup,
+                                    sizeof(frame_probe_setup));
+}
+
+static int make_audio_probe_program(uint8_t *program,
+                                    size_t capacity,
+                                    size_t *length)
+{
+    return make_frame_guest_program(program, capacity, length,
+                                    audio_probe_setup,
+                                    sizeof(audio_probe_setup));
+}
+
+/* Build one 4 KiB image from a program at offset 0 and a two-byte reset vector
+ * at $FFFC through the shared validated layout builder. */
+static size_t build_frame_image(uint8_t *destination,
+                                size_t capacity,
+                                const uint8_t *program,
+                                size_t program_length,
+                                const uint8_t *reset_vector)
+{
+    twx_fixture_layout layout;
+
+    if (destination == NULL || capacity < TWX_FIXTURE_ROM_SIZE) {
+        return 0u;
+    }
+    layout.program.bytes = program;
+    layout.program.offset = 0u;
+    layout.program.length = program_length;
+    layout.reset_vector.bytes = reset_vector;
+    layout.reset_vector.offset = 0xffcu;
+    layout.reset_vector.length = 2u;
+    if (twx_fixture_build_image(destination, TWX_FIXTURE_ROM_SIZE, &layout) !=
+        TWX_FIXTURE_BUILD_OK) {
+        return 0u;
+    }
+    return TWX_FIXTURE_ROM_SIZE;
+}
+
+size_t twx_fixture_build_frame_probe(uint8_t *destination, size_t capacity)
+{
+    uint8_t program[TWX_FIXTURE_ROM_SIZE];
+    size_t length = 0u;
+
+    if (destination == NULL || capacity < TWX_FIXTURE_ROM_SIZE) {
+        return 0u;
+    }
+    if (!make_frame_probe_program(program, sizeof(program), &length)) {
+        return 0u;
+    }
+    return build_frame_image(destination, capacity, program, length,
+                             frame_probe_reset_vector);
+}
+
+size_t twx_fixture_build_audio_probe(uint8_t *destination, size_t capacity)
+{
+    uint8_t program[TWX_FIXTURE_ROM_SIZE];
+    size_t length = 0u;
+
+    if (destination == NULL || capacity < TWX_FIXTURE_ROM_SIZE) {
+        return 0u;
+    }
+    if (!make_audio_probe_program(program, sizeof(program), &length)) {
+        return 0u;
+    }
+    return build_frame_image(destination, capacity, program, length,
+                             frame_probe_reset_vector);
+}
+
+size_t twx_fixture_build_frame_stall(uint8_t *destination, size_t capacity)
+{
+    return build_frame_image(destination, capacity, frame_stall_program,
+                             sizeof(frame_stall_program),
+                             frame_stall_reset_vector);
+}
+
+size_t twx_fixture_build_input_probe(uint8_t *destination, size_t capacity)
+{
+    uint8_t program[TWX_FIXTURE_ROM_SIZE];
+    size_t length = 0u;
+
+    if (destination == NULL || capacity < TWX_FIXTURE_ROM_SIZE) {
+        return 0u;
+    }
+    if (!make_input_probe_program(program, sizeof(program), &length)) {
+        return 0u;
+    }
+    return build_frame_image(destination, capacity, program, length,
+                             input_probe_reset_vector);
+}
+
 #ifndef TWX_FIXTURE_NO_MAIN
 /* Stack and subroutine guest (variant "stack"). Every byte is authored by hand
  * from the MOS MCS6500 opcode table; no assembler output is used. Addresses
@@ -1807,7 +2124,8 @@ int main(int argc, char **argv)
                      "riot-ports-variant\nriot-timer\n"
                      "riot-timer-variant\ntimed-wsync\n"
                      "timed-wsync-variant\naudio\naudio-variant\nstack\nedge\n"
-                     "object-probe\n"
+                     "object-probe\nframe-probe\naudio-probe\nframe-stall\n"
+                     "input-probe\n"
                      "f8-reset-any\nf8\nf6-reset-any\nf6\n"
                      "f4-reset-any\nf4\n");
         return 0;
@@ -1910,6 +2228,34 @@ int main(int argc, char **argv)
         layout = NULL;
     } else if (strcmp(argv[2], "object-probe") == 0) {
         if (!make_object_probe_image(image)) {
+            (void)fprintf(stderr, "diagnostic_recipe: invalid fixture layout\n");
+            return 1;
+        }
+        layout = NULL;
+    } else if (strcmp(argv[2], "frame-probe") == 0) {
+        image_size = twx_fixture_build_frame_probe(image, sizeof(image));
+        if (image_size == 0u) {
+            (void)fprintf(stderr, "diagnostic_recipe: invalid fixture layout\n");
+            return 1;
+        }
+        layout = NULL;
+    } else if (strcmp(argv[2], "audio-probe") == 0) {
+        image_size = twx_fixture_build_audio_probe(image, sizeof(image));
+        if (image_size == 0u) {
+            (void)fprintf(stderr, "diagnostic_recipe: invalid fixture layout\n");
+            return 1;
+        }
+        layout = NULL;
+    } else if (strcmp(argv[2], "frame-stall") == 0) {
+        image_size = twx_fixture_build_frame_stall(image, sizeof(image));
+        if (image_size == 0u) {
+            (void)fprintf(stderr, "diagnostic_recipe: invalid fixture layout\n");
+            return 1;
+        }
+        layout = NULL;
+    } else if (strcmp(argv[2], "input-probe") == 0) {
+        image_size = twx_fixture_build_input_probe(image, sizeof(image));
+        if (image_size == 0u) {
             (void)fprintf(stderr, "diagnostic_recipe: invalid fixture layout\n");
             return 1;
         }

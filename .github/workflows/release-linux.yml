@@ -1,7 +1,10 @@
 name: release-linux-x86_64
 
-# Milestone-end cadence: push a v* tag to build, smoke-test and publish the
-# Linux x86_64 SDL3 host. Manual runs build the artifact without a release.
+# Milestone-end cadence: push a v* tag to build, contract, package and publish
+# both Linux x86_64 artifacts. The two build jobs only upload artifacts; one
+# publish job creates or uploads the release once, under a tag-keyed
+# concurrency group, so a release is complete or absent rather than raced or
+# partial. Manual runs build the artifacts without a release.
 on:
   push:
     tags:
@@ -12,7 +15,7 @@ permissions:
   contents: write
 
 jobs:
-  build:
+  build-host:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -88,8 +91,90 @@ jobs:
           name: twentysixhundo-linux-x86_64
           path: dist/*.tar.gz*
 
+  build-libretro:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake curl ca-certificates file binutils
+
+      - name: Configure the libretro core
+        run: |
+          cmake -S . -B build/libretro \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DTWX_BUILD_LIBRETRO=ON \
+            -DBUILD_TESTING=OFF
+
+      - name: Build the libretro core and the dlopen lifecycle harness
+        run: |
+          cmake --build build/libretro --target \
+            twx_libretro twx_libretro_dlopen_lifecycle -j"$(nproc)"
+
+      - name: Run the artifact contract on the build tree
+        run: |
+          sh tests/libretro/artifact_contract.sh \
+            build/libretro/hosts/libretro/twx_libretro.so \
+            tests/libretro/expected-exports.txt
+
+      - name: Run the core-info contract on the build tree
+        run: |
+          sh tests/libretro/core_info_contract.sh \
+            hosts/libretro/twx_libretro.info \
+            --core-name build/libretro/hosts/libretro/twx_libretro.so \
+            --abi build/libretro/hosts/libretro/twx_libretro_dlopen_lifecycle
+
+      - name: Package the libretro core
+        run: |
+          TWX_VERSION="$GITHUB_REF_NAME" \
+          TWX_SOURCE_COMMIT="$GITHUB_SHA" \
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct "$GITHUB_SHA")" \
+          TWX_CORE=build/libretro/hosts/libretro/twx_libretro.so \
+          TWX_INFO=hosts/libretro/twx_libretro.info \
+          TWX_LICENSE=LICENSE \
+          TWX_NOTICE=NOTICE \
+          sh scripts/package-libretro.sh "$PWD/dist"
+
+      - name: Extract the archive and re-run both contracts
+        run: |
+          mkdir -p build/extract
+          tar -xzf dist/*.tar.gz -C build/extract
+          extracted_core=$(find build/extract -type f -name twx_libretro.so)
+          extracted_info=$(find build/extract -type f -name twx_libretro.info)
+          if [ -z "$extracted_core" ] || [ -z "$extracted_info" ]; then
+            echo "extracted archive is missing twx_libretro.so or twx_libretro.info" >&2
+            exit 1
+          fi
+          sh tests/libretro/artifact_contract.sh \
+            "$extracted_core" tests/libretro/expected-exports.txt
+          sh tests/libretro/core_info_contract.sh \
+            "$extracted_info" \
+            --core-name "$extracted_core" \
+            --abi build/libretro/hosts/libretro/twx_libretro_dlopen_lifecycle \
+            --display-version "$GITHUB_REF_NAME"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: twentysixhundo-libretro-linux-x86_64
+          path: dist/*.tar.gz*
+
+  publish:
+    needs: [build-host, build-libretro]
+    if: github.ref_type == 'tag'
+    concurrency:
+      group: publish-release-${{ github.ref }}
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: 'twentysixhundo-*'
+          path: dist
+          merge-multiple: true
+
       - name: Publish release (tags only)
-        if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -98,6 +183,6 @@ jobs:
           else
             gh release create "$GITHUB_REF_NAME" dist/*.tar.gz dist/*.sha256 \
               --title "$GITHUB_REF_NAME" \
-              --notes "Linux x86_64 SDL3 host preview built from $GITHUB_REF_NAME. See README.txt inside the archive for the board table, ES-DE command and evidence limits." \
+              --notes "Linux x86_64 prerelease built from $GITHUB_REF_NAME: the twentysixhundo libretro core and the SDL3 host. Host users: see README.txt inside the SDL3 archive for the board table, controls and ES-DE section. Libretro users: see README.txt and ES-DE-COMMAND.txt inside the libretro archive for install, the twx_mapper option and the ES-DE -L command. No game content is bundled; the hands-on route is the owner's Deck run." \
               --verify-tag
           fi

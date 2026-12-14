@@ -20,5 +20,14 @@ project-authored code only.
    Not redistributed. The build provisions a pinned archive from its upstream
    source and verifies its digest; see docs/qualification.md.
 
+4. libretro API header (libretro.h)
+   Source: https://github.com/libretro/libretro-common, MIT-licensed. The
+   vendored header is pinned to commit
+   ae22debd425c33fe355ac2e51d9a140d7e8b3fa6 and verified by SHA-256 at
+   configure time; its copyright and license text are retained verbatim in
+   hosts/libretro/libretro.h, and the public provenance is recorded in
+   hosts/libretro/LIBRETRO-PROVENANCE.md. No RetroArch (GPL) source is copied
+   into this repository.
+
 The project-authored Beacon Relay fixtures and the TIA object model are
 original to this project.

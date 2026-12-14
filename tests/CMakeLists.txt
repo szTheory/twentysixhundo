@@ -946,6 +946,53 @@ add_test(NAME required_inventory
 )
 set_tests_properties(required_inventory PROPERTIES TIMEOUT 10)
 
+# CORE-03 static guard: the libretro adapter includes only its allowlisted
+# headers and the protected native trees match the recorded SHA-256 baseline.
+# The positive lane and its three named controls are platform independent, so
+# they run in the canonical inventory on both Darwin and Linux.
+add_test(NAME libretro_include_guard
+  COMMAND "${CMAKE_COMMAND}"
+    "-DTWX_PROJECT_ROOT=${PROJECT_SOURCE_DIR}"
+    "-DTWX_BASELINE_FILE=${PROJECT_SOURCE_DIR}/tests/libretro/baseline.sha256"
+    "-DTWX_CONTROL_ROOT=${CMAKE_CURRENT_BINARY_DIR}/libretro-include-guard-controls"
+    -P "${PROJECT_SOURCE_DIR}/tests/libretro/include_guard.cmake"
+)
+set_tests_properties(libretro_include_guard PROPERTIES
+  TIMEOUT 60
+  PASS_REGULAR_EXPRESSION "LIBRETRO_INCLUDE_GUARD_ALL_PASS"
+  FAIL_REGULAR_EXPRESSION
+    "LIBRETRO_INCLUDE_GUARD_FAIL|LIBRETRO_BASELINE_DRIFT|LIBRETRO_NO_PACING_FAIL|LIBRETRO_ADAPTER_MANIFEST_FAIL")
+
+set(TWX_LIBRETRO_INCLUDE_GUARD_CONTROL_ROOT
+  "${CMAKE_CURRENT_BINARY_DIR}/libretro-include-guard-controls")
+file(MAKE_DIRECTORY "${TWX_LIBRETRO_INCLUDE_GUARD_CONTROL_ROOT}")
+foreach(TWX_LIBRETRO_INCLUDE_CONTROL IN ITEMS
+    "forbidden-include|FORBIDDEN_INCLUDE"
+    "baseline-drift|BASELINE_DRIFT"
+    "baseline-missing-file|BASELINE_MISSING_FILE")
+  string(REPLACE "|" ";" TWX_LIBRETRO_INCLUDE_FIELDS
+    "${TWX_LIBRETRO_INCLUDE_CONTROL}")
+  list(GET TWX_LIBRETRO_INCLUDE_FIELDS 0 TWX_LIBRETRO_INCLUDE_CASE)
+  list(GET TWX_LIBRETRO_INCLUDE_FIELDS 1 TWX_LIBRETRO_INCLUDE_MARKER)
+  string(REPLACE "-" "_" TWX_LIBRETRO_INCLUDE_LANE
+    "${TWX_LIBRETRO_INCLUDE_CASE}")
+  add_test(NAME libretro_include_guard_${TWX_LIBRETRO_INCLUDE_LANE}
+    COMMAND "${CMAKE_COMMAND}"
+      "-DTWX_PROJECT_ROOT=${PROJECT_SOURCE_DIR}"
+      "-DTWX_BASELINE_FILE=${PROJECT_SOURCE_DIR}/tests/libretro/baseline.sha256"
+      "-DTWX_CONTROL_ROOT=${TWX_LIBRETRO_INCLUDE_GUARD_CONTROL_ROOT}"
+      -DTWX_SELFTEST=ON
+      "-DTWX_CONTROL=${TWX_LIBRETRO_INCLUDE_CASE}"
+      -P "${PROJECT_SOURCE_DIR}/tests/libretro/include_guard.cmake"
+  )
+  set_tests_properties(libretro_include_guard_${TWX_LIBRETRO_INCLUDE_LANE}
+    PROPERTIES
+      TIMEOUT 60
+      PASS_REGULAR_EXPRESSION
+        "LIBRETRO_INCLUDE_GUARD_CONTROL_${TWX_LIBRETRO_INCLUDE_MARKER}_PASS"
+      FAIL_REGULAR_EXPRESSION "LIBRETRO_INCLUDE_GUARD_FAIL")
+endforeach()
+
 if(EXISTS "${PROJECT_SOURCE_DIR}/docs/native-api.md" AND
    EXISTS "${PROJECT_SOURCE_DIR}/docs/libfuturo-fit.md" AND
    EXISTS "${PROJECT_SOURCE_DIR}/tests/fixtures/PROVENANCE.md")

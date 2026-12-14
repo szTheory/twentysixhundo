@@ -46,9 +46,26 @@ research and automatic selection of the synthesized recommendations for routine
 in-scope choices. Prefer small, flat dependency trees. Automate useful verification
 before requesting human work, and inspect measured CI cost after each run.
 
+**Release authority is standing, not per-release.** The owner authorizes
+publishing a release (version tag plus release artifact) automatically once the
+project's CI and release gates are green; no per-release confirmation is needed.
+The gates are the authority: do not tag or publish from a red or unverified
+tree. Force-pushes, history rewrites, and pushes outside the release flow still
+need an explicit owner decision.
+
 Keep public artifacts self-contained with public citations. Exclude personal
 paths, private workspace history/locators, credentials, firmware/game/save
 inventories and identifying business information.
+
+## Planning records
+
+`.planning/` is a separate private Git repository mounted at that path and is
+ignored by this public repository. GSD reports planning commits as
+`skipped_gitignored`; that is expected. `scripts/git-hooks/post-commit` syncs
+the sidecar after public commits. After a planning-only workflow (discuss,
+plan) and before publishing, run `scripts/planning-sync.sh`. Public commits
+must never track `.planning/` or a pointer to it; `scripts/check-public-tree.sh`
+enforces that. See [planning records](docs/planning-records.md).
 
 ## Shared computer verification
 

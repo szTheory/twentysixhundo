@@ -1,0 +1,13 @@
+#!/bin/sh
+# Parent-repository post-commit hook.
+#
+# Every commit made in the public tree first records any pending planning
+# artifacts in the private sidecar repository at .planning/. Planning-only
+# workflows (discuss, plan) make no public commit, so run
+# scripts/planning-sync.sh directly at those boundaries.
+ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
+[ -x "$ROOT/scripts/planning-sync.sh" ] || exit 0
+if ! "$ROOT/scripts/planning-sync.sh"; then
+    echo "warning: planning sidecar sync failed; run scripts/planning-sync.sh" >&2
+fi
+exit 0

@@ -1,0 +1,67 @@
+#ifndef TWX_LIBRETRO_VIDEO_H
+#define TWX_LIBRETRO_VIDEO_H
+
+#include "libretro.h"
+#include "twentysixhundo/twentysixhundo.h"
+
+#include <stdint.h>
+
+/* One bounded advance step for a single retro_run. The budget is a color-clock
+ * count, not a wall-clock duration: the core never reads a host clock. */
+#define TWX_LIBRETRO_CHUNK 4096u
+
+/* The outer safety bound on a single retro_run. Even a guest that consumes
+ * every clock without publishing stops at this many chunks; the presentation's
+ * own no-sync refusal normally fires first (see video.c). */
+#define TWX_LIBRETRO_MAX_CHUNKS 32u
+
+/* The bounded-loop stop reasons carried by the `reason=` diagnostic field.
+ * These are part of the adapter's observable contract, so the fallback harness
+ * asserts against this enum instead of duplicating the numeric value.
+ *
+ * TWX_VIDEO_STOP_AUDIO_OVERFLOW is the bounded adapter stop taken when a
+ * single retro_run would accumulate more than the audio capacity; the
+ * accumulator rejects the write first, so the stop is a refusal, never a
+ * buffer overrun. */
+enum twx_libretro_video_stop_reason {
+    TWX_VIDEO_STOP_ADVANCE_FAILED = 1,
+    TWX_VIDEO_STOP_ORACLE_MISMATCH = 2,
+    TWX_VIDEO_STOP_NO_PROGRESS = 3,
+    TWX_VIDEO_STOP_PRESENTATION_REFUSED = 4,
+    TWX_VIDEO_STOP_GUEST_STOPPED = 5,
+    TWX_VIDEO_STOP_BOUNDARY_INVARIANT = 6,
+    TWX_VIDEO_STOP_AUDIO_OVERFLOW = 7
+};
+
+/* Negotiate the frontend pixel format at load. Requests XRGB8888 first and the
+ * RGB565 fallback only when that is refused; returns false when the callback is
+ * absent or both formats are refused, so the load is refused before any
+ * machine exists. */
+bool twx_libretro_video_negotiate_format(void);
+
+/* Convert the 160x192 XRGB8888 published front into the packed 5-6-5 RGB565
+ * buffer by high-bit truncation with the high byte ignored. */
+void twx_libretro_rgb565_convert(const uint32_t *src, uint16_t *dst);
+
+/* Reset the adapter video state. A full reset (init/unload/deinit) also clears
+ * the last published frame so a reload cannot resubmit the previous content's
+ * frame; a non-full reset (machine reset) keeps it for resubmission. */
+void twx_libretro_video_reset(bool full);
+
+/* Advance the machine in bounded chunks and publish at most one frame. The one
+ * input snapshot built for this call is passed unchanged to every chunk, so a
+ * guest that samples switches more than once inside the call sees the same
+ * seven booleans. */
+void twx_libretro_video_run(const twx_input *input);
+
+/* True once the bounded loop has entered its stopped state. A stopped
+ * retro_run still polls input once but reads no state and advances nothing. */
+bool twx_libretro_video_is_stopped(void);
+
+/* Submit the stable published front to video_refresh when a callback exists. */
+void twx_libretro_video_submit(void);
+
+/* Enter the stopped state and emit exactly one bounded path-free diagnostic. */
+void twx_libretro_video_stop(int reason);
+
+#endif

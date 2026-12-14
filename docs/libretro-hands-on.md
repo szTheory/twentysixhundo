@@ -1,0 +1,95 @@
+# twentysixhundo libretro hands-on route
+
+This route installs the published core, selects the cartridge mapper, confirms
+the controls and quits normally. The owner supplies the Steam Deck observation;
+no game content is bundled and every path here uses `~`.
+
+## Install
+
+Copy `twx_libretro.so` and `twx_libretro.info` together into one RetroArch cores
+directory. The basenames must match, so the `.info` is found only when it sits
+beside the core under the same name.
+
+On a Steam Deck the RetroArch Flatpak reads this directory first:
+
+```
+~/.var/app/org.libretro.RetroArch/config/retroarch/cores
+```
+
+A native RetroArch install reads:
+
+```
+~/.config/retroarch/cores
+```
+
+ES-DE uses the first core directory that exists, so install into the one your
+RetroArch build actually reads.
+
+## ES-DE command
+
+ES-DE resolves the core path through `%CORE_RETROARCH%`. The Atari 2600 entry
+uses:
+
+```
+%EMULATOR_RETROARCH% -L %CORE_RETROARCH%/twx_libretro.so %ROM%
+```
+
+For a quick shell check, launch a native RetroArch:
+
+```sh
+retroarch -L ~/.config/retroarch/cores/twx_libretro.so /path/to/game.a26
+```
+
+Or launch the Flatpak RetroArch on a Deck:
+
+```sh
+flatpak run org.libretro.RetroArch -L ~/.var/app/org.libretro.RetroArch/config/retroarch/cores/twx_libretro.so /path/to/game.a26
+```
+
+## Mapper
+
+Open RetroArch Quick Menu -> Core Options -> `twx_mapper`. The board is always
+explicit and is never inferred from the image size. The five values are
+`unbanked-2k`, `unbanked-4k` (the default), `f8-8k`, `f6-16k` and `f4-32k`.
+A load whose size does not match the selected board is refused before any
+machine state exists, with a bounded, path-free message naming the board and
+both sizes.
+
+## Controls
+
+- D-pad directions move the guest.
+- B fires.
+- START is the guest Reset switch.
+- SELECT is the guest Select switch.
+
+`retro_reset` is the distinct frontend hard reset; START never triggers it.
+
+## Expected log
+
+The log prefix varies by RetroArch version, so match the fields, not the
+prefix. A loaded core reports:
+
+```
+Geometry: 160x192, Aspect: 1.333, FPS: 59.92, Sample rate: 48000.00 Hz
+```
+
+## Failure signatures
+
+- A missing `retro_*` symbol, or an `undefined symbol` load error, means the
+  core and RetroArch are incompatible.
+- A `GLIBC_2.xx not found` error means the core needs a newer C library than the
+  frontend provides.
+- A wrong-mapper refusal means the image size does not match `twx_mapper`.
+- The no-content case means ES-DE or RetroArch launched without a cartridge.
+
+## Quit
+
+Quit through RetroArch's normal path and return to ES-DE. The core does not
+self-exit.
+
+## Evidence limits
+
+The observation is the owner's Deck run. No game content is bundled; use
+content you are entitled to run. The core is Apache-2.0. The Linux x86_64 lane
+is build and qualification evidence only and is never performance evidence.
+This route makes no hardware or other-platform claim.

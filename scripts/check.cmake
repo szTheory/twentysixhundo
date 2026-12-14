@@ -553,6 +553,9 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "Variant `object-probe` is generated with `diagnostic_recipe"
     "${TWX_OBJECT_PROBE_EXPECTATIONS_SHA256}"
     "${TWX_OBJECT_PROBE_VIDEO_EXPECTATIONS_SHA256}"
+    "## Authored frame guests"
+    "`input-probe` is generated with `diagnostic_recipe"
+    "| input-probe |"
     "## FIX-09 re-derivation ledger"
     "Phase 20"
     "Phase 21"
@@ -619,20 +622,59 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "Physical Atari hardware"
     "Remote CI"
     "CMake 3.21"
-    "182 required core lanes"
+    "186 required core lanes"
     "102 installed consumer lanes"
     "29 SDL3 host lanes"
-    "131 installed consumer and host lanes")
+    "131 installed consumer and host lanes"
+    "## Phase 30 libretro build lane and control matrix"
+    "`libretro_api_contract`"
+    "`libretro_dlopen_lifecycle`"
+    "`libretro_mapper_options`"
+    "`libretro_include_guard`"
+    "`libretro_inventory`"
+    "LIBRETRO_API_CONTRACT_PASS"
+    "LIBRETRO_DLOPEN_LIFECYCLE_PASS"
+    "LIBRETRO_MAPPER_OPTIONS_PASS"
+    "LIBRETRO_INCLUDE_GUARD_PASS"
+    "LIBRETRO_INVENTORY_PASS"
+    "## Phase 31 video frame and bounded retro_run matrix"
+    "`libretro_video_frame`"
+    "`libretro_video_fallback`"
+    "LIBRETRO_VIDEO_FRAME_PASS"
+    "LIBRETRO_VIDEO_RGB565_PASS"
+    "LIBRETRO_VIDEO_FALLBACK_PASS"
+    "LIBRETRO_NO_PACING_PASS: files="
+    "LIBRETRO_NO_PACING_CONTROL_PASS")
   twx_require_document_fields("${TWX_PROJECT_ROOT}/docs/sdl3-qualification.md" sdl3-qualification
     "`installed_sdl3_f8game`"
     "SDL3_F8GAME_PASS"
     "`installed_sdl3_first_fault`"
     "SDL3_FIRST_FAULT_PASS"
     "131 core plus 82"
-    "182 required core lanes"
+    "186 required core lanes"
     "102 installed consumer lanes"
     "29 SDL3 host lanes"
-    "131 installed consumer and host lanes")
+    "131 installed consumer and host lanes"
+    "186/186 core and 131/131")
+  twx_require_document_fields("${TWX_PROJECT_ROOT}/docs/libfuturo-extension-request.md"
+    libfuturo-extension-request
+    "# LibFuturo extension request"
+    "## Requested profile and configuration identity"
+    "## Requested logical input"
+    "## Requested bounded guest-time unit"
+    "## Requested video and audio output ownership"
+    "## Requested snapshot representation"
+    "no adapter"
+    "no compatibility claim"
+    "[LibFuturo fit record](libfuturo-fit.md)")
+  twx_require_document_fields("${TWX_PROJECT_ROOT}/docs/vdel-disposition.md"
+    vdel-disposition
+    "# VDEL vertical-delay disposition"
+    "v0.8"
+    "tia-render/vertical-delay"
+    "unconditional"
+    "no v0.7 behavior change"
+    "[missingno notice](../tests/fixtures/missingno/NOTICE.md)")
   twx_require_document_fields("${TWX_PROJECT_ROOT}/docs/owner-playable-proof.md" owner-playable-proof
     "# Owner playable proof"
     "cmake -DTWX_DASM_ARCHIVE=build/inputs/dasm-v2.20.18.tar.gz -P scripts/build-owner-proof.cmake"
@@ -654,6 +696,26 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "other-platform"
     "performance"
     "independent-oracle")
+  twx_require_document_fields("${TWX_PROJECT_ROOT}/docs/libretro-hands-on.md" libretro-hands-on
+    "# twentysixhundo libretro hands-on route"
+    "~/.var/app/org.libretro.RetroArch/config/retroarch/cores"
+    "~/.config/retroarch/cores"
+    "%EMULATOR_RETROARCH% -L %CORE_RETROARCH%/twx_libretro.so %ROM%"
+    "twx_mapper"
+    "unbanked-4k"
+    "D-pad"
+    "fire"
+    "Reset"
+    "Select"
+    "Geometry: 160x192"
+    "Aspect: 1.333"
+    "FPS: 59.92"
+    "Sample rate: 48000.00 Hz"
+    "GLIBC_"
+    "undefined symbol"
+    "quit"
+    "Evidence limits"
+    "Apache-2.0")
   twx_require_document_fields("${TWX_PROJECT_ROOT}/docs/human-observation-v0.7.md" human-observation
     "window"
     "title"
@@ -996,10 +1058,555 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     endif()
   endforeach()
 
-  # Beacon rows use an independent expected case set, then compare against the
-  # effective CMake lists so list(APPEND) host registrations and marker maps
-  # cannot disappear from both the document and the raw manifest check.
+  # Phase 29 registers the remaining v0.7 lane delta: the Phase 25 owner-launch
+  # host lane, the Phase 27 no-new-lane disposition, and the deterministic
+  # pacing lane. The two Phase 28 wall-clock lanes stay outside the fail-closed
+  # inventory under PACE-04 and are asserted absent from the manifest, never
+  # from this gate file (whose own literals would self-match).
+  set(TWX_PHASE29_MATRIX_LANES
+    installed_sdl3_owner_launch_controls snapshot_domains installed_sdl3_pacing)
+  file(READ "${TWX_PROJECT_ROOT}/docs/qualification.md"
+    TWX_PHASE29_MATRIX_DOCUMENT)
+  string(FIND "${TWX_PHASE29_MATRIX_DOCUMENT}"
+    "## Phase 25-28 lane registration and v0.7 control matrix"
+    TWX_PHASE29_MATRIX_START)
+  if(TWX_PHASE29_MATRIX_START EQUAL -1)
+    message(FATAL_ERROR
+      "DOCUMENTATION_FIELD_MISSING: qualification lacks the Phase 25-28 lane registration and v0.7 control matrix section")
+  endif()
+  string(SUBSTRING "${TWX_PHASE29_MATRIX_DOCUMENT}"
+    ${TWX_PHASE29_MATRIX_START} -1 TWX_PHASE29_MATRIX_SECTION)
+  string(SUBSTRING "${TWX_PHASE29_MATRIX_SECTION}" 3 -1
+    TWX_PHASE29_MATRIX_TAIL)
+  string(FIND "${TWX_PHASE29_MATRIX_TAIL}" "\n## " TWX_PHASE29_MATRIX_NEXT)
+  if(NOT TWX_PHASE29_MATRIX_NEXT EQUAL -1)
+    math(EXPR TWX_PHASE29_MATRIX_NEXT "${TWX_PHASE29_MATRIX_NEXT} + 3")
+    string(SUBSTRING "${TWX_PHASE29_MATRIX_SECTION}" 0
+      ${TWX_PHASE29_MATRIX_NEXT} TWX_PHASE29_MATRIX_SECTION)
+  endif()
+  foreach(TWX_PHASE29_FIELD IN ITEMS "12 required" "2 excluded" "PACE-04")
+    string(FIND "${TWX_PHASE29_MATRIX_SECTION}" "${TWX_PHASE29_FIELD}"
+      TWX_PHASE29_FIELD_POSITION)
+    if(TWX_PHASE29_FIELD_POSITION EQUAL -1)
+      message(FATAL_ERROR
+        "DOCUMENTATION_FIELD_MISSING: qualification Phase 29 section lacks '${TWX_PHASE29_FIELD}'")
+    endif()
+  endforeach()
+  # Parse the manifest's CMake lists rather than searching its raw text: a
+  # commented-out registration or a prose mention must not satisfy the presence
+  # check, and a comment that names an excluded lane must not trip the exclusion
+  # check. The manifest is included here so these are the effective lists.
+  # installed_sdl3_owner_launch_controls is registered only under if(UNIX) in
+  # the manifest because the copied launcher is POSIX sh. A non-UNIX host
+  # correctly omits it from the effective host list, so there the document row
+  # is required but the inventory entry is not.
+  set(TWX_PHASE29_UNIX_ONLY_LANES installed_sdl3_owner_launch_controls)
   include("${TWX_MATRIX_REQUIRED_FILE}")
+  foreach(TWX_PHASE29_LANE IN LISTS TWX_PHASE29_MATRIX_LANES)
+    string(FIND "${TWX_PHASE29_MATRIX_SECTION}" "`${TWX_PHASE29_LANE}`"
+      TWX_PHASE29_IN_DOC)
+    if(TWX_PHASE29_IN_DOC EQUAL -1)
+      message(FATAL_ERROR
+        "INVENTORY_MATRIX_MISSING: ${TWX_PHASE29_LANE} is not named in the Phase 29 matrix")
+    endif()
+    if(NOT UNIX AND TWX_PHASE29_LANE IN_LIST TWX_PHASE29_UNIX_ONLY_LANES)
+      continue()
+    endif()
+    if("${TWX_PHASE29_LANE}|core" IN_LIST TWX_REQUIRED_TESTS OR
+       "${TWX_PHASE29_LANE}|consumer" IN_LIST TWX_REQUIRED_TESTS OR
+       TWX_PHASE29_LANE IN_LIST TWX_REQUIRED_HOST_TESTS)
+      set(TWX_PHASE29_IN_INVENTORY TRUE)
+    else()
+      set(TWX_PHASE29_IN_INVENTORY FALSE)
+    endif()
+    if(NOT TWX_PHASE29_IN_INVENTORY)
+      message(FATAL_ERROR
+        "INVENTORY_MATRIX_MISSING: ${TWX_PHASE29_LANE} is not in the required inventory")
+    endif()
+  endforeach()
+  foreach(TWX_PHASE29_EXCLUDED_LANE IN ITEMS
+      opt_in_sdl3_paced_lane opt_in_sdl3_paced_starve_control)
+    if("${TWX_PHASE29_EXCLUDED_LANE}|core" IN_LIST TWX_REQUIRED_TESTS OR
+       "${TWX_PHASE29_EXCLUDED_LANE}|consumer" IN_LIST TWX_REQUIRED_TESTS OR
+       TWX_PHASE29_EXCLUDED_LANE IN_LIST TWX_REQUIRED_HOST_TESTS)
+      message(FATAL_ERROR
+        "INVENTORY_EXCLUSION_VIOLATION: ${TWX_PHASE29_EXCLUDED_LANE} must stay outside the fail-closed inventory")
+    endif()
+    string(FIND "${TWX_PHASE29_MATRIX_SECTION}"
+      "`${TWX_PHASE29_EXCLUDED_LANE}`" TWX_PHASE29_EXCLUDED_IN_DOC)
+    if(TWX_PHASE29_EXCLUDED_IN_DOC EQUAL -1)
+      message(FATAL_ERROR
+        "DOCUMENTATION_FIELD_MISSING: ${TWX_PHASE29_EXCLUDED_LANE} exclusion is not recorded")
+    endif()
+  endforeach()
+
+  # Phase 30 lanes have their own matrix section so no other section can
+  # satisfy them. Every lane must be backticked there and registered either as
+  # a platform-independent core lane or in the separate Linux-only libretro
+  # inventory. The section must also state the exact arithmetic and that the
+  # Linux lane is build and qualification evidence only.
+  set(TWX_PHASE30_MATRIX_LANES
+    libretro_api_contract
+    libretro_api_contract_missing_export
+    libretro_api_contract_extra_export
+    libretro_api_contract_forbidden_needed
+    libretro_api_contract_forbidden_dynamic_entry
+    libretro_api_contract_wrong_class
+    libretro_api_contract_wrong_machine
+    libretro_api_contract_glibc_too_new
+    libretro_dlopen_lifecycle
+    libretro_dlopen_lifecycle_wrong_expectation
+    libretro_mapper_options
+    libretro_mapper_options_auto_present
+    libretro_mapper_options_accepted_wrong_size
+    libretro_mapper_options_applied_live_change
+    libretro_include_guard
+    libretro_include_guard_forbidden_include
+    libretro_include_guard_baseline_drift
+    libretro_include_guard_baseline_missing_file
+    libretro_inventory)
+  file(READ "${TWX_PROJECT_ROOT}/docs/qualification.md"
+    TWX_PHASE30_MATRIX_DOCUMENT)
+  string(FIND "${TWX_PHASE30_MATRIX_DOCUMENT}"
+    "## Phase 30 libretro build lane and control matrix"
+    TWX_PHASE30_MATRIX_START)
+  if(TWX_PHASE30_MATRIX_START EQUAL -1)
+    message(FATAL_ERROR
+      "DOCUMENTATION_FIELD_MISSING: qualification lacks the Phase 30 matrix section")
+  endif()
+  string(SUBSTRING "${TWX_PHASE30_MATRIX_DOCUMENT}"
+    ${TWX_PHASE30_MATRIX_START} -1 TWX_PHASE30_MATRIX_SECTION)
+  string(SUBSTRING "${TWX_PHASE30_MATRIX_SECTION}" 3 -1
+    TWX_PHASE30_MATRIX_TAIL)
+  string(FIND "${TWX_PHASE30_MATRIX_TAIL}" "\n## " TWX_PHASE30_MATRIX_NEXT)
+  if(NOT TWX_PHASE30_MATRIX_NEXT EQUAL -1)
+    math(EXPR TWX_PHASE30_MATRIX_NEXT "${TWX_PHASE30_MATRIX_NEXT} + 3")
+    string(SUBSTRING "${TWX_PHASE30_MATRIX_SECTION}" 0
+      ${TWX_PHASE30_MATRIX_NEXT} TWX_PHASE30_MATRIX_SECTION)
+  endif()
+  foreach(TWX_PHASE30_LANE IN LISTS TWX_PHASE30_MATRIX_LANES)
+    string(FIND "${TWX_PHASE30_MATRIX_SECTION}" "`${TWX_PHASE30_LANE}`"
+      TWX_PHASE30_IN_DOC)
+    if(TWX_PHASE30_IN_DOC EQUAL -1)
+      message(FATAL_ERROR
+        "INVENTORY_MATRIX_MISSING: ${TWX_PHASE30_LANE} is not named in the Phase 30 matrix")
+    endif()
+    if("${TWX_PHASE30_LANE}|core" IN_LIST TWX_REQUIRED_TESTS OR
+       TWX_PHASE30_LANE IN_LIST TWX_REQUIRED_LIBRETRO_TESTS OR
+       TWX_PHASE30_LANE IN_LIST TWX_LIBRETRO_INVENTORY_EXCLUDED_TESTS)
+      set(TWX_PHASE30_IN_INVENTORY TRUE)
+    else()
+      set(TWX_PHASE30_IN_INVENTORY FALSE)
+    endif()
+    if(NOT TWX_PHASE30_IN_INVENTORY)
+      message(FATAL_ERROR
+        "INVENTORY_MATRIX_MISSING: ${TWX_PHASE30_LANE} is not in the required inventory")
+    endif()
+  endforeach()
+  foreach(TWX_PHASE30_FIELD IN ITEMS
+      "19 Phase 30 lanes"
+      "fourteen Linux-only"
+      "186 required core lanes"
+      "never performance evidence")
+    string(FIND "${TWX_PHASE30_MATRIX_SECTION}" "${TWX_PHASE30_FIELD}"
+      TWX_PHASE30_FIELD_POSITION)
+    if(TWX_PHASE30_FIELD_POSITION EQUAL -1)
+      message(FATAL_ERROR
+        "DOCUMENTATION_FIELD_MISSING: qualification Phase 30 section lacks '${TWX_PHASE30_FIELD}'")
+    endif()
+  endforeach()
+
+  # Phase 31 lanes have their own matrix section so no other section can
+  # satisfy them. Every lane must be backticked there and registered in the
+  # separate Linux-only libretro inventory. The section must also state the
+  # exact arithmetic, the no-pacing proof and that the Linux lane is build and
+  # qualification evidence only.
+  set(TWX_PHASE31_MATRIX_LANES
+    libretro_video_frame
+    libretro_video_frame_partial
+    libretro_video_frame_two_frames
+    libretro_video_frame_wrong_hash
+    libretro_video_rgb565
+    libretro_video_rgb565_wrong_truncation
+    libretro_video_fallback
+    libretro_video_fallback_unbounded)
+  file(READ "${TWX_PROJECT_ROOT}/docs/qualification.md"
+    TWX_PHASE31_MATRIX_DOCUMENT)
+  string(FIND "${TWX_PHASE31_MATRIX_DOCUMENT}"
+    "## Phase 31 video frame and bounded retro_run matrix"
+    TWX_PHASE31_MATRIX_START)
+  if(TWX_PHASE31_MATRIX_START EQUAL -1)
+    message(FATAL_ERROR
+      "DOCUMENTATION_FIELD_MISSING: qualification lacks the Phase 31 matrix section")
+  endif()
+  string(SUBSTRING "${TWX_PHASE31_MATRIX_DOCUMENT}"
+    ${TWX_PHASE31_MATRIX_START} -1 TWX_PHASE31_MATRIX_SECTION)
+  string(SUBSTRING "${TWX_PHASE31_MATRIX_SECTION}" 3 -1
+    TWX_PHASE31_MATRIX_TAIL)
+  string(FIND "${TWX_PHASE31_MATRIX_TAIL}" "\n## " TWX_PHASE31_MATRIX_NEXT)
+  if(NOT TWX_PHASE31_MATRIX_NEXT EQUAL -1)
+    math(EXPR TWX_PHASE31_MATRIX_NEXT "${TWX_PHASE31_MATRIX_NEXT} + 3")
+    string(SUBSTRING "${TWX_PHASE31_MATRIX_SECTION}" 0
+      ${TWX_PHASE31_MATRIX_NEXT} TWX_PHASE31_MATRIX_SECTION)
+  endif()
+  foreach(TWX_PHASE31_LANE IN LISTS TWX_PHASE31_MATRIX_LANES)
+    string(FIND "${TWX_PHASE31_MATRIX_SECTION}" "`${TWX_PHASE31_LANE}`"
+      TWX_PHASE31_IN_DOC)
+    if(TWX_PHASE31_IN_DOC EQUAL -1)
+      message(FATAL_ERROR
+        "INVENTORY_MATRIX_MISSING: ${TWX_PHASE31_LANE} is not named in the Phase 31 matrix")
+    endif()
+    if(TWX_PHASE31_LANE IN_LIST TWX_REQUIRED_LIBRETRO_TESTS OR
+       TWX_PHASE31_LANE IN_LIST TWX_LIBRETRO_INVENTORY_EXCLUDED_TESTS)
+      set(TWX_PHASE31_IN_INVENTORY TRUE)
+    else()
+      set(TWX_PHASE31_IN_INVENTORY FALSE)
+    endif()
+    if(NOT TWX_PHASE31_IN_INVENTORY)
+      message(FATAL_ERROR
+        "INVENTORY_MATRIX_MISSING: ${TWX_PHASE31_LANE} is not in the required inventory")
+    endif()
+  endforeach()
+  foreach(TWX_PHASE31_FIELD IN ITEMS
+      "8 Phase 31 lanes"
+      "186 required core lanes"
+      "never performance evidence"
+      "LIBRETRO_NO_PACING_PASS: files="
+      "LIBRETRO_NO_PACING_CONTROL_PASS")
+    string(FIND "${TWX_PHASE31_MATRIX_SECTION}" "${TWX_PHASE31_FIELD}"
+      TWX_PHASE31_FIELD_POSITION)
+    if(TWX_PHASE31_FIELD_POSITION EQUAL -1)
+      message(FATAL_ERROR
+        "DOCUMENTATION_FIELD_MISSING: qualification Phase 31 section lacks '${TWX_PHASE31_FIELD}'")
+    endif()
+  endforeach()
+
+  # Phase 32 lanes have their own matrix section so no other section can
+  # satisfy them. Every lane must be backticked there and registered in the
+  # separate Linux-only libretro inventory. The section must also state the
+  # exact lane count, the unchanged 186 core lanes, the 801.031314 arithmetic,
+  # the files=6 no-pacing proof and that the Linux lane is build and
+  # qualification evidence only.
+  set(TWX_PHASE32_MATRIX_LANES
+    libretro_audio_frame
+    libretro_audio_frame_duplicated_swap
+    libretro_audio_frame_wrong_scale
+    libretro_audio_frame_dropped_sample
+    libretro_audio_frame_duplicated_sample
+    libretro_audio_frame_state_reset
+    libretro_audio_lifecycle
+    libretro_audio_lifecycle_missing_stop_silence
+    libretro_audio_lifecycle_audio_after_stop
+    libretro_audio_lifecycle_null_callback)
+  file(READ "${TWX_PROJECT_ROOT}/docs/qualification.md"
+    TWX_PHASE32_MATRIX_DOCUMENT)
+  string(FIND "${TWX_PHASE32_MATRIX_DOCUMENT}"
+    "## Phase 32 48 kHz stereo audio matrix"
+    TWX_PHASE32_MATRIX_START)
+  if(TWX_PHASE32_MATRIX_START EQUAL -1)
+    message(FATAL_ERROR
+      "DOCUMENTATION_FIELD_MISSING: qualification lacks the Phase 32 matrix section")
+  endif()
+  string(SUBSTRING "${TWX_PHASE32_MATRIX_DOCUMENT}"
+    ${TWX_PHASE32_MATRIX_START} -1 TWX_PHASE32_MATRIX_SECTION)
+  string(SUBSTRING "${TWX_PHASE32_MATRIX_SECTION}" 3 -1
+    TWX_PHASE32_MATRIX_TAIL)
+  string(FIND "${TWX_PHASE32_MATRIX_TAIL}" "\n## " TWX_PHASE32_MATRIX_NEXT)
+  if(NOT TWX_PHASE32_MATRIX_NEXT EQUAL -1)
+    math(EXPR TWX_PHASE32_MATRIX_NEXT "${TWX_PHASE32_MATRIX_NEXT} + 3")
+    string(SUBSTRING "${TWX_PHASE32_MATRIX_SECTION}" 0
+      ${TWX_PHASE32_MATRIX_NEXT} TWX_PHASE32_MATRIX_SECTION)
+  endif()
+  foreach(TWX_PHASE32_LANE IN LISTS TWX_PHASE32_MATRIX_LANES)
+    string(FIND "${TWX_PHASE32_MATRIX_SECTION}" "`${TWX_PHASE32_LANE}`"
+      TWX_PHASE32_IN_DOC)
+    if(TWX_PHASE32_IN_DOC EQUAL -1)
+      message(FATAL_ERROR
+        "INVENTORY_MATRIX_MISSING: ${TWX_PHASE32_LANE} is not named in the Phase 32 matrix")
+    endif()
+    if(TWX_PHASE32_LANE IN_LIST TWX_REQUIRED_LIBRETRO_TESTS OR
+       TWX_PHASE32_LANE IN_LIST TWX_LIBRETRO_INVENTORY_EXCLUDED_TESTS)
+      set(TWX_PHASE32_IN_INVENTORY TRUE)
+    else()
+      set(TWX_PHASE32_IN_INVENTORY FALSE)
+    endif()
+    if(NOT TWX_PHASE32_IN_INVENTORY)
+      message(FATAL_ERROR
+        "INVENTORY_MATRIX_MISSING: ${TWX_PHASE32_LANE} is not in the required inventory")
+    endif()
+  endforeach()
+  foreach(TWX_PHASE32_FIELD IN ITEMS
+      "10 Phase 32 lanes"
+      "186 required core lanes"
+      "never performance evidence"
+      "LIBRETRO_NO_PACING_PASS: files=6"
+      "LIBRETRO_NO_PACING_CONTROL_PASS"
+      "801")
+    string(FIND "${TWX_PHASE32_MATRIX_SECTION}" "${TWX_PHASE32_FIELD}"
+      TWX_PHASE32_FIELD_POSITION)
+    if(TWX_PHASE32_FIELD_POSITION EQUAL -1)
+      message(FATAL_ERROR
+        "DOCUMENTATION_FIELD_MISSING: qualification Phase 32 section lacks '${TWX_PHASE32_FIELD}'")
+    endif()
+  endforeach()
+
+  # Phase 33 lanes have their own matrix section so no other section can
+  # satisfy them. Every lane must be backticked there and registered in the
+  # separate Linux-only libretro inventory. The section must also state the
+  # exact lane count, the unchanged 186 core lanes, the seven-control packed
+  # code, the files=6 no-pacing proof and that the Linux lane is build and
+  # qualification evidence only.
+  set(TWX_PHASE33_MATRIX_LANES
+    libretro_input_contract
+    libretro_input_contract_swapped_reset_select
+    libretro_input_contract_extra_descriptor
+    libretro_input_contract_missing_descriptor
+    libretro_input_contract_polled_twice
+    libretro_input_contract_mid_frame_change
+    libretro_input_contract_missing_callbacks
+    libretro_input_contract_none_device
+    libretro_input_reset
+    libretro_input_reset_start_reboots)
+  file(READ "${TWX_PROJECT_ROOT}/docs/qualification.md"
+    TWX_PHASE33_MATRIX_DOCUMENT)
+  string(FIND "${TWX_PHASE33_MATRIX_DOCUMENT}"
+    "## Phase 33 RetroPad input matrix"
+    TWX_PHASE33_MATRIX_START)
+  if(TWX_PHASE33_MATRIX_START EQUAL -1)
+    message(FATAL_ERROR
+      "DOCUMENTATION_FIELD_MISSING: qualification lacks the Phase 33 matrix section")
+  endif()
+  string(SUBSTRING "${TWX_PHASE33_MATRIX_DOCUMENT}"
+    ${TWX_PHASE33_MATRIX_START} -1 TWX_PHASE33_MATRIX_SECTION)
+  string(SUBSTRING "${TWX_PHASE33_MATRIX_SECTION}" 3 -1
+    TWX_PHASE33_MATRIX_TAIL)
+  string(FIND "${TWX_PHASE33_MATRIX_TAIL}" "\n## " TWX_PHASE33_MATRIX_NEXT)
+  if(NOT TWX_PHASE33_MATRIX_NEXT EQUAL -1)
+    math(EXPR TWX_PHASE33_MATRIX_NEXT "${TWX_PHASE33_MATRIX_NEXT} + 3")
+    string(SUBSTRING "${TWX_PHASE33_MATRIX_SECTION}" 0
+      ${TWX_PHASE33_MATRIX_NEXT} TWX_PHASE33_MATRIX_SECTION)
+  endif()
+  foreach(TWX_PHASE33_LANE IN LISTS TWX_PHASE33_MATRIX_LANES)
+    string(FIND "${TWX_PHASE33_MATRIX_SECTION}" "`${TWX_PHASE33_LANE}`"
+      TWX_PHASE33_IN_DOC)
+    if(TWX_PHASE33_IN_DOC EQUAL -1)
+      message(FATAL_ERROR
+        "INVENTORY_MATRIX_MISSING: ${TWX_PHASE33_LANE} is not named in the Phase 33 matrix")
+    endif()
+    if(TWX_PHASE33_LANE IN_LIST TWX_REQUIRED_LIBRETRO_TESTS OR
+       TWX_PHASE33_LANE IN_LIST TWX_LIBRETRO_INVENTORY_EXCLUDED_TESTS)
+      set(TWX_PHASE33_IN_INVENTORY TRUE)
+    else()
+      set(TWX_PHASE33_IN_INVENTORY FALSE)
+    endif()
+    if(NOT TWX_PHASE33_IN_INVENTORY)
+      message(FATAL_ERROR
+        "INVENTORY_MATRIX_MISSING: ${TWX_PHASE33_LANE} is not in the required inventory")
+    endif()
+  endforeach()
+  foreach(TWX_PHASE33_FIELD IN ITEMS
+      "10 Phase 33 lanes"
+      "186 required core lanes"
+      "never performance evidence"
+      "LIBRETRO_NO_PACING_PASS: files=6"
+      "LIBRETRO_NO_PACING_CONTROL_PASS"
+      "0x3F")
+    string(FIND "${TWX_PHASE33_MATRIX_SECTION}" "${TWX_PHASE33_FIELD}"
+      TWX_PHASE33_FIELD_POSITION)
+    if(TWX_PHASE33_FIELD_POSITION EQUAL -1)
+      message(FATAL_ERROR
+        "DOCUMENTATION_FIELD_MISSING: qualification Phase 33 section lacks '${TWX_PHASE33_FIELD}'")
+    endif()
+  endforeach()
+
+  # Phase 34 lanes have their own matrix section so no other section can satisfy
+  # them. Every lane must be backticked there and registered in the separate
+  # Linux-only libretro inventory. The section must also state the exact lane
+  # count, the paired release/sanitized counts at inventory 49, the unchanged 186
+  # core lanes, the files=6 no-pacing proof and that the Linux lane is build and
+  # qualification evidence only.
+  set(TWX_PHASE34_MATRIX_LANES
+    libretro_beacon_f6_route
+    libretro_beacon_f4_route
+    libretro_beacon_wrong_mapper_f6
+    libretro_beacon_wrong_mapper_f4
+    libretro_beacon_missing_image
+    libretro_beacon_bad_input_mapping_f6
+    libretro_beacon_bad_input_mapping_f4)
+  file(READ "${TWX_PROJECT_ROOT}/docs/qualification.md"
+    TWX_PHASE34_MATRIX_DOCUMENT)
+  string(FIND "${TWX_PHASE34_MATRIX_DOCUMENT}"
+    "## Phase 34 headless Beacon Relay route matrix"
+    TWX_PHASE34_MATRIX_START)
+  if(TWX_PHASE34_MATRIX_START EQUAL -1)
+    message(FATAL_ERROR
+      "DOCUMENTATION_FIELD_MISSING: qualification lacks the Phase 34 matrix section")
+  endif()
+  string(SUBSTRING "${TWX_PHASE34_MATRIX_DOCUMENT}"
+    ${TWX_PHASE34_MATRIX_START} -1 TWX_PHASE34_MATRIX_SECTION)
+  string(SUBSTRING "${TWX_PHASE34_MATRIX_SECTION}" 3 -1
+    TWX_PHASE34_MATRIX_TAIL)
+  string(FIND "${TWX_PHASE34_MATRIX_TAIL}" "\n## " TWX_PHASE34_MATRIX_NEXT)
+  if(NOT TWX_PHASE34_MATRIX_NEXT EQUAL -1)
+    math(EXPR TWX_PHASE34_MATRIX_NEXT "${TWX_PHASE34_MATRIX_NEXT} + 3")
+    string(SUBSTRING "${TWX_PHASE34_MATRIX_SECTION}" 0
+      ${TWX_PHASE34_MATRIX_NEXT} TWX_PHASE34_MATRIX_SECTION)
+  endif()
+  foreach(TWX_PHASE34_LANE IN LISTS TWX_PHASE34_MATRIX_LANES)
+    string(FIND "${TWX_PHASE34_MATRIX_SECTION}" "`${TWX_PHASE34_LANE}`"
+      TWX_PHASE34_IN_DOC)
+    if(TWX_PHASE34_IN_DOC EQUAL -1)
+      message(FATAL_ERROR
+        "INVENTORY_MATRIX_MISSING: ${TWX_PHASE34_LANE} is not named in the Phase 34 matrix")
+    endif()
+    if(TWX_PHASE34_LANE IN_LIST TWX_REQUIRED_LIBRETRO_TESTS OR
+       TWX_PHASE34_LANE IN_LIST TWX_LIBRETRO_INVENTORY_EXCLUDED_TESTS)
+      set(TWX_PHASE34_IN_INVENTORY TRUE)
+    else()
+      set(TWX_PHASE34_IN_INVENTORY FALSE)
+    endif()
+    if(NOT TWX_PHASE34_IN_INVENTORY)
+      message(FATAL_ERROR
+        "INVENTORY_MATRIX_MISSING: ${TWX_PHASE34_LANE} is not in the required inventory")
+    endif()
+  endforeach()
+  # The documented counts are load-bearing evidence, so assert them against the
+  # actual list lengths. A later lane addition/removal or stale arithmetic in the
+  # document then fails closed here instead of drifting silently.
+  list(LENGTH TWX_PHASE34_MATRIX_LANES TWX_PHASE34_LANE_COUNT)
+  if(NOT TWX_PHASE34_LANE_COUNT EQUAL 7)
+    message(FATAL_ERROR
+      "INVENTORY_MATRIX_MISSING: Phase 34 lane list has ${TWX_PHASE34_LANE_COUNT}, expected 7")
+  endif()
+  list(LENGTH TWX_REQUIRED_LIBRETRO_TESTS TWX_REQUIRED_LIBRETRO_COUNT)
+  # Phase 35 added 24 lanes (nine core-info, eight packaging, seven
+  # release-workflow), raising the inventory from 49 to 73. The Phase 34
+  # section keeps its historical 49-lane statement; the live count is asserted
+  # here and again by the Phase 35 block.
+  if(NOT TWX_REQUIRED_LIBRETRO_COUNT EQUAL 73)
+    message(FATAL_ERROR
+      "INVENTORY_MATRIX_MISSING: required libretro inventory has ${TWX_REQUIRED_LIBRETRO_COUNT}, expected 73")
+  endif()
+  foreach(TWX_PHASE34_FIELD IN ITEMS
+      "7 Phase 34 lanes"
+      "49 required libretro lanes"
+      "186 required core lanes"
+      "LIBRETRO_NO_PACING_PASS: files=6"
+      "never performance evidence"
+      "49"
+      "75")
+    string(FIND "${TWX_PHASE34_MATRIX_SECTION}" "${TWX_PHASE34_FIELD}"
+      TWX_PHASE34_FIELD_POSITION)
+    if(TWX_PHASE34_FIELD_POSITION EQUAL -1)
+      message(FATAL_ERROR
+        "DOCUMENTATION_FIELD_MISSING: qualification Phase 34 section lacks '${TWX_PHASE34_FIELD}'")
+    endif()
+  endforeach()
+
+  # Phase 35 lanes have their own matrix section so no other section can satisfy
+  # them. Every lane must be backticked there and registered in the separate
+  # Linux-only libretro inventory. The section must also state the exact lane
+  # count, the raised 73-lane inventory, the unchanged 186 core and 131
+  # installed consumer/host lanes, the release identity and the three positive
+  # markers. The count assertions are load-bearing evidence: a later lane
+  # addition/removal or stale arithmetic fails closed here.
+  set(TWX_PHASE35_MATRIX_LANES
+    libretro_core_info_contract
+    libretro_core_info_contract_wrong_basename
+    libretro_core_info_contract_missing_field
+    libretro_core_info_contract_wrong_license
+    libretro_core_info_contract_wrong_core_options_version
+    libretro_core_info_contract_wrong_savestate
+    libretro_core_info_contract_duplicate_key
+    libretro_core_info_contract_unquoted_value
+    libretro_core_info_contract_adapter_drift
+    libretro_packaging_contract
+    libretro_packaging_contract_missing_version
+    libretro_packaging_contract_missing_commit
+    libretro_packaging_contract_bad_epoch
+    libretro_packaging_contract_bad_commit
+    libretro_packaging_contract_changed_epoch
+    libretro_packaging_contract_tampered_member
+    libretro_packaging_contract_extra_member
+    libretro_release_workflow
+    libretro_release_workflow_two_publishers
+    libretro_release_workflow_missing_needs
+    libretro_release_workflow_missing_tag_guard
+    libretro_release_workflow_missing_concurrency
+    libretro_release_workflow_missing_file_tool
+    libretro_release_workflow_missing_package_step)
+  file(READ "${TWX_PROJECT_ROOT}/docs/qualification.md"
+    TWX_PHASE35_MATRIX_DOCUMENT)
+  string(FIND "${TWX_PHASE35_MATRIX_DOCUMENT}"
+    "## Phase 35 packaging and prerelease publication matrix"
+    TWX_PHASE35_MATRIX_START)
+  if(TWX_PHASE35_MATRIX_START EQUAL -1)
+    message(FATAL_ERROR
+      "DOCUMENTATION_FIELD_MISSING: qualification lacks the Phase 35 matrix section")
+  endif()
+  string(SUBSTRING "${TWX_PHASE35_MATRIX_DOCUMENT}"
+    ${TWX_PHASE35_MATRIX_START} -1 TWX_PHASE35_MATRIX_SECTION)
+  string(SUBSTRING "${TWX_PHASE35_MATRIX_SECTION}" 3 -1
+    TWX_PHASE35_MATRIX_TAIL)
+  string(FIND "${TWX_PHASE35_MATRIX_TAIL}" "\n## " TWX_PHASE35_MATRIX_NEXT)
+  if(NOT TWX_PHASE35_MATRIX_NEXT EQUAL -1)
+    math(EXPR TWX_PHASE35_MATRIX_NEXT "${TWX_PHASE35_MATRIX_NEXT} + 3")
+    string(SUBSTRING "${TWX_PHASE35_MATRIX_SECTION}" 0
+      ${TWX_PHASE35_MATRIX_NEXT} TWX_PHASE35_MATRIX_SECTION)
+  endif()
+  foreach(TWX_PHASE35_LANE IN LISTS TWX_PHASE35_MATRIX_LANES)
+    string(FIND "${TWX_PHASE35_MATRIX_SECTION}" "`${TWX_PHASE35_LANE}`"
+      TWX_PHASE35_IN_DOC)
+    if(TWX_PHASE35_IN_DOC EQUAL -1)
+      message(FATAL_ERROR
+        "INVENTORY_MATRIX_MISSING: ${TWX_PHASE35_LANE} is not named in the Phase 35 matrix")
+    endif()
+    if(TWX_PHASE35_LANE IN_LIST TWX_REQUIRED_LIBRETRO_TESTS OR
+       TWX_PHASE35_LANE IN_LIST TWX_LIBRETRO_INVENTORY_EXCLUDED_TESTS)
+      set(TWX_PHASE35_IN_INVENTORY TRUE)
+    else()
+      set(TWX_PHASE35_IN_INVENTORY FALSE)
+    endif()
+    if(NOT TWX_PHASE35_IN_INVENTORY)
+      message(FATAL_ERROR
+        "INVENTORY_MATRIX_MISSING: ${TWX_PHASE35_LANE} is not in the required inventory")
+    endif()
+  endforeach()
+  list(LENGTH TWX_PHASE35_MATRIX_LANES TWX_PHASE35_LANE_COUNT)
+  if(NOT TWX_PHASE35_LANE_COUNT EQUAL 24)
+    message(FATAL_ERROR
+      "INVENTORY_MATRIX_MISSING: Phase 35 lane list has ${TWX_PHASE35_LANE_COUNT}, expected 24")
+  endif()
+  list(LENGTH TWX_REQUIRED_LIBRETRO_TESTS TWX_REQUIRED_LIBRETRO_COUNT)
+  if(NOT TWX_REQUIRED_LIBRETRO_COUNT EQUAL 73)
+    message(FATAL_ERROR
+      "INVENTORY_MATRIX_MISSING: required libretro inventory has ${TWX_REQUIRED_LIBRETRO_COUNT}, expected 73")
+  endif()
+  foreach(TWX_PHASE35_FIELD IN ITEMS
+      "24 Phase 35 lanes"
+      "73 required libretro lanes"
+      "186 required core lanes"
+      "131 installed consumer and host lanes"
+      "never performance evidence"
+      "v0.8.0-preview.1"
+      "twx_libretro.info"
+      "SHA256SUMS"
+      "ES-DE-COMMAND.txt"
+      "Apache-2.0"
+      "LIBRETRO_INFO_PASS"
+      "LIBRETRO_PACKAGING_PASS"
+      "LIBRETRO_RELEASE_WORKFLOW_PASS")
+    string(FIND "${TWX_PHASE35_MATRIX_SECTION}" "${TWX_PHASE35_FIELD}"
+      TWX_PHASE35_FIELD_POSITION)
+    if(TWX_PHASE35_FIELD_POSITION EQUAL -1)
+      message(FATAL_ERROR
+        "DOCUMENTATION_FIELD_MISSING: qualification Phase 35 section lacks '${TWX_PHASE35_FIELD}'")
+    endif()
+  endforeach()
+
+  # Beacon rows use an independent expected case set, then compare against the
+  # effective CMake lists loaded above so list(APPEND) host registrations and
+  # marker maps cannot disappear from both the document and the manifest check.
   set(TWX_BEACON_MATRIX_ROWS
     "beacon_relay_model|core|BEACON_MODEL_PASS: f6-16k and f4-32k routes, raster and PCM anchors"
     "beacon_relay_model_wrong_state|core|ORACLE_MISMATCH: beacon state field=cursor"
@@ -1430,6 +2037,8 @@ file(GLOB_RECURSE TWX_SOURCE_ID_FILES RELATIVE "${TWX_PROJECT_ROOT}"
   "${TWX_PROJECT_ROOT}/src/*.c" "${TWX_PROJECT_ROOT}/src/*.h"
   "${TWX_PROJECT_ROOT}/include/*.h" "${TWX_PROJECT_ROOT}/hosts/sdl3/*.c"
   "${TWX_PROJECT_ROOT}/hosts/sdl3/*.h" "${TWX_PROJECT_ROOT}/hosts/sdl3/CMakeLists.txt"
+  "${TWX_PROJECT_ROOT}/hosts/libretro/*.c" "${TWX_PROJECT_ROOT}/hosts/libretro/*.h"
+  "${TWX_PROJECT_ROOT}/hosts/libretro/CMakeLists.txt"
   "${TWX_PROJECT_ROOT}/scripts/*.cmake" "${TWX_PROJECT_ROOT}/tests/*.c"
   "${TWX_PROJECT_ROOT}/tests/*.h" "${TWX_PROJECT_ROOT}/tests/*.cmake"
   "${TWX_PROJECT_ROOT}/tests/*CMakeLists.txt" "${TWX_PROJECT_ROOT}/tests/*.asm")
@@ -1723,7 +2332,7 @@ set(TWX_EXPECTED_PROBE_VARIANTS
   boot boot-variant input input-variant console console-variant
   riot-ports riot-ports-variant riot-timer riot-timer-variant
   timed-wsync timed-wsync-variant audio audio-variant stack edge
-  object-probe
+  object-probe frame-probe audio-probe frame-stall input-probe
   f8-reset-any f8 f6-reset-any f6 f4-reset-any f4)
 if(NOT TWX_DISCOVERED_VARIANTS STREQUAL TWX_EXPECTED_PROBE_VARIANTS)
   message(FATAL_ERROR
@@ -1775,6 +2384,7 @@ set(TWX_EXPECTED_PROBE_FILES
   input-variant.bin riot-ports.bin riot-ports-variant.bin riot-timer.bin
   riot-timer-variant.bin timed-wsync.bin timed-wsync-variant.bin
   audio.bin audio-variant.bin stack.bin edge.bin object-probe.bin
+  frame-probe.bin audio-probe.bin frame-stall.bin input-probe.bin
   f8-reset-any.bin f8.bin
   f6-reset-any.bin f6.bin f4-reset-any.bin f4.bin)
 list(SORT TWX_EXPECTED_PROBE_FILES)

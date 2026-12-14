@@ -1,8 +1,10 @@
-# Generated web research responses are local cache, not project evidence.
-.planning/research/.cache/
-
-# Generated GSD UI projection; authoritative state is STATE.md and phase artifacts.
-.planning/state.json
+# Planning records live in a separate private repository mounted at .planning/.
+# They are intentionally never tracked, archived, or published by this repository.
+.planning/
 
 # Local CMake build and canonical-check outputs.
 build/
+
+# macOS metadata and stray local build products.
+.DS_Store
+a.out

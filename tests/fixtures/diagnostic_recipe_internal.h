@@ -51,4 +51,34 @@ size_t twx_fixture_build_fseries(
     twx_fseries_board board,
     twx_fseries_probe probe);
 
+/* Writes the authored 4 KiB "frame-probe" guest and returns 4096 on success.
+ * Returns 0 and writes nothing for a null destination, a capacity below 4096,
+ * or a program/reset-vector layout the shared builder refuses. The guest is
+ * assembled from hand-authored bytes at fixture-build time; no assembler or
+ * emulator output contributes to the image. */
+size_t twx_fixture_build_frame_probe(uint8_t *destination, size_t capacity);
+
+/* Writes the authored 4 KiB "audio-probe" guest and returns 4096 on success.
+ * The guest is the unchanged frame-probe playfield setup preceded by AUDC0=4,
+ * AUDF0=31 and AUDV0=15 writes, assembled from hand-authored bytes at
+ * fixture-build time. Same refusal contract as twx_fixture_build_frame_probe;
+ * no assembler or emulator output contributes to the image. */
+size_t twx_fixture_build_audio_probe(uint8_t *destination, size_t capacity);
+
+/* Writes the authored 4 KiB "frame-stall" guest and returns 4096 on success.
+ * The guest consumes clocks but never writes VSYNC. Same refusal contract as
+ * twx_fixture_build_frame_probe. */
+size_t twx_fixture_build_frame_stall(uint8_t *destination, size_t capacity);
+
+/* Writes the authored 4 KiB "input-probe" guest and returns 4096 on success.
+ * The guest disables input latching, configures the console switches as inputs,
+ * writes a boot sentinel at $8A and two counters at $8B/$8C, then runs a
+ * per-frame sample block and a four-region kernel: region 1 paints the first
+ * packed switch sample, region 2 the mid-visible sample, region 3 the position
+ * counter and region 4 the frame counter. The sample block is re-entered every
+ * frame through a computed JMP. All bytes are hand-authored at fixture-build
+ * time; no assembler or emulator output contributes to the image. Same refusal
+ * contract as twx_fixture_build_frame_probe. */
+size_t twx_fixture_build_input_probe(uint8_t *destination, size_t capacity);
+
 #endif

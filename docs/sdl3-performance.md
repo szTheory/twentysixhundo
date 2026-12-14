@@ -1,13 +1,131 @@
 # Installed 2048 host and snapshot performance observations
 
-This page retains the earlier host baseline and the v0.4 Release
-observation. Neither is a timing gate or evidence of realtime or
+This page retains the v0.7 observation, the earlier host baseline and the v0.4
+Release observation. None is a timing gate or evidence of realtime or
 physical-device quality. The [diagnostic receipt](performance.md) has a
 separate workload.
 
-The dated v0.4 receipt below measured format-1 snapshots at 372 bytes. That is
-historical evidence for its recorded binary; current saves use the 393-byte format-4 record.
-The v0.4 timings have not been rerun against format 4.
+The dated v0.7 receipt below measured the current 393-byte format-4 record. The
+earlier v0.4 receipt measured format-1 snapshots at 372 bytes; that is
+historical evidence for its recorded binary, and its timings have not been
+rerun against format 4.
+
+## v0.7 receipt (2026-12-11; current HEAD)
+
+The installed, uninstrumented Release run used source commit
+`91ea332bda5005c06da16004eddc08b147bc697a` with source-tree identity
+`4c568cdd346ee7330550458895d480d59d2bd8fd39c8ae9ef6614d6dac45d197` on
+Darwin/arm64 with AppleClang 21.0.0.21000101, CMake/CTest 4.4.3 and SDL 3.4.10.
+Later Phase 29 commits changed only `scripts/check.cmake` (the documentation
+gate) and records; the measured host path is unchanged. The final paired
+qualification identity is `f80896372e6e5fbaaad9da7dd06b1f9392f4296c24f97365514a21d9fc74efda`
+with SDL 3.4.22.
+The hidden SDL3 host used dummy video and audio drivers. The regular canonical
+check for this HEAD passed 182 core and 131 installed consumer/host lanes. The
+code-review fixes after the earlier same-day receipt changed the paced-lane test
+source, so this refresh re-measures the current tree.
+
+The shared host was not reserved for this observation and may have run
+unrelated concurrent work, so the throughput and latency values below are not a
+quiet-host baseline.
+
+Snapshot save and restore were timed separately from normal advance. Each
+operation ran in 20 batches of 256 calls. The timer covered the batch loop and
+per-call result capture; return statuses, written extents, resulting bytes and
+canaries were checked after the timed batch. Restore batches began after a
+one-color-clock divergence, then restored the same matching saved state for all
+256 calls. Percentiles and ranges below are computed from the 20 batch-average
+durations. No timing threshold is imposed.
+
+| Observation | Save | Restore |
+|---|---:|---:|
+| Encoded snapshot size | 393 bytes | 393 bytes |
+| Calls | 20 × 256 | 20 × 256 |
+| p50 batch average, ns/call | 22.62 | 37.93 |
+| p95 batch average, ns/call | 22.79 | 38.73 |
+| Minimum batch average, ns/call | 22.62 | 37.76 |
+| Maximum batch average, ns/call | 22.95 | 40.85 |
+| p50 / p95 batch duration, ns | 5,792 / 5,834 | 9,709 / 9,916 |
+
+The separate normal-advance workload consumed the same 600 frames and
+35,841,600 guest color clocks in each mode:
+
+| Observation | Capture none | Raw video + audio |
+|---|---:|---:|
+| Core advance throughput, clocks/s | 132,399,047 | 77,421,532 |
+| p50 call latency, ns | 31,959 | 52,042 |
+| Nearest-rank p95 call latency, ns | 36,875 | 61,208 |
+| Maximum call latency, ns | 59,667 | 145,834 |
+
+Only `twx_machine_advance` lies inside those core-call spans. The snapshot
+measurements are separate batched observations and include loop/result-capture
+work; they do not establish exact isolated API instruction cost. The run and
+the fresh canonical check passed 182/182 core tests and 131/131 installed
+consumer/host tests. Continuation checks establish within-build model
+consistency for the selected cuts, not Atari hardware accuracy, other-title
+compatibility or identical gameplay across emulator builds.
+
+The retained receipt is `build/local-sdl3/93053974c7ed7ee9961f12e4/`;
+`performance.log` and `source-identities.txt` contain the full transcript and
+input identities. Run the complete installed Release measurement from the
+repository root with:
+
+```sh
+cmake -DTWX_DASM_ARCHIVE=build/inputs/dasm-v2.20.18.tar.gz \
+  -P scripts/perf-game2048.cmake
+```
+
+| Retained artifact | SHA-256 |
+|---|---|
+| Product host | `940cdcca515710e9e36be9bdb219e653d8417abb198f6fb8b09576c16597c9b8` |
+| Installed static core | `4822d9a0e056f41d5eabc0561b19986fc903dc484767420b91e565f8288f3ffd` |
+| Uninstrumented performance executable | `d74a3fec8ba89bc7f1ca32b8519f1c0372902878f03db0e6157f99e1a27ecc5f` |
+| Admitted generated ROM | `eab50b6c4376868884a22399a32ffab0c676740c7a7efce1655240a44759bb97` |
+| Private allocation probe | `bc2ea37cd0c83263392c3ce70fc21e0806059d192df8d3cb1a9fbd96d695eaec` |
+| System SDL3 runtime | `b46093185bd05c483676af186dc3432a0e9db98e727755bde54e68e0cc8e2ba7` |
+
+These are observations, not thresholds. They describe one build on one named
+host and make no other-host, remote or physical-display claim.
+
+### Paced-lane observation
+
+The opt-in wall-clock lane is behind the default-OFF `TWX_ENABLE_PACED_LANE`
+option. It drives the production turn loop with real SDL clock, sleep, event and
+audio operations over 600 complete frames, records three runs, and evaluates the
+full gate on every run, reporting the fastest run that passes all five bounds.
+Build and run it from the repository root against the retained installed and
+admitted inputs with:
+
+```sh
+cmake -S hosts/sdl3 -B build/paced/current -DCMAKE_BUILD_TYPE=Release \
+  -DBUILD_TESTING=ON -DTWX_ENABLE_PACED_LANE=ON \
+  -DTWX_PACKAGE_PREFIX="$PWD/build/local-sdl3/93053974c7ed7ee9961f12e4/artifacts/install-relocated" \
+  -DTWX_GAME2048_IMAGE="$PWD/build/local-sdl3/93053974c7ed7ee9961f12e4/artifacts/game2048.bin" \
+  -DTWX_F8GAME_IMAGE=<admitted-f8game.bin>
+cmake --build build/paced/current --target twx_sdl3_paced_lane
+ctest --test-dir build/paced/current -R "^opt_in_sdl3_paced" --verbose
+```
+
+The host configure also requires an admitted `TWX_F8GAME_IMAGE` because
+`BUILD_TESTING` is on by default and another installed lane checks it; the
+canonical check provisions that image. The recorded host is an Apple M5 Pro on
+macOS 26.6.2 with AppleClang 21.0.0.21000101, CMake/CTest 4.4.3 and SDL 3.4.10.
+The lane is a single-host, load-sensitive observation. These runs were taken on
+the shared host, which was not reserved and may have run unrelated concurrent
+work.
+
+| Run | fps | Color clocks/s | PCM samples/s | Overruns | Input p99 (ns) |
+|---|---:|---:|---:|---:|---:|
+| 1 (chosen: fastest passing) | 59.93 | 3,579,553 | 48,000 | 0 | 1,667 |
+| 2 | 59.93 | 3,579,753 | 48,003 | 0 | 2,459 |
+| 3 | 59.93 | 3,579,683 | 48,002 | 0 | 2,917 |
+
+The starved-clock control completed the same 600 frames with only the injected
+host clock scaled to half speed: 29.96 fps, 1,789,729 color clocks/s and 23,999
+PCM samples/s, failing the fps, color-clock and PCM rate bounds while overruns
+and input p99 stayed inside their bounds. That expected failure is the evidence
+that the gate is not vacuous. The lane is not part of the canonical check, is
+not a threshold, and makes no other-host or physical-display claim.
 
 ## v0.4 receipt (2026-12-04; historical)
 

@@ -1,0 +1,226 @@
+# twentysixhundo libretro core
+
+This is the first libretro frontend artifact for twentysixhundo: a thin C17
+adapter over the unchanged public native API. It links the existing static core
+and adds no SDL or other host library to the core. The frontend owns timing,
+video presentation and audio playback; the core performs no sleep, host-clock
+read or self-pacing.
+
+The adapter lives beside `hosts/sdl3/` so `src/`, `include/` and the SDL3 host
+stay byte-identical to the phase baseline. It includes only `libretro.h`, its
+own internal headers (`instance.h`, `video.h`, `audio.h`), the SDL-free
+`presentation.h` and the public `twentysixhundo/twentysixhundo.h`. The include
+guard allowlists exactly those names plus C standard headers.
+
+## Build
+
+The target is opt-in and Linux x86_64 only:
+
+```sh
+cmake -S . -B build/libretro -DTWX_BUILD_LIBRETRO=ON -DBUILD_TESTING=OFF
+cmake --build build/libretro --target twx_libretro
+```
+
+The result is `build/libretro/hosts/libretro/twx_libretro.so`: an ELF64 x86-64
+shared object exporting exactly the 25 libretro API v1 symbols. The default
+Darwin canonical check does not build it. The vendored `libretro.h` is pinned by
+commit and SHA-256, and configure fails with `LIBRETRO_HEADER_DIGEST` on drift.
+
+## `twx_mapper` core option
+
+The cartridge board is always explicit. `twx_mapper` has exactly five values in
+this order, with `unbanked-4k` as the default:
+
+| Value | Board | Image extent |
+|---|---|---|
+| `unbanked-4k` | `TWX_CART_UNBANKED_4K` | 4096 bytes |
+| `unbanked-2k` | `TWX_CART_UNBANKED_2K` | 2048 bytes |
+| `f8-8k` | `TWX_CART_BANKED_F8_8K` | 8192 bytes |
+| `f6-16k` | `TWX_CART_BANKED_F6_16K` | 16384 bytes |
+| `f4-32k` | `TWX_CART_BANKED_F4_32K` | 32768 bytes |
+
+There is no `auto` value and no size inference. An absent or unrecognized value
+resolves to `unbanked-4k` and is logged once; the frontend may pass a stale
+saved value.
+
+The mapper is captured at load. If the frontend reports a changed value after
+load, the core emits one bounded message saying the change takes effect on the
+next content load and keeps running. It never applies the change live and never
+restarts the machine or reloads content on its own.
+
+Content is declared with `need_fullpath=false` and `block_extract=false`, so
+`retro_load_game` receives a buffer and size and never reads `game->path`. A
+load whose size differs from the selected board's `twx_cartridge_get_info`
+extent is refused before any machine state exists. The refusal names the
+canonical mapper and both sizes and contains no filesystem path, for example
+`twentysixhundo: twx_mapper=f8-8k expects 8192 bytes; received 8191 bytes. Content not loaded.`
+The call returns false and leaves no partial machine.
+
+## Video
+
+Each `retro_run` advances the native machine in bounded 4096-color-clock chunks,
+capped at 32 chunks per call, and stops at the first new complete frame or frame
+boundary. It submits at most one 160x192 frame per call from the presentation's
+stable published front; the in-progress assembly buffer is never submitted. The
+core declares 160x192 base and maximum geometry, a 4:3 aspect ratio, 59.922743
+fps and a 48000 Hz sample rate.
+
+The core requests `RETRO_PIXEL_FORMAT_XRGB8888` and publishes the stable front
+at pitch 640. If the frontend refuses XRGB8888 it requests
+`RETRO_PIXEL_FORMAT_RGB565` and publishes a converted 160x192 buffer at pitch
+320 by high-bit truncation (red from bits 23..19, green from 15..10, blue from
+7..3, high byte ignored). If both formats are refused the load is refused with a
+bounded path-free message before any machine exists. Audio samples are
+accumulated across the call and submitted as described in the audio section
+below.
+
+The adapter and the presentation path contain no sleep, host-clock read or
+self-pacing call; the frontend owns timing. A guest that never asserts VSYNC is
+stopped by the presentation's own 72,960-color-clock no-sync refusal at or
+before chunk 18, well before the 32-chunk cap, which remains the outer safety
+bound. The stop emits exactly one bounded, path-free diagnostic carrying the
+numeric `native_boundaries=` and `published_frames=` counters, and later
+`retro_run` calls return immediately while still polling input once. The
+`native_boundaries - published_frames <= 1` invariant is enforced after every
+chunk, including for a guest that qualifies VSYNC falls without ever completing
+a frame. Both counters are reset-relative: `native_boundaries` is cleared on
+every reset, and `published_frames=` reports complete frames published since
+the same reset (the presentation's preserved lifetime generation minus the
+baseline captured at reset), so a content reload cannot weaken the bound.
+
+## Audio
+
+Each `retro_run` that publishes a new complete frame submits exactly one
+`audio_batch_cb` batch of 48 kHz interleaved int16 stereo samples. `frames` is
+the number of mono samples the presentation produced for that call, and the
+buffer holds `2 * frames` int16 values. A 262-line frame produces 768-824
+samples per publishing call with a nominal average of 801.03, because the
+bounded loop stops after the 4096-color-clock chunk that contains the frame
+boundary. A call that publishes no new frame submits no audio.
+
+Each mono sample is duplicated into the left and right channels, so every left
+value equals its right. The presentation emits mono floats in [-0.5, 0.5]; the
+adapter converts them with a libm-free round-to-nearest at the `value * 32767`
+scale, clamped to [-32768, 32767], so the native 0.5 peak maps to 16384, the
+same amplitude the SDL3 host submits. The adapter's conversion is
+math-header-free, and the release artifact has no `libm` `NEEDED` entry (its
+only library entry is `libc.so.6`).
+
+A stop that publishes no frame submits exactly one all-zero batch of 801 frames
+and no later stopped call submits audio, so the frontend cannot underrun. A
+call that publishes and stops submits its real PCM batch and skips the silence.
+Reset, unload and reload clear the presentation resampler and DC-blocker state
+plus the adapter accumulator, and a NULL `audio_batch_cb` is skipped without a
+failure or a single-sample fallback.
+
+The audio lanes and their named controls are:
+
+| Lane | Proves |
+|---|---|
+| `libretro_audio_frame` | One batch per publishing call with the live reference's per-call count, none on the anchor call, `L == R`, exact parity with the SDL3 conversion and the independent mode-4 model, the scale literals and the 801.03 average. |
+| `libretro_audio_frame_duplicated_swap` | Named control: a channel-swapped stream is rejected. |
+| `libretro_audio_frame_wrong_scale` | Named control: a doubled scale is rejected. |
+| `libretro_audio_frame_dropped_sample` | Named control: a chunk-boundary sample loss is rejected. |
+| `libretro_audio_frame_duplicated_sample` | Named control: a chunk-boundary sample repeat is rejected. |
+| `libretro_audio_frame_state_reset` | Named control: a per-call filter reset is rejected. |
+| `libretro_audio_lifecycle` | Reset, unload and reload clear PCM state against fresh references; a stop submits exactly one 801-frame zero batch and nothing later. |
+| `libretro_audio_lifecycle_missing_stop_silence` | Named control: a stop with no silent batch is rejected. |
+| `libretro_audio_lifecycle_audio_after_stop` | Named control: a repeated silent batch after the stop is rejected. |
+| `libretro_audio_lifecycle_null_callback` | A NULL batch callback is served with video and no crash. |
+
+The post-reset no-audio assertion — a `retro_run` after `retro_reset()` submits
+no batch — is made by `libretro_video_frame`, not `libretro_audio_frame`.
+
+## Input
+
+Only port 0 with `RETRO_DEVICE_JOYPAD` is supported. The core registers seven
+`retro_input_descriptor` entries with `SET_INPUT_DESCRIPTORS` and one port-0
+joypad entry with `SET_CONTROLLER_INFO`; the controller-info entry declares the
+device type, not the individual buttons. The seven controls map to the guest as
+follows:
+
+| RetroPad input | Guest switch | Active level |
+|---|---|---|
+| D-pad Up | SWCHA D4 | low = pressed |
+| D-pad Down | SWCHA D5 | low = pressed |
+| D-pad Left | SWCHA D6 | low = pressed |
+| D-pad Right | SWCHA D7 | low = pressed |
+| B | INPT4 D7 (VBLANK D6 clear) | low = pressed |
+| START | SWCHB D0 (guest Reset) | low = pressed |
+| SELECT | SWCHB D1 (guest Select) | low = pressed |
+
+Each `retro_run` calls `input_poll_cb` exactly once, then reads the seven
+declared IDs into one `twx_input` snapshot. That snapshot is passed unchanged to
+every advance chunk in the call, so a guest that samples the switches more than
+once within a frame observes the same seven booleans. The adapter does not
+latch, debounce, remap or read a second port; the guest owns edge and repeat
+behavior, and holding a direction across frames produces continuous guest
+movement.
+
+A stopped `retro_run` still calls `input_poll_cb` exactly once, reads no state,
+advances nothing and publishes nothing; it uses an all-zero snapshot. A frontend
+that supplies no input callbacks, or sets the port-0 device to
+`RETRO_DEVICE_NONE`, is treated as all-zero and the core still runs.
+`retro_set_controller_port_device` accepts `RETRO_DEVICE_JOYPAD` or
+`RETRO_DEVICE_NONE` on port 0 and ignores every other value, including
+subclasses.
+
+START drives the guest console Reset switch (`SWCHB` D0) only; it never calls
+the native reset. `retro_reset` is the distinct host hard reset: it restarts
+guest execution, clears RIOT RAM, the switch latches and the TIA registers, and
+retains the cartridge. The `libretro_input_contract` lane proves the seven
+controls end to end against a live reference.
+
+## Safe stubs
+
+Savestates are out of scope for this prerelease. `retro_serialize_size` returns
+0, `retro_serialize` and `retro_unserialize` return false, `retro_cheat_reset`
+and `retro_cheat_set` are no-ops, `retro_get_memory_data` returns `NULL` with
+size 0, `retro_load_game_special` returns false, and `retro_get_region` reports
+NTSC. These are asserted by the lifecycle harness, not left untested.
+
+## Sanitizer rule
+
+The sanitized module and harness are built only for the sanitizer lane. The
+sanitized module is loaded only by the sanitized harness and is **never** loaded
+into RetroArch; its ASan/UBSan runtime dependencies are not a release artifact
+contract. The release artifact is the one shipped to a frontend.
+
+## Lane
+
+The Linux x86_64 lane is offline after its first image build, mounts the
+repository read-only and writes only to a token-owned output directory:
+
+```sh
+sh scripts/check-libretro.sh              # release, then sanitized
+sh scripts/check-libretro.sh --release-only
+sh scripts/check-libretro.sh --sanitized-only
+sh scripts/check-libretro.sh --provision-only
+```
+
+The lane runs `ctest --verbose` so each passing lane's marker is visible. It
+covers the release artifact contract and its seven named negative controls, the
+real-dlopen lifecycle and its oracle control, the `twx_mapper` lanes and their
+three controls, the video and audio frame/lifecycle lanes with their named
+controls, the include-guard lanes, and the fail-closed Linux-only lane
+inventory. The inventory passes only when every required Linux-only lane is
+registered exactly once and is neither disabled nor skipped.
+
+This Linux x86_64 lane is build and qualification evidence only. It is **never**
+performance evidence: x86_64 emulation timing is not representative of the
+target host, and the lane does not measure emulator throughput or latency.
+
+## Install and release
+
+The published core is a basename-matched pair: `twx_libretro.so` and
+`twx_libretro.info` must be installed together in the same RetroArch cores
+directory, because RetroArch pairs the metadata with the core by basename. The
+owner route is [`docs/libretro-hands-on.md`](../../docs/libretro-hands-on.md).
+
+A release archive contains the core, the `.info`, `SHA256SUMS`,
+`ES-DE-COMMAND.txt`, `README.txt`, `LICENSE` and `NOTICE`. No game content is
+bundled; the owner supplies content they are entitled to run. The release is
+Apache-2.0.
+
+The Linux x86_64 lane is build and qualification evidence only and is **never**
+performance evidence.

@@ -1,4 +1,6 @@
 #include "diagnostic_recipe_internal.h"
+#include "audio_probe_expectations.h"
+#include "frame_probe_expectations.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -275,6 +277,196 @@ static int check_non_overlap_cases(char *reason, size_t reason_capacity)
                          reason, reason_capacity);
 }
 
+static const uint8_t frame_probe_first_bytes[] = {0xa9u, 0x3eu, 0x85u, 0x08u};
+static const uint8_t audio_probe_first_bytes[] = {0xa9u, 0x04u, 0x85u, 0x15u};
+static const uint8_t frame_stall_first_bytes[] = {0xa9u, 0x3eu, 0x85u, 0x09u};
+static const uint8_t input_probe_first_bytes[] = {0xa9u, 0x00u, 0x85u, 0x01u};
+static const uint8_t frame_reset_vector[] = {0x00u, 0xf0u};
+
+static int check_frame_builder(const char *name,
+                               size_t (*build)(uint8_t *, size_t),
+                               const uint8_t *first_bytes,
+                               size_t first_length,
+                               char *reason,
+                               size_t reason_capacity)
+{
+    uint8_t image[TWX_FIXTURE_ROM_SIZE];
+    uint8_t guarded[GUARDED_IMAGE_SIZE];
+    size_t size;
+
+    (void)memset(image, 0x5au, sizeof(image));
+    size = build(image, sizeof(image));
+    if (size != TWX_FIXTURE_ROM_SIZE) {
+        (void)snprintf(reason, reason_capacity,
+                       "%s: builder returned %lu bytes", name,
+                       (unsigned long)size);
+        return 0;
+    }
+    if (memcmp(image, first_bytes, first_length) != 0) {
+        (void)snprintf(reason, reason_capacity,
+                       "%s: authored first instruction bytes differ", name);
+        return 0;
+    }
+    if (memcmp(image + 0xffcu, frame_reset_vector,
+               sizeof(frame_reset_vector)) != 0) {
+        (void)snprintf(reason, reason_capacity,
+                       "%s: reset vector bytes differ", name);
+        return 0;
+    }
+    if (image[0x100u] != 0xeau) {
+        (void)snprintf(reason, reason_capacity,
+                       "%s: unused bytes are not the $EA fill", name);
+        return 0;
+    }
+    if (build(NULL, TWX_FIXTURE_ROM_SIZE) != 0u) {
+        (void)snprintf(reason, reason_capacity,
+                       "%s: null destination was not refused", name);
+        return 0;
+    }
+    (void)memset(guarded, 0x5au, sizeof(guarded));
+    if (build(guarded + 1u, TWX_FIXTURE_ROM_SIZE - 1u) != 0u) {
+        (void)snprintf(reason, reason_capacity,
+                       "%s: short capacity was not refused", name);
+        return 0;
+    }
+    if (guarded[0] != 0x5au || guarded[TWX_FIXTURE_ROM_SIZE] != 0x5au) {
+        (void)snprintf(reason, reason_capacity,
+                       "%s: short-capacity refusal wrote the destination",
+                       name);
+        return 0;
+    }
+    return 1;
+}
+
+static int check_frame_probe_row(char *reason, size_t reason_capacity)
+{
+    const size_t count = sizeof(twx_frame_probe_video_row) /
+                         sizeof(twx_frame_probe_video_row[0]);
+    size_t index;
+    uint16_t expected_first = 0u;
+
+    if (count != 4u) {
+        (void)snprintf(reason, reason_capacity,
+                       "frame-probe row has %lu runs", (unsigned long)count);
+        return 0;
+    }
+    for (index = 0u; index < count; index++) {
+        if (twx_frame_probe_video_row[index].first_x != expected_first) {
+            (void)snprintf(reason, reason_capacity,
+                           "frame-probe run %lu is not contiguous",
+                           (unsigned long)index);
+            return 0;
+        }
+        if (twx_frame_probe_video_row[index].last_x <
+            twx_frame_probe_video_row[index].first_x) {
+            (void)snprintf(reason, reason_capacity,
+                           "frame-probe run %lu is empty",
+                           (unsigned long)index);
+            return 0;
+        }
+        expected_first =
+            (uint16_t)(twx_frame_probe_video_row[index].last_x + 1u);
+    }
+    if (expected_first != TWX_FRAME_PROBE_CROP_WIDTH) {
+        (void)snprintf(reason, reason_capacity,
+                       "frame-probe row ends at column %u, expected %u",
+                       (unsigned)expected_first,
+                       (unsigned)TWX_FRAME_PROBE_CROP_WIDTH);
+        return 0;
+    }
+    if (twx_frame_probe_video_row[0].color_code !=
+            TWX_FRAME_PROBE_COLUPF_RAW ||
+        twx_frame_probe_video_row[1].color_code !=
+            TWX_FRAME_PROBE_COLUBK_RAW ||
+        twx_frame_probe_video_row[2].color_code !=
+            TWX_FRAME_PROBE_COLUPF_RAW ||
+        twx_frame_probe_video_row[3].color_code !=
+            TWX_FRAME_PROBE_COLUBK_RAW) {
+        (void)snprintf(reason, reason_capacity,
+                       "frame-probe run colors do not match the registers");
+        return 0;
+    }
+    return 1;
+}
+
+static int check_input_probe_reentry(char *reason, size_t reason_capacity)
+{
+    /* First authored sample block: LDA $0280; STA $80 (SWCHA read + store). */
+    static const uint8_t sample_head[] = {0xadu, 0x80u, 0x02u, 0x85u, 0x80u};
+    uint8_t image[TWX_FIXTURE_ROM_SIZE];
+    size_t sample_offset = 0u;
+    size_t jump_offset = 0u;
+    size_t index;
+    int found_sample = 0;
+    int found_jump = 0;
+    uint16_t target;
+
+    if (twx_fixture_build_input_probe(image, sizeof(image)) !=
+        TWX_FIXTURE_ROM_SIZE) {
+        return fail(reason, reason_capacity,
+                    "input-probe: re-entry build returned the wrong size");
+    }
+    for (index = 0u; index + sizeof(sample_head) <= sizeof(image); index++) {
+        if (memcmp(image + index, sample_head, sizeof(sample_head)) == 0) {
+            sample_offset = index;
+            found_sample = 1;
+            break;
+        }
+    }
+    if (!found_sample) {
+        return fail(reason, reason_capacity,
+                    "input-probe: authored sample block is absent");
+    }
+    /* No other 0x4C opcode is authored before the frame re-entry jump. */
+    for (index = sample_offset + sizeof(sample_head);
+         index + 3u <= sizeof(image); index++) {
+        if (image[index] == 0x4cu) {
+            jump_offset = index;
+            found_jump = 1;
+            break;
+        }
+    }
+    if (!found_jump) {
+        return fail(reason, reason_capacity,
+                    "input-probe: sample-block re-entry JMP is absent");
+    }
+    target = (uint16_t)((uint16_t)image[jump_offset + 1u] |
+                        ((uint16_t)image[jump_offset + 2u] << 8u));
+    /* A uint16_t target cannot exceed the image end ($FFFF); it must not be
+     * below the $F000 cartridge base. */
+    if (target < 0xf000u) {
+        return fail(reason, reason_capacity,
+                    "input-probe: re-entry target is outside the image");
+    }
+    if ((size_t)(target - 0xf000u) != sample_offset) {
+        return fail(reason, reason_capacity,
+                    "input-probe: re-entry target is not the sample block");
+    }
+    return 1;
+}
+
+static int check_frame_guests(char *reason, size_t reason_capacity)
+{
+    if (!check_frame_probe_row(reason, reason_capacity)) return 0;
+    if (!check_frame_builder("frame-probe", twx_fixture_build_frame_probe,
+                             frame_probe_first_bytes,
+                             sizeof(frame_probe_first_bytes),
+                             reason, reason_capacity)) return 0;
+    if (!check_frame_builder("audio-probe", twx_fixture_build_audio_probe,
+                             audio_probe_first_bytes,
+                             sizeof(audio_probe_first_bytes),
+                             reason, reason_capacity)) return 0;
+    if (!check_frame_builder("frame-stall", twx_fixture_build_frame_stall,
+                             frame_stall_first_bytes,
+                             sizeof(frame_stall_first_bytes),
+                             reason, reason_capacity)) return 0;
+    if (!check_frame_builder("input-probe", twx_fixture_build_input_probe,
+                             input_probe_first_bytes,
+                             sizeof(input_probe_first_bytes),
+                             reason, reason_capacity)) return 0;
+    return check_input_probe_reentry(reason, reason_capacity);
+}
+
 int main(int argc, char **argv)
 {
     char reason[256];
@@ -289,7 +481,8 @@ int main(int argc, char **argv)
     }
 
     (void)printf("1..1\n");
-    if (!check_non_overlap_cases(reason, sizeof(reason))) {
+    if (!check_non_overlap_cases(reason, sizeof(reason)) ||
+        !check_frame_guests(reason, sizeof(reason))) {
         (void)printf("not ok 1 - fixture_layout_validation\n");
         (void)printf("# %s\n", reason);
         return 1;
