@@ -173,6 +173,9 @@ jobs:
       cancel-in-progress: false
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/download-artifact@v4
         with:
           pattern: 'twentysixhundo-*'
