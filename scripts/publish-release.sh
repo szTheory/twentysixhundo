@@ -43,6 +43,15 @@ commit=$(printf 'Sync through release %s\n\nSource: %s %s\n' \
     "$version" "$(git rev-parse --short=12 HEAD)" "$subject" |
     git commit-tree "$tree" -p "$base")
 
+# A failed workflow leaves the tag behind with no release. Re-publishing the
+# same version replaces it, so remove the old tag locally and remotely first.
+if git rev-parse -q --verify "refs/tags/$version" >/dev/null; then
+    git tag -d "$version" >/dev/null
+fi
+if git ls-remote --tags "$remote" "refs/tags/$version" | grep -q .; then
+    git push "$remote" ":refs/tags/$version"
+fi
+
 git tag -a "$version" "$commit" -m "twentysixhundo $version"
 
 git push "$remote" "$commit:refs/heads/$branch"
