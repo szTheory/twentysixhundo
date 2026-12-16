@@ -432,6 +432,13 @@ set(TWX_REQUIRED_LIBRETRO_TESTS
   libretro_release_workflow_missing_concurrency
   libretro_release_workflow_missing_file_tool
   libretro_release_workflow_missing_package_step
+  libretro_triage_contract
+  libretro_triage_contract_missing_field
+  libretro_triage_contract_private_path
+  libretro_triage_contract_wrong_mapper
+  libretro_triage_contract_missing_evidence_class
+  libretro_triage_contract_missing_citation
+  libretro_triage_contract_stale_pacing
 )
 
 # The declared, explicit definition of what the Linux-only observed set must

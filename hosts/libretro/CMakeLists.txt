@@ -745,6 +745,53 @@ if(BUILD_TESTING)
       FAIL_REGULAR_EXPRESSION "HARNESS_FAILURE")
   endforeach()
 
+  # Deck repro triage record contract. The lane parses the record, asserts the
+  # required sections, evidence classes, section-scoped mapper tokens and the
+  # per-title extent and refusal claims, and cross-checks the exact board-to-
+  # extent rows, the five explicit mapper strings and the adapter's refusal
+  # format so the record cannot drift from the adapter and core. It also asserts
+  # the section-scoped measured pacing literals against the harness and
+  # av_info. The six named controls mutate a temporary copy and must fail only
+  # their own diagnostic.
+  add_test(NAME libretro_triage_contract
+    COMMAND sh "${PROJECT_SOURCE_DIR}/tests/libretro/triage_contract.sh"
+            "${PROJECT_SOURCE_DIR}/docs/deck-repro-triage.md"
+            --mapper "${PROJECT_SOURCE_DIR}/hosts/libretro/mapper.c"
+            --cartridge "${PROJECT_SOURCE_DIR}/src/cartridge_4k.c"
+            --audio-frame "${PROJECT_SOURCE_DIR}/tests/libretro/audio_frame.c"
+            --av-info "${PROJECT_SOURCE_DIR}/hosts/libretro/libretro.c"
+            --tia "${PROJECT_SOURCE_DIR}/src/tia.c"
+            --video-h "${PROJECT_SOURCE_DIR}/hosts/libretro/video.h")
+  set_tests_properties(libretro_triage_contract PROPERTIES
+    TIMEOUT 60
+    PASS_REGULAR_EXPRESSION "LIBRETRO_TRIAGE_PASS"
+    FAIL_REGULAR_EXPRESSION "LIBRETRO_TRIAGE_FAIL|HARNESS_FAILURE")
+
+  foreach(CONTROL IN ITEMS
+      missing_field
+      private_path
+      wrong_mapper
+      missing_evidence_class
+      missing_citation
+      stale_pacing)
+    string(TOUPPER "${CONTROL}" CONTROL_UPPER)
+    add_test(NAME libretro_triage_contract_${CONTROL}
+      COMMAND sh "${PROJECT_SOURCE_DIR}/tests/libretro/triage_contract.sh"
+              "${PROJECT_SOURCE_DIR}/docs/deck-repro-triage.md"
+              --mapper "${PROJECT_SOURCE_DIR}/hosts/libretro/mapper.c"
+              --cartridge "${PROJECT_SOURCE_DIR}/src/cartridge_4k.c"
+              --audio-frame "${PROJECT_SOURCE_DIR}/tests/libretro/audio_frame.c"
+              --av-info "${PROJECT_SOURCE_DIR}/hosts/libretro/libretro.c"
+              --tia "${PROJECT_SOURCE_DIR}/src/tia.c"
+              --video-h "${PROJECT_SOURCE_DIR}/hosts/libretro/video.h"
+              --control "${CONTROL}")
+    set_tests_properties(libretro_triage_contract_${CONTROL} PROPERTIES
+      TIMEOUT 60
+      PASS_REGULAR_EXPRESSION
+        "LIBRETRO_TRIAGE_CONTROL_${CONTROL_UPPER}_PASS"
+      FAIL_REGULAR_EXPRESSION "LIBRETRO_TRIAGE_FAIL|HARNESS_FAILURE")
+  endforeach()
+
   # Release packaging contract. Two identical packaging runs must produce
   # byte-identical archives; the member set is exact; both checksum levels
   # verify; and the extracted .so and .info are re-run through the existing
@@ -856,7 +903,7 @@ if(BUILD_TESTING)
       -P ${PROJECT_SOURCE_DIR}/tests/libretro/verify_libretro_inventory.cmake)
   set_tests_properties(libretro_inventory PROPERTIES
     TIMEOUT 30
-    DEPENDS "libretro_api_contract;libretro_dlopen_lifecycle;libretro_mapper_options;libretro_include_guard;libretro_audio_frame;libretro_audio_lifecycle;libretro_audio_lifecycle_null_callback;libretro_input_contract;libretro_input_contract_swapped_reset_select;libretro_input_contract_extra_descriptor;libretro_input_contract_missing_descriptor;libretro_input_contract_polled_twice;libretro_input_contract_mid_frame_change;libretro_input_contract_missing_callbacks;libretro_input_contract_none_device;libretro_input_reset;libretro_input_reset_start_reboots;libretro_beacon_f6_route;libretro_beacon_f4_route;libretro_beacon_wrong_mapper_f6;libretro_beacon_wrong_mapper_f4;libretro_beacon_missing_image;libretro_beacon_bad_input_mapping_f6;libretro_beacon_bad_input_mapping_f4;libretro_core_info_contract;libretro_core_info_contract_wrong_basename;libretro_core_info_contract_missing_field;libretro_core_info_contract_wrong_license;libretro_core_info_contract_wrong_core_options_version;libretro_core_info_contract_wrong_savestate;libretro_core_info_contract_duplicate_key;libretro_core_info_contract_unquoted_value;libretro_core_info_contract_adapter_drift;libretro_packaging_contract;libretro_packaging_contract_missing_version;libretro_packaging_contract_missing_commit;libretro_packaging_contract_bad_epoch;libretro_packaging_contract_bad_commit;libretro_packaging_contract_bad_version;libretro_packaging_contract_changed_epoch;libretro_packaging_contract_tampered_member;libretro_packaging_contract_extra_member;libretro_release_workflow;libretro_release_workflow_two_publishers;libretro_release_workflow_missing_needs;libretro_release_workflow_missing_tag_guard;libretro_release_workflow_missing_concurrency;libretro_release_workflow_missing_file_tool;libretro_release_workflow_missing_package_step"
+    DEPENDS "libretro_api_contract;libretro_dlopen_lifecycle;libretro_mapper_options;libretro_include_guard;libretro_audio_frame;libretro_audio_lifecycle;libretro_audio_lifecycle_null_callback;libretro_input_contract;libretro_input_contract_swapped_reset_select;libretro_input_contract_extra_descriptor;libretro_input_contract_missing_descriptor;libretro_input_contract_polled_twice;libretro_input_contract_mid_frame_change;libretro_input_contract_missing_callbacks;libretro_input_contract_none_device;libretro_input_reset;libretro_input_reset_start_reboots;libretro_beacon_f6_route;libretro_beacon_f4_route;libretro_beacon_wrong_mapper_f6;libretro_beacon_wrong_mapper_f4;libretro_beacon_missing_image;libretro_beacon_bad_input_mapping_f6;libretro_beacon_bad_input_mapping_f4;libretro_core_info_contract;libretro_core_info_contract_wrong_basename;libretro_core_info_contract_missing_field;libretro_core_info_contract_wrong_license;libretro_core_info_contract_wrong_core_options_version;libretro_core_info_contract_wrong_savestate;libretro_core_info_contract_duplicate_key;libretro_core_info_contract_unquoted_value;libretro_core_info_contract_adapter_drift;libretro_packaging_contract;libretro_packaging_contract_missing_version;libretro_packaging_contract_missing_commit;libretro_packaging_contract_bad_epoch;libretro_packaging_contract_bad_commit;libretro_packaging_contract_bad_version;libretro_packaging_contract_changed_epoch;libretro_packaging_contract_tampered_member;libretro_packaging_contract_extra_member;libretro_release_workflow;libretro_release_workflow_two_publishers;libretro_release_workflow_missing_needs;libretro_release_workflow_missing_tag_guard;libretro_release_workflow_missing_concurrency;libretro_release_workflow_missing_file_tool;libretro_release_workflow_missing_package_step;libretro_triage_contract;libretro_triage_contract_missing_field;libretro_triage_contract_private_path;libretro_triage_contract_wrong_mapper;libretro_triage_contract_missing_evidence_class;libretro_triage_contract_missing_citation;libretro_triage_contract_stale_pacing"
     PASS_REGULAR_EXPRESSION "LIBRETRO_INVENTORY_PASS"
     FAIL_REGULAR_EXPRESSION "INVENTORY_LIBRETRO_")
 endif()

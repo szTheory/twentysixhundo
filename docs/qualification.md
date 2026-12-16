@@ -1068,11 +1068,71 @@ commit.
 | Workflow lane | `LIBRETRO_RELEASE_WORKFLOW_PASS: jobs=3 publishers=1 tag_guard=1 concurrency=1` |
 | Inventory | `LIBRETRO_INVENTORY_PASS: lanes=74` (both modes) |
 | Canonical check | `FULL_HOST_CHECK_PASSED`, exit 0; 186/186 core lanes and 131/131 installed consumer/host lanes passed |
-| Published release | `v0.8.0-preview.1` (GitHub prerelease) published by the `release-linux-x86_64` workflow from the public snapshot commit `cbbe7f73b3b82b91e1c3bbfdc169da2bf181b570`; run `49379569304` passed all three jobs |
-| Libretro archive SHA-256 | `14b7bbdb772725b849a5b2e5fc6f5bd16fa202df0bb4ae426d1dec7df2c7625e` for the published `twentysixhundo-libretro-linux-x86_64-v0.8.0-preview.1.tar.gz`; verified with `shasum -a 256 -c` after download |
+| Published release | `v0.8.0-preview.1` (GitHub prerelease) published by the `release-linux-x86_64` workflow from the public snapshot commit `ceac9b2cf923ee592433e784decd48bcf81b7f44`, built by the review-fixed workflow; run `49392920144` passed all three jobs |
+| Libretro archive SHA-256 | `1df12698fcfc7a6548d00248477c84efb3cc73863dc0b5f947b20366204a7c41` for the published `twentysixhundo-libretro-linux-x86_64-v0.8.0-preview.1.tar.gz`; verified with `shasum -a 256 -c` after download |
 | Published .info display_version | The published libretro archive carries `twx_libretro.info` with `display_version = "v0.8.0-preview.1"` and the seven other expected members |
 
 The counts and markers in this table are this run's observation. The Linux
 x86_64 lane is build and qualification evidence only and is never performance
 evidence, and the sanitized module is never loaded into RetroArch.
+
+## Phase 36 deck repro triage matrix
+
+Phase 36 classifies the carried Deck repros through the libretro path in
+`docs/deck-repro-triage.md`. A fail-closed shell lane parses that record,
+asserts the required sections (including the owner Deck human-check), the three
+evidence classes, the section-scoped mapper tokens and each title's
+`Evidence needed` bullet, and cross-checks the record's per-title extent and
+refusal claims against the exact board-to-extent rows and the adapter's emitted
+message format, so a derived claim cannot outrun its source. The lane also
+asserts the section-scoped measured pacing literals and cross-checks the
+audio-frame harness and the adapter `av_info`, so a rounded or stale value fails
+closed.
+
+| Lane | Phase | Registration and named control |
+|---|---|---|
+| `libretro_triage_contract` | 36 | The record carries every required section (including the owner Deck human-check), all three evidence classes, the section-scoped mapper tokens, each title's `Evidence needed` bullet, the per-title extent and refusal claims, the AUDC classification and the measured pacing table; the mapper, cartridge, audio-frame, av_info and TIA sources still hold the cited literals and the exact board-to-extent rows. Marker `LIBRETRO_TRIAGE_PASS: sections=7 evidence_classes=3 mappers=f8-8k,unbanked-4k`. |
+| `libretro_triage_contract_missing_field` | 36 | Named control: a record missing a required section heading fails with the missing-heading diagnostic. Marker `LIBRETRO_TRIAGE_CONTROL_MISSING_FIELD_PASS`. |
+| `libretro_triage_contract_private_path` | 36 | Named control: an appended private machine path fails with the private-path diagnostic. Marker `LIBRETRO_TRIAGE_CONTROL_PRIVATE_PATH_PASS`. |
+| `libretro_triage_contract_wrong_mapper` | 36 | Named control: a section-scoped mapper token replaced with the wrong board fails with the section mapper diagnostic, proving the token is section-scoped. Marker `LIBRETRO_TRIAGE_CONTROL_WRONG_MAPPER_PASS`. |
+| `libretro_triage_contract_missing_evidence_class` | 36 | Named control: removing the `derived` class fails with the missing-evidence-class diagnostic. Marker `LIBRETRO_TRIAGE_CONTROL_MISSING_EVIDENCE_CLASS_PASS`. |
+| `libretro_triage_contract_missing_citation` | 36 | Named control: removing the canonical-cartridge-list citation fails with the missing-citation diagnostic. Marker `LIBRETRO_TRIAGE_CONTROL_MISSING_CITATION_PASS`. |
+| `libretro_triage_contract_stale_pacing` | 36 | Named control: replacing the nominal mean `801.031314` with the rounded `801.0` fails with the pacing diagnostic, proving the exact-literal check is non-vacuous. Marker `LIBRETRO_TRIAGE_CONTROL_STALE_PACING_PASS`. |
+
+The arithmetic is 7 Phase 36 lanes: one positive `libretro_triage_contract` and
+six named controls. The fail-closed inventory now counts 81 required libretro lanes
+(the 74 Phase 35 lanes plus these seven). They do not change the 186 required core lanes
+or the 131 installed consumer and host lanes. The record's measured pacing literals
+are `59.922743` fps, `48000` Hz, a `4096`-clock chunk, a `32`-chunk outer bound,
+`768` to `824` samples per publishing call and the nominal mean `801.031314`, each
+attributed to its source file. Every claim in the record carries one of the three
+evidence classes `owner-observed`, `measured` or `derived`, and a derived claim is
+never presented as observed. The Linux x86_64 lane is build and qualification
+evidence only and is never performance evidence.
+
+### Phase 36 measured evidence
+
+The paired libretro lane, the focused Phase 36 lane, the Darwin canonical check
+and the documentation-only gate were run on the tree that carries the Phase 36
+gates. The rows below record the measured result of that run.
+
+| Field | Observed value |
+|---|---|
+| Source commit | `1369413` (the zero-volume audio-fix tree) for the focused and paired libretro lanes and the Darwin canonical check; the documentation gate re-checked this document at the commit that records these results |
+| Focused Phase 36 lane | `LIBRETRO_LANE_MODE_PASS: mode=release tests=7` from `scripts/check-libretro.sh --release-only --tests '^libretro_triage'`; all seven Phase 36 lanes passed |
+| Release lane | `LIBRETRO_LANE_MODE_PASS: mode=release tests=86`; 100% passed out of 86 |
+| Sanitized lane | `LIBRETRO_LANE_MODE_PASS: mode=sanitized tests=69`; 100% passed out of 69, with no AddressSanitizer, LeakSanitizer or UBSan report |
+| Combined lane | `LIBRETRO_LANE_PASS: release=86 sanitized=69`, exit 0 |
+| Triage lane | `LIBRETRO_TRIAGE_PASS: sections=7 evidence_classes=3 mappers=f8-8k,unbanked-4k` |
+| Stale-pacing control | `LIBRETRO_TRIAGE_CONTROL_STALE_PACING_PASS` |
+| Inventory | `LIBRETRO_INVENTORY_PASS: lanes=81` (both modes) |
+| Canonical check | `FULL_HOST_CHECK_PASSED`, exit 0; 186/186 core lanes and 131/131 installed consumer and host lanes passed |
+
+The counts and markers in this table are filled from the Phase 36 run. The
+review-fix adds the `missing_citation` lane and the record-extent and owner
+human-check gates; the focused and inventory rows reflect the post-fix
+registered lane set, and the paired release and sanitized counts were
+re-measured on the audio-fix tree. The Linux
+x86_64 lane is build and qualification evidence only and is never performance
+evidence.
 

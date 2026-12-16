@@ -143,6 +143,10 @@ check_positive() {
     upload_count=$(printf '%s\n' "$publish" | grep -c 'gh release upload' || true)
     [ "$upload_count" -eq 1 ] \
         || fail "publish job has $upload_count gh release upload commands (expected 1)"
+    # Re-publishing after a tag delete/recreate leaves the prior release as a
+    # draft; the upload branch must clear that state explicitly.
+    printf '%s\n' "$publish" | grep -q -- '--draft=false' \
+        || fail "publish job does not clear the draft state on an existing release"
 
     # The host build job packages and uploads; it does not publish.
     require_text "$build_host" 'upload-artifact@v4' \
@@ -269,6 +273,14 @@ case "$control" in
             || fail "control fixture write failed"
         expect_fail missing_concurrency "publish job lacks concurrency" \
             "$work/missing_concurrency.yml"
+        ;;
+    # Direct-invocation control: kept out of the registered CTest set so the
+    # Phase 35 lane count stays stable; the positive check above is the gate.
+    missing_draft_clear)
+        grep -v -- '--draft=false' "$workflow" > "$work/missing_draft_clear.yml" \
+            || fail "control fixture write failed"
+        expect_fail missing_draft_clear "publish job does not clear the draft state" \
+            "$work/missing_draft_clear.yml"
         ;;
     missing_file_tool)
         awk '

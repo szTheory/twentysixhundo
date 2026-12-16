@@ -323,6 +323,8 @@ static bool test_unsupported_audio_prefix(void)
     memset(image, 0xeau, sizeof(image));
     image[index++] = 0xa9u; image[index++] = 0x01u; /* Unsupported AUDC. */
     image[index++] = 0x85u; image[index++] = 0x15u;
+    image[index++] = 0xa9u; image[index++] = 0x08u; /* Nonzero AUDV0. */
+    image[index++] = 0x85u; image[index++] = 0x19u;
     loop_address = (uint16_t)(0xf000u + index);
     image[index++] = 0x4cu;
     image[index++] = (uint8_t)(loop_address & 0xffu);

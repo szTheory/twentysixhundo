@@ -1052,6 +1052,50 @@ static void build_unsupported_audio(uint8_t image[TWX_DIAG_FIXTURE_SIZE],
     image[0xffdu] = 0xf0u;
 }
 
+
+/* A zero volume mutes the channel regardless of control: no stop, no audio. */
+static int verify_silent_unsupported(twx_profile_id profile, uint8_t control,
+                                     uint8_t volume)
+{
+    uint8_t image[TWX_DIAG_FIXTURE_SIZE];
+    twx_machine *machine;
+    const twx_input input = {0};
+    const uint32_t channels = (uint32_t)TWX_CAPTURE_VIDEO |
+                              (uint32_t)TWX_CAPTURE_AUDIO;
+    uint64_t remaining = AUDIO_TEST_CLOCKS;
+    twx_av_sample samples[1024];
+    int ok = 1;
+
+    build_unsupported_audio(image, control, volume);
+    machine = create_loaded_profile(profile, image);
+    if (machine == NULL) {
+        return 0;
+    }
+    while (remaining > 0u && ok) {
+        twx_output_buffers output;
+        twx_advance_result result;
+        uint64_t budget = remaining < 1024u ? remaining : 1024u;
+        size_t i;
+        memset(&result, 0, sizeof(result));
+        output = (twx_output_buffers){samples, 1024u, channels};
+        if (twx_machine_advance(machine, &input, budget, &output, &result) !=
+                TWX_OK ||
+            result.stop_reason != TWX_STOP_BUDGET_EXHAUSTED) {
+            ok = 0;
+            break;
+        }
+        for (i = 0u; i < result.samples_written; ++i) {
+            if (samples[i].audio_channel_0 != 0u ||
+                samples[i].audio_channel_1 != 0u) {
+                ok = 0;
+            }
+        }
+        remaining -= result.consumed_color_clocks;
+    }
+    twx_machine_destroy(machine);
+    return ok;
+}
+
 static int verify_unsupported_prefix(twx_profile_id profile,
                                      uint8_t control,
                                      uint8_t volume,
@@ -1381,9 +1425,14 @@ int main(void)
     failed_at = "unsupported audio stop prefixes";
     if (!verify_unsupported_prefix(TWX_PROFILE_NTSC_DIAGNOSTIC, 0u, 1u,
                                    1, 0) ||
-        !verify_unsupported_prefix(TWX_PROFILE_NTSC_DIAGNOSTIC, 1u, 0u,
-                                   0, 1) ||
-        !verify_unsupported_prefix(TWX_PROFILE_NTSC_COLOR, 2u, 0u, 1, 0)) {
+        !verify_unsupported_prefix(TWX_PROFILE_NTSC_COLOR, 5u, 8u, 1, 0)) {
+        goto done;
+    }
+
+    failed_at = "zero-volume mute for unsupported controls";
+    if (!verify_silent_unsupported(TWX_PROFILE_NTSC_COLOR, 5u, 0u) ||
+        !verify_silent_unsupported(TWX_PROFILE_NTSC_COLOR, 2u, 0u) ||
+        !verify_silent_unsupported(TWX_PROFILE_NTSC_DIAGNOSTIC, 1u, 0u)) {
         goto done;
     }
     ok = 1;

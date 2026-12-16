@@ -32,9 +32,11 @@ static void build_unsupported_opcode(uint8_t image[UNBANKED_ROM_SIZE])
 static void build_unsupported_audio(uint8_t image[UNBANKED_ROM_SIZE])
 {
     static const uint8_t program[] = {
+        0xa9u, 0x08u,       /* LDA #$08: nonzero volume keeps the stop path */
+        0x85u, 0x19u,       /* STA $19 */
         0xa9u, 0x01u,       /* LDA #$01 */
         0x85u, 0x15u,       /* STA $15 */
-        0x4cu, 0x04u, 0xf0u /* JMP $f004 */
+        0x4cu, 0x08u, 0xf0u /* JMP $f008 */
     };
 
     memset(image, 0xeau, UNBANKED_ROM_SIZE);
@@ -264,7 +266,8 @@ static int run_wrong_stop_site(void)
             }
             ++clocks;
             if (machine->tia_audio_channels[0].pending_control != 0u &&
-                machine->cpu_stage == TWX_CPU_FETCH) {
+                machine->cpu_stage == TWX_CPU_FETCH &&
+                machine->program_counter == 0xf008u) {
                 ready = true;
                 break;
             }

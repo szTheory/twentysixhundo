@@ -564,10 +564,11 @@ static void twx_tia_audio_tick(twx_machine *machine)
             } else {
                 channel->divider--;
             }
-        } else if (channel->effective_control != AUDIO_MODE_SILENT ||
-                   channel->effective_volume != 0u) {
-            /* Other sequences are deliberately unsupported. The scheduler
-             * observes this latch immediately after this TIA edge. */
+        } else if (channel->effective_volume != 0u) {
+            /* A zero volume mutes the channel regardless of its control, as
+             * documented. Any other sequence at nonzero volume is deliberately
+             * unsupported. The scheduler observes this latch immediately after
+             * this TIA edge. */
             twx_diagnostics_capture_stop(machine, TWX_DIAG_DOMAIN_AUDIO,
                                          TWX_STOP_UNSUPPORTED_EXECUTION);
             machine->unsupported_execution = true;
