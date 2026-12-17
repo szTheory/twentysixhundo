@@ -231,7 +231,7 @@ function(twx_assemble_f8game DESTINATION)
   execute_process(
     COMMAND "${TWX_DASM_EXECUTABLE}" "f8game.asm"
       "-o${DESTINATION}/f8game.bin" "-s${DESTINATION}/f8game.sym"
-      "-l${DESTINATION}/f8game.lst" -f3
+      "-l${DESTINATION}/f8game.lst" -f3 -T2
     WORKING_DIRECTORY "${TWX_F8GAME_SOURCE_DIR}"
     TIMEOUT 30
     RESULT_VARIABLE TWX_F8GAME_ASM_RESULT

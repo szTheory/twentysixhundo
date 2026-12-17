@@ -504,4 +504,8 @@ set(TWX_LIBRETRO_INVENTORY_EXCLUDED_TESTS
   libretro_include_guard_baseline_drift
   libretro_include_guard_baseline_missing_file
   libretro_inventory
+  # A development control co-located with its positive lane. It runs under the
+  # full ^libretro_ selection but is not part of the frozen 104-lane required
+  # inventory, which scripts/check.cmake pins without a corresponding edit.
+  libretro_savestate_pcm_control
 )

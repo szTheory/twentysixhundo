@@ -1378,6 +1378,188 @@ done:
     return ok;
 }
 
+/* The volume ladder: one non-silent AUDC control with AUDF at its zero reset
+ * value, sweeping AUDV0 0..15. The expected peak level comes from the
+ * independent model in tests/fixtures/tia_audio_model.h, never from the
+ * machine. For control 1 the documented zero-start P3 sequence reaches 1
+ * within the window, so the model's peak is exactly the volume; the machine's
+ * raw channel-0 peak must equal it and never decrease as volume rises.
+ *
+ * The in-range ladder (peak 15 per channel, 30 for both) stays below the
+ * output stage's int16 clamp, so the sustained-clip counter must remain zero.
+ * The separate audio_output_clip_control lane proves that same counter moves
+ * when the pre-clamp level exceeds int16, so the zero assertion is not
+ * vacuous. */
+static unsigned model_peak_level(uint8_t control, uint8_t volume,
+                                 size_t clocks)
+{
+    twx_audio_model_state model;
+    unsigned peak = 0u;
+    size_t clock;
+
+    twx_audio_model_reset(&model);
+    twx_audio_model_write(&model, TWX_AUDIO_MODEL_AUDC, control);
+    twx_audio_model_write(&model, TWX_AUDIO_MODEL_AUDF, 0u);
+    twx_audio_model_write(&model, TWX_AUDIO_MODEL_AUDV, volume);
+    for (clock = 0u; clock < clocks; clock++) {
+        const uint8_t level = twx_audio_model_level(&model);
+
+        if (level > peak) {
+            peak = level;
+        }
+        twx_audio_model_tick(
+            &model,
+            (unsigned int)((clock + 1u) % AUDIO_COLOR_CLOCKS_PER_LINE));
+    }
+    return peak;
+}
+
+/* Capture one ladder step: the raw channel-0 peak, whether the whole window
+ * is silent, and the persistent pre-clamp clip counter after the advance. */
+static int capture_ladder_step(uint8_t control, uint8_t volume, size_t clocks,
+                               unsigned *peak, int *silent, uint32_t *clips)
+{
+    uint8_t image[TWX_DIAG_FIXTURE_SIZE];
+    twx_av_sample *samples = NULL;
+    twx_machine *machine = NULL;
+    int16_t pcm[256];
+    size_t written = 0u;
+    twx_audio_output_info info;
+    size_t index;
+    int ok = 0;
+
+    samples = (twx_av_sample *)malloc(clocks * sizeof(*samples));
+    if (samples == NULL) {
+        return 0;
+    }
+    build_audio_mode_guest(image, control, volume);
+    machine = create_loaded_profile(TWX_PROFILE_NTSC_COLOR, image);
+    if (machine == NULL ||
+        !advance_capture(machine, clocks, (uint32_t)TWX_CAPTURE_AUDIO,
+                         samples, clocks, clocks,
+                         TWX_STOP_BUDGET_EXHAUSTED)) {
+        goto done;
+    }
+    *peak = 0u;
+    *silent = 1;
+    for (index = 0u; index < clocks; index++) {
+        const unsigned level = samples[index].audio_channel_0;
+
+        if (level != 0u) {
+            *silent = 0;
+        }
+        if (level > *peak) {
+            *peak = level;
+        }
+    }
+    if (twx_machine_audio_read(machine, pcm,
+                               sizeof(pcm) / sizeof(pcm[0]), &written,
+                               &info) != TWX_OK) {
+        goto done;
+    }
+    *clips = info.preclamp_clip_count;
+    ok = 1;
+
+done:
+    twx_machine_destroy(machine);
+    free(samples);
+    return ok;
+}
+
+static int ladder_is_monotonic(const unsigned *levels, size_t count)
+{
+    size_t index;
+
+    for (index = 1u; index < count; index++) {
+        if (levels[index] < levels[index - 1u]) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int verify_volume_ladder(void)
+{
+    enum { LADDER_CLOCKS = 1000u, LADDER_STEPS = 16u };
+    static const uint8_t control = 1u; /* documented poly4 family */
+    unsigned model_levels[LADDER_STEPS];
+    unsigned machine_levels[LADDER_STEPS];
+    unsigned volume;
+
+    for (volume = 0u; volume < LADDER_STEPS; volume++) {
+        unsigned peak = 0u;
+        uint32_t clips = 0xffffffffu;
+        int silent = 0;
+
+        model_levels[volume] =
+            model_peak_level(control, (uint8_t)volume, LADDER_CLOCKS);
+        if (!capture_ladder_step(control, (uint8_t)volume, LADDER_CLOCKS,
+                                 &peak, &silent, &clips)) {
+            (void)fprintf(stderr,
+                          "ORACLE_MISMATCH: volume ladder capture failed at "
+                          "volume %u\n",
+                          volume);
+            return 0;
+        }
+        machine_levels[volume] = peak;
+        if (model_levels[volume] != volume) {
+            (void)fprintf(stderr,
+                          "ORACLE_MISMATCH: model peak %u at volume %u\n",
+                          model_levels[volume], volume);
+            return 0;
+        }
+        if (peak != model_levels[volume]) {
+            (void)fprintf(stderr,
+                          "ORACLE_MISMATCH: volume %u machine peak %u "
+                          "expected %u\n",
+                          volume, peak, model_levels[volume]);
+            return 0;
+        }
+        if (clips != 0u) {
+            (void)fprintf(stderr,
+                          "ORACLE_MISMATCH: volume %u in-range ladder clipped "
+                          "%u samples\n",
+                          volume, (unsigned)clips);
+            return 0;
+        }
+        if (volume == 0u && (!silent || peak != 0u)) {
+            (void)fprintf(stderr,
+                          "ORACLE_MISMATCH: volume 0 is not exactly silent\n");
+            return 0;
+        }
+    }
+
+    if (!ladder_is_monotonic(model_levels, LADDER_STEPS) ||
+        !ladder_is_monotonic(machine_levels, LADDER_STEPS)) {
+        (void)fprintf(stderr,
+                      "ORACLE_MISMATCH: the volume ladder is not monotonic\n");
+        return 0;
+    }
+
+    /* Control: the same predicate must reject a one-step decrease. This keeps
+     * the monotonic assertion from passing vacuously on a broken comparator. */
+    {
+        unsigned broken[LADDER_STEPS];
+        size_t index;
+        const size_t at = LADDER_STEPS / 2u;
+
+        for (index = 0u; index < LADDER_STEPS; index++) {
+            broken[index] = machine_levels[index];
+        }
+        broken[at] = broken[at - 1u] > 0u ? broken[at - 1u] - 1u : 0u;
+        if (ladder_is_monotonic(broken, LADDER_STEPS)) {
+            (void)fprintf(stderr,
+                          "ORACLE_MISMATCH: the monotonic predicate accepted "
+                          "a decrease\n");
+            return 0;
+        }
+    }
+
+    (void)printf("AUDIO_VOLUME_LADDER_PASS steps=16 monotonic=1\n");
+    (void)printf("AUDIO_VOLUME_LADDER_CONTROL_PASS steps=16 rejected=1\n");
+    return 1;
+}
+
 int main(void)
 {
     const char *directory = getenv("TWX_DIAGNOSTIC_PROBE_DIR");
@@ -1652,6 +1834,11 @@ int main(void)
 
     failed_at = "documented 16-control mode sweep against the independent model";
     if (!verify_documented_mode_sweep()) {
+        goto done;
+    }
+
+    failed_at = "volume ladder monotonicity against the independent model";
+    if (!verify_volume_ladder()) {
         goto done;
     }
     ok = 1;

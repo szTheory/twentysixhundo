@@ -854,6 +854,18 @@ if(BUILD_TESTING)
     FAIL_REGULAR_EXPRESSION
       "LIBRETRO_HARNESS_MISMATCH|CALLBACK_AFTER_UNLOAD|HARNESS_FAILURE")
 
+  # The PCM vacuity control shares the preservation lane's capture and
+  # predicate, proves the unperturbed pair is accepted, and proves a one-sample
+  # perturbation of the expected batch is rejected.
+  add_test(NAME libretro_savestate_pcm_control
+    COMMAND twx_libretro_savestate --control pcm-vacuous
+            $<TARGET_FILE:twx_libretro>)
+  set_tests_properties(libretro_savestate_pcm_control PROPERTIES
+    TIMEOUT 60
+    PASS_REGULAR_EXPRESSION "LIBRETRO_SAVESTATE_PCM_CONTROL_PASS"
+    FAIL_REGULAR_EXPRESSION
+      "LIBRETRO_HARNESS_MISMATCH|CALLBACK_AFTER_UNLOAD|HARNESS_FAILURE")
+
   # The run-ahead lanes prove the RetroArch single-instance model at depths 1-3:
   # a real call after N speculative calls and a restore publishes the same
   # frame, audio and state as an uninterrupted reference call, and a second

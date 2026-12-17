@@ -2251,13 +2251,19 @@ if(DEFINED TWX_CHECK_CONTROL AND NOT "${TWX_CHECK_CONTROL}" STREQUAL "")
   return()
 endif()
 
+# Measured, not guessed: the slowest stage observed locally (consumer CTest)
+# was 11.4 s on a warm Darwin host; a cold hosted runner is several times
+# slower, so 300 s leaves a wide but still bounded margin under the job
+# timeout. Re-measure from a CI run before changing it again.
+set(TWX_STAGE_TIMEOUT_SECONDS 300)
+
 function(twx_run_timed_stage LABEL)
   execute_process(
     COMMAND "${CMAKE_COMMAND}" -E time ${ARGN}
     RESULT_VARIABLE STAGE_RESULT
     OUTPUT_VARIABLE STAGE_OUTPUT
     ERROR_VARIABLE STAGE_ERROR
-    TIMEOUT 90
+    TIMEOUT ${TWX_STAGE_TIMEOUT_SECONDS}
   )
   message(STATUS "STAGE ${LABEL}:\n${STAGE_OUTPUT}${STAGE_ERROR}")
   if(NOT "${STAGE_RESULT}" STREQUAL "0")
@@ -2507,7 +2513,7 @@ twx_run_timed_stage("core configure"
   "-DTWX_BEACON_CONTENT_CONTROLS_ROOT=${TWX_BEACON_CONTENT_CONTROLS_ROOT}"
 )
 twx_run_timed_stage("core build"
-  "${CMAKE_COMMAND}" --build "${TWX_CORE_BUILD}" --config Release
+  "${CMAKE_COMMAND}" --build "${TWX_CORE_BUILD}" --config Release --parallel
 )
 if(TWX_PERF_HANDOFF)
   include("${TWX_PROJECT_ROOT}/scripts/perf-artifact-identity.cmake")
@@ -2928,7 +2934,7 @@ twx_run_timed_stage("external consumer configure"
   -DCMAKE_FIND_USE_SYSTEM_PACKAGE_REGISTRY=FALSE
 )
 twx_run_timed_stage("external consumer build"
-  "${CMAKE_COMMAND}" --build "${TWX_EXTERNAL_CONSUMER_BUILD}" --config Release
+  "${CMAKE_COMMAND}" --build "${TWX_EXTERNAL_CONSUMER_BUILD}" --config Release --parallel
 )
 file(GLOB_RECURSE TWX_CONSUMER_ARTIFACTS LIST_DIRECTORIES FALSE
   "${TWX_EXTERNAL_CONSUMER_BUILD}/twx_installed_consumer${TWX_EXECUTABLE_SUFFIX}"

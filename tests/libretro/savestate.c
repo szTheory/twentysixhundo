@@ -25,6 +25,20 @@
 
 #define TWX_SAVESTATE_SIZE 561u
 #define TWX_SAVESTATE_CANARY 16u
+/* The preservation lane compares the submitted PCM of the uninterrupted module
+ * against the module restored from the same payload. The authored audio probe
+ * publishes no frame on call 1 and one frame per later call, so four calls
+ * yield three batches whose span covers the documented first high. */
+#define TWX_SAVESTATE_PCM_CALLS 4u
+#define TWX_SAVESTATE_PCM_MAX_BATCH 1024u
+#define TWX_SAVESTATE_PCM_SAMPLES \
+    (TWX_SAVESTATE_PCM_CALLS * TWX_SAVESTATE_PCM_MAX_BATCH)
+
+typedef struct twx_savestate_pcm {
+    unsigned batches;
+    size_t frames;
+    int16_t samples[2u * TWX_SAVESTATE_PCM_SAMPLES];
+} twx_savestate_pcm;
 
 static twx_machine *reference_create(const uint8_t *image, size_t size)
 {
@@ -63,11 +77,12 @@ static void reference_advance(twx_machine *machine, unsigned calls)
     }
 }
 
-/* Open the real module, load the authored frame probe and leave it in the
- * loaded phase. Returns 0 on success; the harness prints and exits on a
- * contract violation. */
-static int open_frame_probe(const char *path, twx_harness_lib *api,
-                            uint8_t *image, size_t image_size)
+/* Open the real module, load an authored probe and leave it in the loaded
+ * phase. The frame probe is video-only; the audio probe keeps the frame
+ * probe's playfield bytes and adds three audio register writes. Returns 0 on
+ * success; the harness prints and exits on a contract violation. */
+static int open_probe(const char *path, twx_harness_lib *api, uint8_t *image,
+                      size_t image_size, bool audio)
 {
     struct retro_game_info game;
 
@@ -77,15 +92,30 @@ static int open_frame_probe(const char *path, twx_harness_lib *api,
     twx_harness_phase = TWX_PHASE_INIT;
     api->init();
     twx_harness_require(
-        twx_fixture_build_frame_probe(image, image_size) == image_size,
-        "frame-probe fixture build failed");
+        (audio ? twx_fixture_build_audio_probe(image, image_size)
+               : twx_fixture_build_frame_probe(image, image_size)) ==
+            image_size,
+        audio ? "audio-probe fixture build failed"
+              : "frame-probe fixture build failed");
     memset(&game, 0, sizeof game);
     game.data = image;
     game.size = image_size;
     twx_harness_phase = TWX_PHASE_LOADED;
     twx_harness_require(api->load_game(&game),
-        "frame-probe content load was refused");
+        "probe content load was refused");
     return 0;
+}
+
+static int open_frame_probe(const char *path, twx_harness_lib *api,
+                            uint8_t *image, size_t image_size)
+{
+    return open_probe(path, api, image, image_size, false);
+}
+
+static int open_audio_probe(const char *path, twx_harness_lib *api,
+                            uint8_t *image, size_t image_size)
+{
+    return open_probe(path, api, image, image_size, true);
 }
 
 static int close_frame_probe(twx_harness_lib *api)
@@ -381,9 +411,73 @@ static int run_control_context(const char *path)
     return 0;
 }
 
+/* Capture the audio batch one module call submits, if any. The harness keeps
+ * only the most recent batch, so every call is drained here before the next
+ * overwrites it. A non-publishing call submits nothing and contributes
+ * nothing. */
+static void capture_pcm_call(twx_harness_lib *api, twx_savestate_pcm *pcm)
+{
+    const unsigned before = twx_harness_rec.audio_batch_calls;
+
+    twx_harness_begin_call();
+    api->run();
+    if (twx_harness_rec.audio_batch_calls == before)
+        return;
+    twx_harness_require(
+        twx_harness_rec.audio_batch_calls == before + 1u,
+        "a module call submitted more than one audio batch");
+    twx_harness_require(!twx_harness_rec.audio_batch_overflow,
+        "a module audio batch exceeded the harness capture");
+    twx_harness_require(twx_harness_rec.audio_batch_frames > 0u,
+        "a module audio batch submitted zero frames");
+    twx_harness_require(
+        pcm->frames + (size_t)twx_harness_rec.audio_batch_frames <=
+            TWX_SAVESTATE_PCM_SAMPLES,
+        "the savestate PCM capture overflowed");
+    memcpy(pcm->samples + 2u * pcm->frames,
+        twx_harness_rec.audio_batch_data,
+        (size_t)twx_harness_rec.audio_batch_frames * 2u * sizeof(int16_t));
+    pcm->frames += (size_t)twx_harness_rec.audio_batch_frames;
+    ++pcm->batches;
+}
+
+static void capture_pcm_run(twx_harness_lib *api, unsigned calls,
+                            twx_savestate_pcm *pcm)
+{
+    unsigned call;
+
+    memset(pcm, 0, sizeof *pcm);
+    for (call = 0; call < calls; ++call)
+        capture_pcm_call(api, pcm);
+}
+
+/* The positive comparison and its vacuity control share this predicate: both
+ * the submitted batch count and every interleaved int16 sample must match. */
+static int pcm_batches_match(const twx_savestate_pcm *expected,
+                             const twx_savestate_pcm *actual)
+{
+    if (expected->batches != actual->batches ||
+        expected->frames != actual->frames)
+        return 0;
+    return memcmp(expected->samples, actual->samples,
+               actual->frames * 2u * sizeof(int16_t)) == 0;
+}
+
+static int pcm_has_signal(const twx_savestate_pcm *pcm)
+{
+    size_t index;
+
+    for (index = 0u; index < pcm->frames * 2u; ++index) {
+        if (pcm->samples[index] != 0)
+            return 1;
+    }
+    return 0;
+}
+
 /* A corrupted payload is refused, the live machine re-saves byte-identically,
  * and the restored payload's machine-equivalent publishes the same frame as
- * the live module advanced from the same state. */
+ * the live module advanced from the same state. The same restore must also
+ * reproduce the uninterrupted module's submitted audio batches exactly. */
 static int run_control_preservation(const char *path)
 {
     twx_harness_lib api;
@@ -392,10 +486,16 @@ static int run_control_preservation(const char *path)
     uint8_t resaved[TWX_SAVESTATE_SIZE];
     uint8_t corrupt[TWX_SAVESTATE_SIZE];
     twx_savestate_reference reference;
+    twx_savestate_pcm reference_pcm;
+    twx_savestate_pcm restored_pcm;
     uint64_t module_hash;
+    uint64_t restored_hash;
     uint64_t reference_hash;
+    unsigned call;
 
-    if (open_frame_probe(path, &api, image, sizeof image) != 0)
+    /* The audio probe keeps the frame probe's playfield bytes, so the existing
+     * video-hash assertion still applies while the PCM stream is non-silent. */
+    if (open_audio_probe(path, &api, image, sizeof image) != 0)
         return 1;
     twx_harness_require(api.serialize(saved, sizeof saved),
         "the initial save was refused");
@@ -409,29 +509,112 @@ static int run_control_preservation(const char *path)
     twx_harness_require(memcmp(resaved, saved, sizeof saved) == 0,
         "a malformed-payload refusal changed the live machine");
 
+    /* The saved payload is the load state, so the live module advanced from
+     * that state is the uninterrupted reference. Capture every submitted batch
+     * and the last published frame. */
     twx_harness_rec.video_nonnull_calls = 0u;
-    api.run();
-    api.run();
+    capture_pcm_run(&api, TWX_SAVESTATE_PCM_CALLS, &reference_pcm);
     twx_harness_require(twx_harness_rec.video_nonnull_calls > 0u,
         "the live module published no frame");
     module_hash = frame_hash(twx_harness_rec.video_argb);
 
+    /* The native reference proves the restored payload's video. */
     reference_init(&reference, image, sizeof image);
     twx_harness_require(
         twx_machine_restore_snapshot(reference.machine, saved, sizeof saved) ==
             TWX_OK,
         "the reference refused the saved payload");
-    reference_run(&reference);
-    reference_run(&reference);
+    for (call = 0; call < TWX_SAVESTATE_PCM_CALLS; ++call)
+        reference_run(&reference);
     reference_hash = frame_hash(reference.presentation.pixels);
     twx_harness_require(module_hash == reference_hash,
         "the restored payload's frame differs from the live module's frame");
-
     twx_machine_destroy(reference.machine);
+
+    /* Reset the module so the presentation assembly and adapter audio state
+     * start from the same fresh baseline as the uninterrupted reference, then
+     * restore the saved payload and run the same number of calls. */
+    api.reset();
+    twx_harness_require(api.unserialize(saved, sizeof saved),
+        "retro_unserialize refused the saved payload");
+    twx_harness_require(api.serialize(resaved, sizeof resaved),
+        "re-save after restore was refused");
+    twx_harness_require(memcmp(resaved, saved, sizeof saved) == 0,
+        "re-save after restore is not byte-identical to the saved payload");
+
+    capture_pcm_run(&api, TWX_SAVESTATE_PCM_CALLS, &restored_pcm);
+    restored_hash = frame_hash(twx_harness_rec.video_argb);
+
+    /* A zero reference stream would make the sample comparison vacuous, so
+     * require an observed batch and an observed nonzero sample first. */
+    twx_harness_require(reference_pcm.batches > 0u &&
+                        reference_pcm.frames > 0u &&
+                        pcm_has_signal(&reference_pcm),
+        "the PCM comparison would be vacuous: no nonzero reference batch");
+    twx_harness_require(pcm_batches_match(&reference_pcm, &restored_pcm),
+        "the restored module's audio batches differ from the uninterrupted reference");
+    twx_harness_require(restored_hash == module_hash,
+        "the restored module's frame differs from the uninterrupted reference");
 
     if (close_frame_probe(&api) != 0)
         return 1;
+    (void)printf("LIBRETRO_SAVESTATE_PCM_PASS batches=%u samples=%zu\n",
+        reference_pcm.batches, reference_pcm.frames);
     (void)printf("LIBRETRO_SAVESTATE_PRESERVATION_PASS\n");
+    return 0;
+}
+
+/* The vacuity control runs the same capture and predicate as the preservation
+ * lane. It proves the predicate accepts the unperturbed pair and rejects a
+ * one-sample perturbation of the expected batch; an always-true or
+ * always-false predicate fails here. */
+static int run_control_pcm_vacuous(const char *path)
+{
+    twx_harness_lib api;
+    uint8_t image[TWX_FIXTURE_ROM_SIZE];
+    uint8_t saved[TWX_SAVESTATE_SIZE];
+    twx_savestate_pcm reference_pcm;
+    twx_savestate_pcm restored_pcm;
+    twx_savestate_pcm perturbed;
+    size_t index;
+    int found = 0;
+
+    if (open_audio_probe(path, &api, image, sizeof image) != 0)
+        return 1;
+    twx_harness_require(api.serialize(saved, sizeof saved),
+        "the initial save was refused");
+
+    capture_pcm_run(&api, TWX_SAVESTATE_PCM_CALLS, &reference_pcm);
+    twx_harness_require(
+        reference_pcm.batches > 0u && reference_pcm.frames > 0u &&
+            pcm_has_signal(&reference_pcm),
+        "the PCM vacuity control has no nonzero reference batch");
+
+    api.reset();
+    twx_harness_require(api.unserialize(saved, sizeof saved),
+        "retro_unserialize refused the saved payload");
+    capture_pcm_run(&api, TWX_SAVESTATE_PCM_CALLS, &restored_pcm);
+
+    twx_harness_require(pcm_batches_match(&reference_pcm, &restored_pcm),
+        "the PCM predicate rejected the unperturbed restored pair");
+
+    perturbed = reference_pcm;
+    for (index = 0u; index < perturbed.frames * 2u; ++index) {
+        if (perturbed.samples[index] != 0) {
+            perturbed.samples[index] = (int16_t)(perturbed.samples[index] ^ 1);
+            found = 1;
+            break;
+        }
+    }
+    twx_harness_require(found,
+        "the PCM vacuity control found no nonzero sample to perturb");
+    twx_harness_require(!pcm_batches_match(&perturbed, &restored_pcm),
+        "the PCM predicate accepted a one-sample perturbation");
+
+    if (close_frame_probe(&api) != 0)
+        return 1;
+    (void)printf("LIBRETRO_SAVESTATE_PCM_CONTROL_PASS samples=%zu\n",
+        reference_pcm.frames);
     return 0;
 }
 
@@ -468,6 +651,8 @@ int main(int argc, char **argv)
             return run_control_context(path);
         if (strcmp(control, "preservation") == 0)
             return run_control_preservation(path);
+        if (strcmp(control, "pcm-vacuous") == 0)
+            return run_control_pcm_vacuous(path);
         (void)fprintf(stderr, "unknown control: %s\n", control);
         return 2;
     }

@@ -1274,7 +1274,7 @@ hardware facts. The guest uses only the documented 6502 opcode set.
 | DASM source archive | SHA-256 `7d10b78096ba7de0ca6f7a4efe42f5696cae015a1fee0980bb64dc8b29e819a1` |
 | Generated image | 8,192 bytes; `dbb7f645fc75a12bf2b46605cc23273759776a0cd390bfee3003f28c76eb33b2` |
 | DASM listing | `46f0b8b576dd8d4beb2e71336d5c1d830660f2f93f172a9531b57b72365d3961` |
-| DASM symbol file | `9090dedb846cca0427a246f4cc1526b35d69fc09fd1952023e91e8ab93d692b9` |
+| DASM symbol file | `cb92cd596d72151a36b9f1df148a0a4e4a6e965b875f7cda5c3e6bdd85294ed0` |
 
 The image, listing and symbol digests identify the build output. They are
 recorded from two clean assemblies that agree and are pinned in
