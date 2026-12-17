@@ -27,6 +27,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # A pull request must not shrink the required test inventory. The
+      # depth-1 checkout does not contain the base commit, so fetch just that
+      # SHA and compare the required lane names as a set. A push to main has no
+      # pull request base and skips with a notice; the same manifest is still
+      # enforced by the canonical check below.
+      - name: Required-inventory ratchet
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "::notice::Required-inventory ratchet skipped: event is $EVENT_NAME, not a pull request."
+            exit 0
+          fi
+          git fetch --depth=1 origin "$BASE_SHA"
+          sh scripts/check-required-inventory-ratchet.sh "$BASE_SHA"
+
       - name: Install build dependencies
         run: |
           sudo apt-get update

@@ -635,7 +635,7 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "205 required core lanes"
     "135 installed consumer and host lanes"
     "33 SDL3 host lanes"
-    "104 required libretro lanes"
+    "105 required libretro lanes"
     "## Phase 39 band-limited audio output stage matrix"
     "`audio_output_resampler`"
     "`audio_output_coefficients`"
@@ -696,7 +696,7 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "205 required core lanes"
     "135 installed consumer and host lanes"
     "33 SDL3 host lanes"
-    "104 required libretro lanes")
+    "105 required libretro lanes")
   twx_require_document_fields("${TWX_PROJECT_ROOT}/docs/libfuturo-extension-request.md"
     libfuturo-extension-request
     "# LibFuturo extension request"
@@ -1604,12 +1604,13 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
   # adds two lanes (the title control-12 proof and the triage content-byte
   # control), raising it to 101. Phase 42 adds three lanes (the palette option
   # lane and its pal-value and machine-changed controls), raising it to 104.
+  # The savestate PCM-vacuity control is now a required lane, raising it to 105.
   # The Phase 34 section keeps its historical
   # 49-lane statement; the live count is asserted here and again by the Phase
   # 35, Phase 36 and Phase 41 blocks.
-  if(NOT TWX_REQUIRED_LIBRETRO_COUNT EQUAL 104)
+  if(NOT TWX_REQUIRED_LIBRETRO_COUNT EQUAL 105)
     message(FATAL_ERROR
-      "INVENTORY_MATRIX_MISSING: required libretro inventory has ${TWX_REQUIRED_LIBRETRO_COUNT}, expected 104")
+      "INVENTORY_MATRIX_MISSING: required libretro inventory has ${TWX_REQUIRED_LIBRETRO_COUNT}, expected 105")
   endif()
   foreach(TWX_PHASE34_FIELD IN ITEMS
       "7 Phase 34 lanes"
@@ -1703,9 +1704,9 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
       "INVENTORY_MATRIX_MISSING: Phase 35 lane list has ${TWX_PHASE35_LANE_COUNT}, expected 25")
   endif()
   list(LENGTH TWX_REQUIRED_LIBRETRO_TESTS TWX_REQUIRED_LIBRETRO_COUNT)
-  if(NOT TWX_REQUIRED_LIBRETRO_COUNT EQUAL 104)
+  if(NOT TWX_REQUIRED_LIBRETRO_COUNT EQUAL 105)
     message(FATAL_ERROR
-      "INVENTORY_MATRIX_MISSING: required libretro inventory has ${TWX_REQUIRED_LIBRETRO_COUNT}, expected 104")
+      "INVENTORY_MATRIX_MISSING: required libretro inventory has ${TWX_REQUIRED_LIBRETRO_COUNT}, expected 105")
   endif()
   foreach(TWX_PHASE35_FIELD IN ITEMS
       "25 Phase 35 lanes"
@@ -1788,9 +1789,9 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
       "INVENTORY_MATRIX_MISSING: Phase 36 lane list has ${TWX_PHASE36_LANE_COUNT}, expected 7")
   endif()
   list(LENGTH TWX_REQUIRED_LIBRETRO_TESTS TWX_REQUIRED_LIBRETRO_COUNT)
-  if(NOT TWX_REQUIRED_LIBRETRO_COUNT EQUAL 104)
+  if(NOT TWX_REQUIRED_LIBRETRO_COUNT EQUAL 105)
     message(FATAL_ERROR
-      "INVENTORY_MATRIX_MISSING: required libretro inventory has ${TWX_REQUIRED_LIBRETRO_COUNT}, expected 104")
+      "INVENTORY_MATRIX_MISSING: required libretro inventory has ${TWX_REQUIRED_LIBRETRO_COUNT}, expected 105")
   endif()
   foreach(TWX_PHASE36_FIELD IN ITEMS
       "7 Phase 36 lanes"
@@ -1881,7 +1882,7 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
   # section can satisfy them. Every lane must be backticked there and registered
   # in one of the three fail-closed inventories: the core/consumer list, the host
   # list or the Linux-only libretro list. The section must also state the current
-  # 205/135/104 required inventory, so a stale count fails closed here.
+  # 205/135/105 required inventory, so a stale count fails closed here.
   set(TWX_PHASE42_MATRIX_LANES
     palette_doc_check
     palette_doc_drift_entry
@@ -1940,7 +1941,7 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
   foreach(TWX_PHASE42_FIELD IN ITEMS
       "205 required core lanes"
       "135 installed consumer and host lanes"
-      "104 required libretro lanes")
+      "105 required libretro lanes")
     string(FIND "${TWX_PHASE42_MATRIX_SECTION}" "${TWX_PHASE42_FIELD}"
       TWX_PHASE42_FIELD_POSITION)
     if(TWX_PHASE42_FIELD_POSITION EQUAL -1)

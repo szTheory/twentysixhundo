@@ -108,7 +108,7 @@ pinned Linux lane and only their live fail-closed count is recorded here.
 | Artifact identities | Core archive `e3b0f0278c6803318e2f7e30d8c73c7a3ee3db502fe1fae9de14b6bdbe968e8a` (regular) and `ad37c0c19e16c5723dc5096a99d932fb953def927456b92f32d0df1ec2216872` (ASan+UBSan); relocated `twx_object_probe_consumer` `70380398929cb22d788dcfe6616a34829527ccf5af5ca1fda474096fe32ed3ad` / `1e1eaef9e8fcc81e780f50fa87bb3dd174046b948748004e07700fbff00881f1`; host `sdl3/twx_sdl3_pcm` `b3e26b927036b70a03fa9f13bfc68f6ee9381e9c9a7dfd3b74b8db9e0d86c1da` / `b1fe8f4c236a738328b297f4ab6f5aaddec86644c3980ccedf98428a5e5a26f2` and `sdl3/twx_sdl3_object_picture` `79290f39885acfb8ab4ff20bde53b6f580004fce055a83933112d98915cf07c7` / `28594f93213cdacc538f8bf567325e3f545d534d036fb0be7a136ab356688f47`; the complete consumer and host set is in the retained transcripts |
 | Missingno cross-check | `MISSINGNO_ADMISSION_OK tests=14 selected=14` and `MISSINGNO_SELFTEST_PASS tests=14 selected=14`; admission and the differential runner remain part of the core CTest total |
 | SDL output | SDL SDK/runtime 3.4.22; both video and audio used dummy drivers; `SDL3_DUMMY_READY` confirmed a hidden software renderer |
-| Libretro lanes | This Darwin run does not build the Linux libretro module. The live fail-closed libretro inventory is 104/104 lanes, measured in the pinned Linux x86_64 release lane (`LIBRETRO_INVENTORY_PASS: lanes=104`); the Phase 42 palette option lane and its two controls pass there, and the Phase 40 savestate, latency and run-ahead lanes and their four broken-host controls remain part of that pinned lane |
+| Libretro lanes | This Darwin run does not build the Linux libretro module. The live fail-closed libretro inventory is 105/105 lanes, measured in the pinned Linux x86_64 release lane (`LIBRETRO_INVENTORY_PASS: lanes=105`); the Phase 42 palette option lane and its two controls pass there, the savestate PCM-vacuity control is now a required lane, and the Phase 40 savestate, latency and run-ahead lanes and their four broken-host controls remain part of that pinned lane |
 | Transcripts | `regular.log` and `asan-ubsan.log` under `build/qualification-b34e84034c234e6d23876485/`; per-mode build roots were removed by the driver |
 
 The `6adaf8b8c3fb4933465f3f2c` pair of 2026-12-16 remains historical. At base
@@ -1254,7 +1254,8 @@ Phase 40 adds 16 libretro lanes: four savestate, two core-info controls, three
 latency, three run-ahead depths and four run-ahead controls. The live
 fail-closed lists are therefore 201/201 core, 131/131 installed consumer and
 host, and 101/101 libretro. Phase 41 later raised the core list from 198 to 201
-and the libretro list from 99 to 101.
+and the libretro list from 99 to 101. The savestate PCM-vacuity control is a
+later required lane, so the current libretro inventory is 105.
 
 | Lane | Kind | Registration and named control |
 |---|---|---|
@@ -1262,6 +1263,7 @@ and the libretro list from 99 to 101.
 | `libretro_savestate_refusal` | libretro | Named control: short buffers, wrong-size payloads and malformed payloads are refused with the live machine and caller buffer unchanged. Marker `LIBRETRO_SAVESTATE_REFUSAL_PASS`. |
 | `libretro_savestate_context` | libretro | Contexts 0, 1, 2 and 4 are accepted; netplay rollback (3) and unknown values are refused with one fixed path-free literal before the machine is touched. Marker `LIBRETRO_SAVESTATE_CONTEXT_PASS`. |
 | `libretro_savestate_preservation` | libretro | Named control: a restored payload's machine-equivalent publishes the same frame, and every refusal leaves the machine unchanged. Marker `LIBRETRO_SAVESTATE_PRESERVATION_PASS`. |
+| `libretro_savestate_pcm_control` | libretro | Named control: the savestate PCM predicate accepts the unperturbed restored batch stream and rejects a one-sample perturbation, so a comparison that stopped looking at samples cannot pass vacuously. Marker `LIBRETRO_SAVESTATE_PCM_CONTROL_PASS samples=<n>`. |
 | `libretro_core_info_contract_missing_savestate_features` | libretro | Named control: the metadata contract rejects a missing `savestate_features`. Marker `LIBRETRO_INFO_CONTROL_MISSING_SAVESTATE_FEATURES_PASS`. |
 | `libretro_core_info_contract_wrong_savestate_features` | libretro | Named control: the metadata contract rejects a non-`deterministic` `savestate_features` value. Marker `LIBRETRO_INFO_CONTROL_WRONG_SAVESTATE_FEATURES_PASS`. |
 | `libretro_latency` | libretro | The authored `latency-probe` guest samples the switches on the raster line after the VSYNC fall; the first guest sample change and the first changed output frame occur on the press call, measured at `first_guest_clock=60648` and `first_changed_clock=120384`. Marker `LIBRETRO_LATENCY_PASS`. |
@@ -1327,7 +1329,7 @@ presentation-only Palette core option. The Phase 42 additions are four core
 doc-gate lanes, four host lanes and three libretro lanes. The current inventory
 is 205 required core lanes, 135 installed consumer and host lanes (102
 installed consumer lanes and 33 SDL3 host lanes) and
-104 required libretro lanes. Each lane below is registered exactly once in the
+105 required libretro lanes. Each lane below is registered exactly once in the
 fail-closed inventory.
 
 | Lane | Kind | Registration and named control |
@@ -1348,7 +1350,8 @@ The arithmetic is four Phase 42 core doc-gate lanes, four Phase 42 host lanes
 and three Phase 42 libretro lanes. They raise the required core inventory from
 201 to 205, the installed consumer and host inventory from 131 to 135 (102
 installed consumer lanes and 33 SDL3 host lanes) and the required libretro
-inventory from 101 to 104. Every Phase 42 lane is registered exactly once in
-the fail-closed inventory, and the canonical check rejects a missing, extra,
-duplicated, disabled, skipped or inverted lane.
+inventory from 101 to 104. The savestate PCM-vacuity control is a later
+required lane, so the live libretro inventory is 105. Every Phase 42 lane is
+registered exactly once in the fail-closed inventory, and the canonical check
+rejects a missing, extra, duplicated, disabled, skipped or inverted lane.
 

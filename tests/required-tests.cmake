@@ -428,6 +428,7 @@ set(TWX_REQUIRED_LIBRETRO_TESTS
   libretro_savestate_refusal
   libretro_savestate_context
   libretro_savestate_preservation
+  libretro_savestate_pcm_control
   libretro_runahead_depth1
   libretro_runahead_depth2
   libretro_runahead_depth3
@@ -504,8 +505,4 @@ set(TWX_LIBRETRO_INVENTORY_EXCLUDED_TESTS
   libretro_include_guard_baseline_drift
   libretro_include_guard_baseline_missing_file
   libretro_inventory
-  # A development control co-located with its positive lane. It runs under the
-  # full ^libretro_ selection but is not part of the frozen 104-lane required
-  # inventory, which scripts/check.cmake pins without a corresponding edit.
-  libretro_savestate_pcm_control
 )

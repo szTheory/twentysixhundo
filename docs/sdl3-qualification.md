@@ -31,7 +31,7 @@ core lanes plus 4 Phase 30 core lanes plus 4 Phase 38 core lanes
 `tia_audio_model_independence`) plus 8 Phase 39 core lanes plus 3 Phase 41 core
 lanes plus 4 Phase 42 doc-gate core lanes, 102 installed consumer lanes
 unchanged, and 28 pre-Phase-26 SDL3 host lanes plus one Phase 26 host lane plus
-four Phase 42 host lanes. The required libretro inventory is 104 lanes. Only this route emits `FULL_HOST_CHECK_PASSED`. The paired driver
+four Phase 42 host lanes. The required libretro inventory is 105 lanes. Only this route emits `FULL_HOST_CHECK_PASSED`. The paired driver
 requires that completion marker independently in fresh regular and ASan+UBSan
 runs and retains both transcripts under
 `build/qualification-<run-id>/{regular.log,asan-ubsan.log}`. Every mode uses one
@@ -105,7 +105,7 @@ computer. Queue bytes describe stream input, never device latency.
 
 The current required inventory is 205 required core lanes, 135 installed
 consumer and host lanes (102 installed consumer lanes and 33 SDL3 host lanes)
-and 104 required libretro lanes. The table below records the latest completed
+and 105 required libretro lanes. The table below records the latest completed
 run at its own observed counts.
 
 | Field | Observed value |
@@ -114,7 +114,7 @@ run at its own observed counts.
 | Source identity | Base `529d641cf171910c4b80829203b1c356143b3221`; source tree SHA-256 `ee0b77b6756a9e71ee24eceaaaff2f6c8e765954a63ffedabe722a8aeb16bf0c`, identical in both transcripts |
 | Target and toolchain | Darwin/arm64; CMake/CTest 4.4.3; AppleClang 21.0.0.21000101; Unix Makefiles, Release, C17; SDL SDK/runtime 3.4.22 |
 | Automated SDL output | `SDL_VIDEO_DRIVER=dummy`, `SDL_AUDIO_DRIVER=dummy`; `SDL3_DUMMY_READY` reported hidden software rendering |
-| Required inventory | 205/205 core and 135/135 installed consumer/host lanes per mode (102 consumer and 33 SDL3 host lanes) plus 104/104 libretro lanes. This Darwin run does not build the Linux libretro module; the libretro count is the live fail-closed inventory measured in the pinned Linux release lane |
+| Required inventory | 205/205 core and 135/135 installed consumer/host lanes per mode (102 consumer and 33 SDL3 host lanes) plus 105/105 libretro lanes. This Darwin run does not build the Linux libretro module; the libretro count is the live fail-closed inventory measured in the pinned Linux release lane |
 | Beacon routes | F6: 49 frames, 4 stages, 6 pictures, 5 cue samples; F4: 75 frames, 8 stages, 10 pictures, 5 cue samples; both receipts include `boundary_controls=pass` |
 | Regular | `FULL_HOST_CHECK_PASSED`; core CTest 8.15 s, consumer/host CTest 12.31 s, external build 1.27797 s, complete mode 30.4086 s |
 | ASan + UBSan | `FULL_HOST_CHECK_PASSED`; core CTest 32.13 s, consumer/host CTest 36.43 s, external build 1.59682 s, complete mode 77.8126 s; no sanitizer finding |
@@ -126,9 +126,9 @@ consumer and host lanes: 201 required core lanes and
 131 installed consumer and host lanes (102 installed consumer lanes and
 29 SDL3 host lanes), with 101 required libretro lanes (101/101 libretro).
 Those counts remain that run's observation. Phase 42 adds four core lanes,
-four host lanes and three libretro lanes, so the current required inventory is
-205 required core lanes, 135 installed consumer and host lanes and
-104 required libretro lanes.
+four host lanes and three libretro lanes; the savestate PCM-vacuity control is
+a later required lane. The current required inventory is 205 required core
+lanes, 135 installed consumer and host lanes and 105 required libretro lanes.
 
 The `7c193be5a23e98e5a4170f90` pair of 2026-12-16 remains historical: it
 recorded 190/190 core and 131/131 installed consumer/host lanes at base commit
@@ -158,7 +158,7 @@ run's observation. The 2026-12-10 pair predates the Phase 25 owner-launch host
 lane and the Phase 26 diagnostics lanes; its 172/129 counts remain that run's
 observation (102 consumer and 27 SDL3 host). The exact current
 inventory is 205 required core lanes and 135 installed consumer and host lanes
-(102 consumer and 33 SDL3 host), with 104 required libretro lanes. The eight
+(102 consumer and 33 SDL3 host), with 105 required libretro lanes. The eight
 Phase 39 core lanes are the six stage/accessor lanes and the two spectral
 acceptance lanes; the two Phase 39 libretro lanes are the combined parity lane
 and its wrong-sample control. The three Phase 41 core lanes are the PC ring
