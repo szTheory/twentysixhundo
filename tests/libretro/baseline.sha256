@@ -1,5 +1,5 @@
 # baseline=8aadce29f254acd30d2398b81ab61bbb06acfccc
-d836c7c8e21e851bb6b7a55889acf1c77134f62cb71ddb3abb1580c567e28243  hosts/sdl3/CMakeLists.txt
+b7640f61226fdb518150d1692b7dd4073451f5441a665c46f1b42cb5deaf771d  hosts/sdl3/CMakeLists.txt
 a5772c14c8a385f20e69dff3b34545f8c92fcec1d3540975520dea1916af9b19  hosts/sdl3/README.md
 283eae25db2d22fa7b5325781d48b0c7e27c3db9e908ec28a1ca11abf599ebf8  hosts/sdl3/app.c
 ae371cda2dc789e3b6f153c63de9770e7e691aaf38eca236cb28ae5e97e1c727  hosts/sdl3/app.h

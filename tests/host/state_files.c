@@ -55,7 +55,7 @@ static void cleanup_dir(void)
 static bool setup_dir(void)
 {
     const char *tmp=getenv("TMPDIR");
-    if(!tmp || !*tmp) return false;
+    if(!tmp || !*tmp) tmp="/tmp";
     int n=snprintf(state_dir,sizeof state_dir,"%s/twx-phase13-state-files-XXXXXX",tmp);
     if(n<0 || (size_t)n>=sizeof state_dir || !mkdtemp(state_dir)) {
         state_dir[0]=0; return false;

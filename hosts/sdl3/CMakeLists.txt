@@ -64,6 +64,10 @@ target_include_directories(twx_sdl3_object_picture PRIVATE "${CMAKE_CURRENT_SOUR
   "${CMAKE_CURRENT_SOURCE_DIR}/../../fixtures"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/fixtures")
 target_link_libraries(twx_sdl3_object_picture PRIVATE twentysixhundo::core SDL3::SDL3)
+if(UNIX)
+  # glibc keeps floorf in a separate libm DSO; macOS folds it into libSystem.
+  target_link_libraries(twx_sdl3_object_picture PRIVATE m)
+endif()
 if(TWX_ENABLE_SANITIZERS)
   target_compile_options(twx_sdl3_object_picture PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
   target_link_options(twx_sdl3_object_picture PRIVATE -fsanitize=address,undefined)
@@ -293,6 +297,10 @@ target_include_directories(twx_sdl3_beacon_relay PRIVATE "${CMAKE_CURRENT_SOURCE
   "${CMAKE_CURRENT_SOURCE_DIR}/../../fixtures"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/fixtures")
 target_link_libraries(twx_sdl3_beacon_relay PRIVATE twentysixhundo::core SDL3::SDL3)
+if(UNIX)
+  # glibc keeps floorf/sqrt/floor in a separate libm DSO; macOS folds it into libSystem.
+  target_link_libraries(twx_sdl3_beacon_relay PRIVATE m)
+endif()
 if(TWX_ENABLE_SANITIZERS)
   target_compile_options(twx_sdl3_beacon_relay PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
   target_link_options(twx_sdl3_beacon_relay PRIVATE -fsanitize=address,undefined)

@@ -18,7 +18,7 @@ static void cleanup_save_dir(void)
 static bool make_save_dir(void)
 {
     const char *tmp=getenv("TMPDIR");
-    if(!tmp || !*tmp) return false;
+    if(!tmp || !*tmp) tmp="/tmp";
     int n=snprintf(save_dir,sizeof save_dir,"%s/twx-phase13-events-XXXXXX",tmp);
     if(n<0 || (size_t)n>=sizeof save_dir || !mkdtemp(save_dir)) { save_dir[0]=0; return false; }
     n=snprintf(save_path,sizeof save_path,"%s/continue.tws",save_dir);
