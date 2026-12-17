@@ -55,6 +55,7 @@ typedef struct twx_host {
     twx_diagnostics diagnostics;
 } twx_host;
 bool twx_host_open(twx_host *host, const char *path, twx_cartridge_id board);
+bool twx_host_select_palette(twx_host *host, twx_palette_id id);
 bool twx_host_advance(twx_host *host, uint64_t budget);
 bool twx_host_replace(twx_host *host, const char *path);
 bool twx_host_key(twx_host *,int scancode,bool down,bool repeat,uint64_t now);

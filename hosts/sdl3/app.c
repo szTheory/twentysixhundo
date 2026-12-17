@@ -12,18 +12,35 @@ static bool observed_init(SDL_InitFlags flags)
 
 void twx_usage(FILE *out)
 {
-    fputs("No game loaded\nStart with --rom PATH and --board unbanked-2k, unbanked-4k, f8-8k, f6-16k or f4-32k. No window opens until both are valid.\n",out);
+    fputs("No game loaded\nStart with --rom PATH and --board unbanked-2k, unbanked-4k, f8-8k, f6-16k or f4-32k, and optionally --palette ntsc. No window opens until both are valid.\n",out);
+}
+/* Presentation-only allowlist: the exact lowercase literal ntsc. A refusal
+ * uses one fixed line and never echoes the caller-supplied value. The tracer
+ * build additionally accepts a test-only test-alt value so a test can observe
+ * that the selection is applied after twx_host_open; the production allowlist
+ * stays ntsc only. */
+static bool palette_parse(const char *name,twx_palette_id *id)
+{
+    if(!strcmp(name,"ntsc")) { *id=TWX_PALETTE_NTSC; return true; }
+#ifdef TWX_HOST_TEST
+    if(!strcmp(name,"test-alt")) { *id=TWX_PALETTE_TEST_ALT; return true; }
+#endif
+    return false;
 }
 bool twx_cli_parse(int argc,char **argv,twx_cli *cli,FILE *err)
 {
     *cli=(twx_cli){0};
     if(argc==2 && !strcmp(argv[1],"--help")) { cli->help=true; return true; }
-    bool board=false;
+    bool board=false,palette=false;
     for(int i=1;i<argc;++i) {
         if(!strcmp(argv[i],"--rom") && !cli->rom && i+1<argc && strncmp(argv[i+1],"--",2)) cli->rom=argv[++i];
         else if(!strcmp(argv[i],"--board") && !board && i+1<argc) {
             const char *name=argv[++i]; board=true;
             if(!twx_board_parse(name,&cli->board)) { fprintf(err,"%s\n",twx_rom_message(TWX_ROM_BOARD,0)); twx_usage(err); return false; }
+        }
+        else if(!strcmp(argv[i],"--palette") && !palette && i+1<argc) {
+            const char *name=argv[++i]; palette=true;
+            if(!palette_parse(name,&cli->palette)) { fputs("Unsupported palette; choose ntsc.\n",err); twx_usage(err); return false; }
         } else { twx_usage(err); return false; }
     }
     if(!cli->rom || !*cli->rom || !board) { twx_usage(err); return false; }

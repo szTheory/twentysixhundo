@@ -7,6 +7,10 @@
 _Static_assert(TWX_NTSC_FRAME_RATE_DEN ==
                TWX_NTSC_FRAME_LINES * TWX_NTSC_COLOR_CLOCKS_PER_LINE,
                "the frame denominator is 262 * 228");
+/* The published frame rate is the color clock over the frame denominator, so
+ * the two independent 3579545 literals must never drift apart. */
+_Static_assert(TWX_NTSC_FRAME_RATE_NUM == TWX_NTSC_COLOR_CLOCK_HZ,
+               "the frame numerator is the color clock");
 _Static_assert(TWX_PRESENTATION_CROP_WIDTH + TWX_PRESENTATION_HBLANK_CLOCKS ==
                TWX_NTSC_COLOR_CLOCKS_PER_LINE,
                "the crop plus HBLANK is one line");

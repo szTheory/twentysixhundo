@@ -365,6 +365,15 @@ single P0 directions; the combined up+left mask is `$A0`. Fire reads INPT4 bit
 7 as `$80` released and `$00` pressed while VBLANK D6 is low. Tests compare
 only those source-described driven bits and verify INPT5/P1 stays released.
 
+## Presentation policy
+
+The 160x192 crop, the 68-clock HBLANK split and the blank override are
+presentation policy, documented in
+[`video-presentation.md`](video-presentation.md). They convert the raw
+seven-bit code to host RGB and do not change machine timing. The machine still
+emits a raw code for every color clock, including HBLANK, and the presented
+palette is not a measured composite or CRT color.
+
 ## R6532 interval timer
 
 The exercised timer addresses are TIM1T/TIM8T/TIM64T/T1024T at `$0294`–`$0297`,

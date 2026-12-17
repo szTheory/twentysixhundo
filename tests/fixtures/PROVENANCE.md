@@ -1513,13 +1513,18 @@ unpinned-admission mode.
 The build tool is DASM 2.20.18 at source revision
 `e629d260b92dd8d2b5c2ff11cbbc6265ebb46946`, archive SHA-256
 `7d10b78096ba7de0ca6f7a4efe42f5696cae015a1fee0980bb64dc8b29e819a1`.
-Each staged executable is identified by the digest in the provisioner's strict
-six-field provenance record and in its local admission report. For the recorded
-run, executable SHA-256 was
+The stable tool identity is that declared version, source revision and archive
+digest. Each staged executable is identified by the digest in the provisioner's
+strict six-field provenance record and in its local admission report. For the
+recorded run, executable SHA-256 was
 `18c1862ccbd83fbdaecdb6434c93502f4761070311777bcfd7b8ab5419a056eb`; build
 platform was Darwin 25.6.0, arm64; CMake was 4.4.3; GNU Make was 3.81; and the
 system C compiler reported Apple clang 21.0.0 (`clang-2100.1.1.101`). The source
-build recipe was `make -j1` through the project provisioner.
+build recipe was `make -j1` through the project provisioner. The executable
+digest is a per-build observation, not a cross-toolchain identity: the same
+pinned source archive builds a different binary under a different compiler, so
+the documented-provenance gate pins the version, revision and archive digest and
+checks the executable digest only against the staged binary and the report.
 
 | Explicit board | Family | Image extent and SHA-256 | Listing SHA-256 | Symbols SHA-256 |
 |---|---:|---|---|---|
@@ -1920,3 +1925,28 @@ not hardware claims. The negative controls in the model lane prove the frozen
 oracle is not vacuous: a one-clock write shift, a flipped expected pixel, a
 cleared collision latch, a dropped HMOVE comb and a swapped object priority
 tier must each produce an `ORACLE_MISMATCH` diagnostic.
+
+## Snapshot-safe independence evidence
+
+The published repository is a fresh-history snapshot: it contains one commit per
+publish and no local development history. The three frozen-model independence
+gates (`tia_object_model_independence`, `tia_audio_model_independence` and
+`beacon_live_rows_independence`) therefore verify pinned model digests and a
+recorded revision range instead of requiring the historical commits to exist in
+the clone. When the commits are present (the local development repository), the
+same gates also run the live `git diff` and compare it with the recorded change
+set. A missing history is reported as `<LANE>_HISTORY_UNAVAILABLE`, never a
+silent pass. The machine-readable copy of this evidence is
+[`independence_evidence.lock.cmake`](independence_evidence.lock.cmake).
+
+| Model | Baseline | Model commit | Recorded change set |
+|---|---|---|---|
+| `tia_object_model.h`, `tia_object_anchors.h`, `tia_object_scenarios.h` | `c3857fffb540ba680ccdbce8f94f888d528c91f8` | `56eda425d5648658681874afc1c507cd678d9614` | `tests/CMakeLists.txt`, `tests/fixtures/tia_object_anchors.h`, `tests/fixtures/tia_object_model.h`, `tests/fixtures/tia_object_model.lock.cmake`, `tests/fixtures/tia_object_scenarios.h`, `tests/machine/test_tia_object_model.c`, `tests/required-tests.cmake`, `tests/tia_object_model_freeze.cmake`, `tests/tia_object_model_independence.cmake` |
+| `tia_audio_model.h`, `tia_audio_scenarios.h`, `tia_audio_anchors.h` | `4c3806021b8d38d26bb0f2729df4324aaf8be6ae` | `d5b8c5720a8cda1fa974bc0c50587dca01e5fd74` | `tests/fixtures/tia_audio_anchors.h`, `tests/fixtures/tia_audio_model.h`, `tests/fixtures/tia_audio_scenarios.h` |
+| `beacon_relay/route_model.h` | `706798828fcf3eb50a311d738e1a1dcd201ab0bd` | `06d4b4167710d4b07e2eaf72aaf6aaf7f7c5d6a9` | `tests/fixtures/PROVENANCE.md`, `tests/fixtures/beacon_relay/admission.cmake`, `tests/fixtures/beacon_relay/route_model.h` |
+
+In every recorded range the only changed paths are under `tests/`; no `src/` or
+`include/` path changed. Each gate also re-hashes the model files against the
+pinned digests in the lock file or admission manifest and requires those digests
+to appear in this document, so replacing a model with implementation output
+fails closed.

@@ -10,7 +10,14 @@
  * frame bytes are byte-identical with the option unset and set to ntsc.
  *
  * twx_palette has exactly one value, ntsc. There is no PAL profile. The
- * palette is presentation-only and never reaches the machine.
+ * palette is presentation-only and never reaches the machine. Because the
+ * public option cannot request a second value, the presentation-selection
+ * reference below drives the same presentation source the adapter links with
+ * two genuinely different selections (ntsc and the test-only alternate) over
+ * two identical machines and the same authored guest. It asserts the 561-byte
+ * snapshot, frame boundaries and native-index plane stay identical while only
+ * presented RGB differs, so a selection-induced machine change cannot hide
+ * behind two values that both resolve to ntsc.
  *
  * Two named controls prove the checks are non-vacuous: a substituted or
  * appended pal value must be rejected by the validator, and a one-byte
@@ -21,6 +28,7 @@
 #include "harness_common.h"
 #include "libretro.h"
 #include "diagnostic_recipe_internal.h"
+#include "presentation.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -34,7 +42,7 @@
 #define TWX_PALETTE_INFO \
     "Selects the presentation palette. Only the NTSC profile exists; a change affects presented colors only."
 #define TWX_PALETTE_UNSET_LOG \
-    "twx_palette is unset or unknown; using ntsc."
+    "twentysixhundo: twx_palette is unset or unknown; using ntsc."
 #define TWX_PALETTE_RESTART_LOG \
     "twentysixhundo: twx_palette selection is applied at load; restart content for a change to take effect."
 
@@ -362,6 +370,151 @@ static bool snapshots_equal(const uint8_t *left, const uint8_t *right,
     return memcmp(left, right, extent) == 0;
 }
 
+/* ------------------------------------------------------------------------- */
+/* Genuinely different selection: presentation-only reference                */
+/* ------------------------------------------------------------------------- */
+
+/* The adapter exposes exactly one option value, ntsc, so the load-time
+ * selection cannot be varied through the public libretro option. This
+ * reference runs two identical machines and the same authored guest through
+ * the presentation source the adapter links, selecting ntsc on one and the
+ * test-only alternate on the other before the first consume. The selection is
+ * presentation-only, so the 561-byte snapshot, frame boundaries and
+ * native-index plane must stay identical while only presented RGB may differ. */
+#define TWX_PALETTE_REFERENCE_CHUNK 228u
+#define TWX_PALETTE_REFERENCE_MAX_CHUNKS 352u
+
+typedef struct twx_palette_reference {
+    twx_machine *machine;
+    twx_presentation presentation;
+    uint64_t native_boundaries;
+} twx_palette_reference;
+
+static void palette_reference_create(twx_palette_reference *ref,
+                                     twx_palette_id id,
+                                     const uint8_t *image, size_t size)
+{
+    memset(ref, 0, sizeof *ref);
+    twx_harness_require(
+        twx_machine_create(TWX_PROFILE_NTSC_COLOR, &ref->machine) == TWX_OK,
+        "palette reference machine creation failed");
+    twx_harness_require(
+        twx_machine_load_cartridge(ref->machine, TWX_CART_UNBANKED_4K,
+            image, size) == TWX_OK,
+        "palette reference cartridge load failed");
+    twx_presentation_select_palette(&ref->presentation, id);
+}
+
+static void palette_reference_destroy(twx_palette_reference *ref)
+{
+    twx_machine_destroy(ref->machine);
+    ref->machine = NULL;
+}
+
+static void palette_reference_chunk(twx_palette_reference *ref)
+{
+    twx_av_sample samples[TWX_PALETTE_REFERENCE_CHUNK];
+    twx_output_buffers output;
+    twx_advance_result result;
+    twx_input input;
+
+    memset(&input, 0, sizeof input);
+    memset(&result, 0, sizeof result);
+    output.samples = samples;
+    output.capacity_color_clocks = TWX_PALETTE_REFERENCE_CHUNK;
+    output.requested_channels = TWX_CAPTURE_VIDEO | TWX_CAPTURE_AUDIO;
+
+    twx_harness_require(
+        twx_machine_advance(ref->machine, &input, TWX_PALETTE_REFERENCE_CHUNK,
+            &output, &result) == TWX_OK,
+        "palette reference advance failed");
+    ref->native_boundaries += result.observed_frame_boundaries;
+    if (result.samples_written != 0u) {
+        twx_harness_require(
+            twx_presentation_consume(&ref->presentation, samples,
+                result.samples_written),
+            "palette reference presentation refused a span");
+    }
+}
+
+/* One module-equivalent call: advance in bounded chunks and stop on the first
+ * increase of frames, presentation boundaries or native boundaries. */
+static void palette_reference_run(twx_palette_reference *ref)
+{
+    const uint64_t frames_before = ref->presentation.frames;
+    const uint64_t bounds_before = ref->presentation.boundaries;
+    const uint64_t native_before = ref->native_boundaries;
+    unsigned chunk;
+
+    for (chunk = 0; chunk < TWX_PALETTE_REFERENCE_MAX_CHUNKS; ++chunk) {
+        palette_reference_chunk(ref);
+        if (ref->presentation.frames != frames_before ||
+            ref->presentation.boundaries != bounds_before ||
+            ref->native_boundaries != native_before)
+            break;
+    }
+}
+
+static size_t palette_reference_snapshot(twx_palette_reference *ref,
+                                         uint8_t *buffer)
+{
+    size_t size = 0u;
+    size_t written = 0u;
+
+    twx_harness_require(
+        twx_machine_snapshot_size(ref->machine, &size) == TWX_OK &&
+            size == TWX_PALETTE_SNAPSHOT_SIZE,
+        "the reference snapshot is not the frozen 561-byte extent");
+    twx_harness_require(
+        twx_machine_save_snapshot(ref->machine, buffer,
+            TWX_PALETTE_SNAPSHOT_CAPACITY, &written) == TWX_OK &&
+            written == size,
+        "the reference snapshot save failed");
+    return size;
+}
+
+static void run_presentation_selection_test(void)
+{
+    static twx_palette_reference ntsc, alt;
+    static uint8_t ntsc_snapshot[TWX_PALETTE_SNAPSHOT_CAPACITY];
+    static uint8_t alt_snapshot[TWX_PALETTE_SNAPSHOT_CAPACITY];
+    uint8_t image[TWX_PALETTE_ROM_SIZE];
+    size_t ntsc_size, alt_size;
+    unsigned call;
+
+    twx_harness_require(
+        twx_fixture_build_frame_probe(image, sizeof image) == sizeof image,
+        "frame-probe fixture build failed");
+    palette_reference_create(&ntsc, TWX_PALETTE_NTSC, image, sizeof image);
+    palette_reference_create(&alt, TWX_PALETTE_TEST_ALT, image, sizeof image);
+    for (call = 0; call < 4u; ++call) {
+        palette_reference_run(&ntsc);
+        palette_reference_run(&alt);
+    }
+    twx_harness_require(ntsc.presentation.frames >= 1u,
+        "the NTSC reference published no complete frame");
+    twx_harness_require(
+        ntsc.presentation.frames == alt.presentation.frames &&
+            ntsc.presentation.boundaries == alt.presentation.boundaries &&
+            ntsc.native_boundaries == alt.native_boundaries,
+        "the alternate selection changed machine-side frames or boundaries");
+    twx_harness_require(
+        memcmp(ntsc.presentation.codes, alt.presentation.codes,
+            sizeof ntsc.presentation.codes) == 0,
+        "the alternate selection changed the native-index plane");
+    twx_harness_require(
+        memcmp(ntsc.presentation.pixels, alt.presentation.pixels,
+            sizeof ntsc.presentation.pixels) != 0,
+        "the alternate selection did not change presented RGB");
+    ntsc_size = palette_reference_snapshot(&ntsc, ntsc_snapshot);
+    alt_size = palette_reference_snapshot(&alt, alt_snapshot);
+    twx_harness_require(ntsc_size == alt_size &&
+            snapshots_equal(ntsc_snapshot, alt_snapshot, ntsc_size),
+        "the alternate selection changed the 561-byte snapshot");
+    palette_reference_destroy(&ntsc);
+    palette_reference_destroy(&alt);
+}
+
 static size_t capture_snapshot(twx_harness_lib *api, uint8_t *buffer)
 {
     const size_t size = api->serialize_size();
@@ -383,6 +536,11 @@ static void run_calls(twx_harness_lib *api, unsigned count)
     }
 }
 
+/* The adapter-level comparison: the public option exposes only ntsc, so this
+ * lane proves the unset fallback and the explicit ntsc value are inert with
+ * respect to the 561-byte snapshot and the published frame bytes. The
+ * genuinely different selection is exercised by
+ * run_presentation_selection_test above. */
 static void run_no_machine_change_tests(twx_harness_lib *api)
 {
     static uint32_t frames[2][TWX_HARNESS_FRAME_WIDTH *
@@ -625,6 +783,7 @@ int main(int argc, char **argv)
     run_registration_tests(&api);
     api.init();
     run_no_machine_change_tests(&api);
+    run_presentation_selection_test();
     run_update_test(&api);
     api.deinit();
 

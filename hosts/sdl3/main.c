@@ -79,7 +79,7 @@ int main(int argc,char **argv)
     twx_cli cli;
     if(!twx_cli_parse(argc,argv,&cli,stderr)) return 2;
     if(cli.help) {
-        puts("Start game: twx_sdl3_host --rom PATH --board unbanked-2k|unbanked-4k|f8-8k|f6-16k|f4-32k\n2600-ntsc-color-joystick-p0");
+        puts("Start game: twx_sdl3_host --rom PATH --board unbanked-2k|unbanked-4k|f8-8k|f6-16k|f4-32k [--palette ntsc]\n2600-ntsc-color-joystick-p0");
         print_controls(stdout);
         return 0;
     }
@@ -90,6 +90,15 @@ int main(int argc,char **argv)
     if(!twx_host_open(&host,cli.rom,cli.board)) {
         fprintf(stderr,"%s\n",twx_rom_message(host.rom_result,cli.board)); twx_usage(stderr); return 2;
     }
+    /* Applied after the open memset and before the app starts, so the
+     * presentation-only selection is never erased by host initialization. */
+    if(!twx_host_select_palette(&host,cli.palette)) { twx_usage(stderr); return 2; }
+#ifdef TWX_HOST_TEST
+    /* The tracer can request the test-only test-alt value, so this line makes
+     * the ordering observable: a selection moved before twx_host_open would be
+     * erased to TWX_PALETTE_NTSC (0) by the open memset. */
+    printf("SDL3_PALETTE_SELECTED: id=%u\n",(unsigned)host.presentation.palette_id);
+#endif
     twx_app app;
     int result=1;
     uint64_t presented=0;

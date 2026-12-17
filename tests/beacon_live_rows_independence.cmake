@@ -1,57 +1,61 @@
 cmake_minimum_required(VERSION 3.21)
 
 # The Beacon title/start/complete rows are hand-derived from the ROM's own
-# GRP0/GRP1 write schedule. Like tia_object_model_independence.cmake, this gate
-# proves the derivation commit did not also change implementation sources, and
-# that the model remains literal data rather than an emulator capture.
+# GRP0/GRP1 write schedule. A published snapshot clone has no local development
+# history, so this gate verifies the pinned route-model digest and a recorded
+# revision range instead of requiring the historical commits to exist. When the
+# commits are present, it also runs the live `git diff` and compares it with the
+# recorded change set. The model must remain literal data rather than an
+# emulator capture.
+
+include("${CMAKE_CURRENT_LIST_DIR}/independence_checks.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/fixtures/beacon_relay/admission.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/fixtures/independence_evidence.lock.cmake")
+
+set(TWX_MARKER "BEACON_LIVE_ROWS_INDEPENDENCE")
+set(TWX_ROOT "${CMAKE_CURRENT_LIST_DIR}/..")
+set(TWX_PROVENANCE_DOC "${TWX_ROOT}/tests/fixtures/PROVENANCE.md")
+set(TWX_BEACON_LIVE_MODEL
+  "${CMAKE_CURRENT_LIST_DIR}/fixtures/beacon_relay/route_model.h")
 
 if(NOT DEFINED TWX_BEACON_LIVE_BASELINE OR
    NOT DEFINED TWX_BEACON_LIVE_COMMIT OR
    "${TWX_BEACON_LIVE_BASELINE}" STREQUAL "" OR
    "${TWX_BEACON_LIVE_COMMIT}" STREQUAL "")
-  message(FATAL_ERROR
-    "BEACON_LIVE_ROWS_INDEPENDENCE_FAIL: baseline and model commit are required")
+  twx_independence_fail("${TWX_MARKER}" "baseline and model commit are required")
 endif()
 
-# A gate over an empty range is not evidence of independence.
-if("${TWX_BEACON_LIVE_BASELINE}" STREQUAL "${TWX_BEACON_LIVE_COMMIT}")
-  message(FATAL_ERROR
-    "BEACON_LIVE_ROWS_INDEPENDENCE_FAIL: baseline equals model commit")
+# The wiring and the recorded evidence must not drift apart.
+if(NOT "${TWX_BEACON_LIVE_BASELINE}" STREQUAL
+       "${TWX_INDEPENDENCE_BEACON_LIVE_BASELINE}" OR
+   NOT "${TWX_BEACON_LIVE_COMMIT}" STREQUAL
+       "${TWX_INDEPENDENCE_BEACON_LIVE_MODEL_COMMIT}")
+  twx_independence_fail("${TWX_MARKER}"
+    "test wiring disagrees with the recorded independence evidence")
 endif()
 
-execute_process(
-  COMMAND git diff --name-only
-    "${TWX_BEACON_LIVE_BASELINE}..${TWX_BEACON_LIVE_COMMIT}"
-  WORKING_DIRECTORY "${CMAKE_CURRENT_LIST_DIR}/.."
-  OUTPUT_VARIABLE TWX_BEACON_LIVE_CHANGED
-  ERROR_VARIABLE TWX_BEACON_LIVE_GIT_ERROR
-  RESULT_VARIABLE TWX_BEACON_LIVE_GIT_RESULT)
+twx_independence_require_recorded_history(
+  "${TWX_PROVENANCE_DOC}"
+  "${TWX_INDEPENDENCE_BEACON_LIVE_BASELINE}"
+  "${TWX_INDEPENDENCE_BEACON_LIVE_MODEL_COMMIT}"
+  "${TWX_MARKER}")
 
-if(NOT TWX_BEACON_LIVE_GIT_RESULT EQUAL 0)
-  message(FATAL_ERROR
-    "BEACON_LIVE_ROWS_INDEPENDENCE_FAIL: git diff failed: ${TWX_BEACON_LIVE_GIT_ERROR}")
-endif()
-
-string(REPLACE "\r\n" "\n" TWX_BEACON_LIVE_CHANGED "${TWX_BEACON_LIVE_CHANGED}")
-string(STRIP "${TWX_BEACON_LIVE_CHANGED}" TWX_BEACON_LIVE_CHANGED_STRIPPED)
-if("${TWX_BEACON_LIVE_CHANGED_STRIPPED}" STREQUAL "")
-  message(FATAL_ERROR
-    "BEACON_LIVE_ROWS_INDEPENDENCE_FAIL: empty change set between baseline and model commit")
-endif()
-
-string(REPLACE "\n" ";" TWX_BEACON_LIVE_CHANGED_LIST "${TWX_BEACON_LIVE_CHANGED}")
-foreach(TWX_BEACON_LIVE_PATH IN LISTS TWX_BEACON_LIVE_CHANGED_LIST)
-  if(TWX_BEACON_LIVE_PATH MATCHES "^src/" OR
-     TWX_BEACON_LIVE_PATH MATCHES "^include/")
-    message(FATAL_ERROR
-      "BEACON_LIVE_ROWS_INDEPENDENCE_FAIL: project path in derivation commit: ${TWX_BEACON_LIVE_PATH}")
-  endif()
-endforeach()
+# The admission manifest is the pinned model identity. The same digest must also
+# be recorded in PROVENANCE.md, and the model must not be a byte copy of an
+# implementation source.
+twx_independence_check_digest(
+  "${TWX_BEACON_LIVE_MODEL}"
+  "${TWX_BEACON_ADMISSION_INPUT_MODEL_SHA256}"
+  "beacon route_model.h" "${TWX_MARKER}")
+twx_independence_require_doc_text(
+  "${TWX_PROVENANCE_DOC}" "${TWX_BEACON_ADMISSION_INPUT_MODEL_SHA256}"
+  "${TWX_MARKER}" "pinned beacon route_model.h digest")
+twx_independence_check_not_implementation(
+  "${TWX_BEACON_ADMISSION_INPUT_MODEL_SHA256}" "${TWX_ROOT}"
+  "${TWX_MARKER}" "beacon route_model.h")
 
 # A later header edit could still add a project include or a file read, so
 # inspect the frozen route model itself.
-set(TWX_BEACON_LIVE_MODEL
-  "${CMAKE_CURRENT_LIST_DIR}/fixtures/beacon_relay/route_model.h")
 file(READ "${TWX_BEACON_LIVE_MODEL}" TWX_BEACON_LIVE_MODEL_TEXT)
 string(REPLACE "\r\n" "\n" TWX_BEACON_LIVE_MODEL_TEXT
   "${TWX_BEACON_LIVE_MODEL_TEXT}")
@@ -72,9 +76,9 @@ endforeach()
 # The three live screens must be literal 18-row by 160-column bitmaps in the
 # header, not values loaded from a captured image at run time.
 foreach(TWX_BEACON_LIVE_SCREEN IN ITEMS title start complete)
-  set(TWX_BEACON_LIVE_MARKER
+  set(TWX_BEACON_LIVE_TABLE_MARKER
     "twx_beacon_live_${TWX_BEACON_LIVE_SCREEN}[18] = {")
-  string(FIND "${TWX_BEACON_LIVE_MODEL_TEXT}" "${TWX_BEACON_LIVE_MARKER}"
+  string(FIND "${TWX_BEACON_LIVE_MODEL_TEXT}" "${TWX_BEACON_LIVE_TABLE_MARKER}"
     TWX_BEACON_LIVE_MARKER_POS)
   if(TWX_BEACON_LIVE_MARKER_POS EQUAL -1)
     message(FATAL_ERROR
@@ -107,5 +111,12 @@ foreach(TWX_BEACON_LIVE_SCREEN IN ITEMS title start complete)
     endif()
   endforeach()
 endforeach()
+
+twx_independence_check_live_history(
+  "${TWX_ROOT}"
+  "${TWX_INDEPENDENCE_BEACON_LIVE_BASELINE}"
+  "${TWX_INDEPENDENCE_BEACON_LIVE_MODEL_COMMIT}"
+  "${TWX_INDEPENDENCE_BEACON_LIVE_CHANGED_PATHS}"
+  "${TWX_MARKER}")
 
 message(STATUS "BEACON_LIVE_ROWS_INDEPENDENCE_PASS")

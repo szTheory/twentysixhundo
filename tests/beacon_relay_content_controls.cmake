@@ -246,11 +246,17 @@ function(beacon_validate_report REPORT EXPECTED_BOARD EXPECTED_FAMILY EXPECTED_S
     beacon_check_digest("${TWX_PATH}" "${TWX_PIN}" "${EXPECTED_BOARD} ${TWX_FILE_FIELD}")
   endforeach()
 
+  # The stable tool identity is the declared version, the source revision and
+  # the source archive digest. The built executable digest depends on the
+  # compiler and platform, so it is a per-build observation in the report and
+  # the staged provenance, not a cross-platform admission pin. Requiring it
+  # here made the gate pass only on the platform that produced the documented
+  # binary.
   set(TWX_BEACON_PROVENANCE "")
   file(READ "${TWX_BEACON_PROVENANCE_DOC}" TWX_BEACON_PROVENANCE)
   foreach(TWX_FIELD IN ITEMS IMAGE_SHA256 LISTING_SHA256 SYMBOL_SHA256
       SOURCE_SHA256 REGISTERS_SHA256 NOTICE_SHA256 CONTRACT_SHA256 MODEL_SHA256
-      ANCHORS_SHA256 DASM_ARCHIVE_SHA256 DASM_EXECUTABLE_SHA256
+      ANCHORS_SHA256 DASM_VERSION DASM_SOURCE_REVISION DASM_ARCHIVE_SHA256
       MANIFEST_SHA256 PROVISIONER_SHA256 LAYOUT_SCRIPT_SHA256)
     string(FIND "${TWX_BEACON_PROVENANCE}" "${${PREFIX}_${TWX_FIELD}}" TWX_DOC_HASH_POSITION)
     if(TWX_DOC_HASH_POSITION EQUAL -1)

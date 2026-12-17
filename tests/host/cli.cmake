@@ -14,7 +14,8 @@ execute_process(COMMAND "${TWX_TEST_HOST}" --help RESULT_VARIABLE code
   OUTPUT_VARIABLE out ERROR_VARIABLE err TIMEOUT 5)
 string(FIND "${out}" "${TWX_ANSI_ESC}" help_ansi_pos)
 if(NOT code EQUAL 0 OR NOT out MATCHES "Controls: Arrows move; hold Space to fire" OR
-    NOT out MATCHES "F6 saves state; F7 resumes saved state" OR NOT help_ansi_pos EQUAL -1)
+    NOT out MATCHES "F6 saves state; F7 resumes saved state" OR
+    NOT out MATCHES "--palette ntsc" OR NOT help_ansi_pos EQUAL -1)
   message(FATAL_ERROR "CLI_MISMATCH: --help must print approved controls and succeed before SDL initialization: ${code}")
 endif()
 no_startup("${out}")
@@ -51,12 +52,40 @@ endif()
 expect_usage(--rom PRIVATE-CARTRIDGE --board f8-8k --board f8-8k)
 expect_usage(--rom PRIVATE-CARTRIDGE --board F8-8K)
 expect_usage(--rom PRIVATE-CARTRIDGE --board f8)
-execute_process(COMMAND "${TWX_TEST_HOST}" --rom "${TWX_GAME_IMAGE}" --board unbanked-2k
+expect_usage(--rom PRIVATE-CARTRIDGE --board unbanked-2k --palette pal)
+expect_usage(--rom PRIVATE-CARTRIDGE --board unbanked-2k --palette NTSC)
+expect_usage(--rom PRIVATE-CARTRIDGE --board unbanked-2k --palette)
+expect_usage(--rom PRIVATE-CARTRIDGE --board unbanked-2k --palette ntsc --palette ntsc)
+# The palette refusal is stricter than the generic usage path: the fixed
+# message must appear and the caller value must never be echoed.
+function(expect_palette_refusal)
+  execute_process(COMMAND "${TWX_TEST_HOST}" ${ARGN} RESULT_VARIABLE code
+    OUTPUT_VARIABLE out ERROR_VARIABLE err TIMEOUT 5)
+  if(NOT code EQUAL 2 OR NOT err MATCHES "Unsupported palette; choose ntsc\\." OR
+      NOT err MATCHES "No game loaded" OR out MATCHES "SDL3_RUNTIME|HOST_OUTPUT")
+    message(FATAL_ERROR "CLI_MISMATCH: palette refusal must exit 2 with the fixed message before any session")
+  endif()
+  no_startup("${out}")
+  if(err MATCHES "PRIVATE-CARTRIDGE")
+    message(FATAL_ERROR "CLI_MISMATCH: palette refusal leaked a private path")
+  endif()
+endfunction()
+expect_palette_refusal(--rom PRIVATE-CARTRIDGE --board unbanked-2k --palette pal)
+execute_process(COMMAND "${TWX_TEST_HOST}" --rom "${TWX_GAME_IMAGE}" --board unbanked-2k --palette ntsc
   RESULT_VARIABLE code OUTPUT_VARIABLE out ERROR_VARIABLE err TIMEOUT 5)
 if(NOT code EQUAL 0 OR NOT out MATCHES "SDL3_ATTEMPTS: init=1 window=1[\r\n]" OR
     NOT out MATCHES "SDL3_DUMMY_READY: dummy video/audio hidden software renderer" OR
     NOT out MATCHES "F6 saves state; F7 resumes saved state")
   message(FATAL_ERROR "CLI_MISMATCH: valid launch must exercise both attempt spies under actual dummy/hidden/software policy")
+endif()
+# WR-03: TWX_PALETTE_NTSC is 0, so a selection applied before twx_host_open
+# would be erased to the same value by the open memset and stay invisible. The
+# tracer build accepts a test-only test-alt value, so the reported id proves the
+# selection was applied after the open and survived it.
+execute_process(COMMAND "${TWX_TEST_HOST}" --rom "${TWX_GAME_IMAGE}" --board unbanked-2k --palette test-alt
+  RESULT_VARIABLE code OUTPUT_VARIABLE out ERROR_VARIABLE err TIMEOUT 5)
+if(NOT code EQUAL 0 OR NOT out MATCHES "SDL3_PALETTE_SELECTED: id=1[\r\n]")
+  message(FATAL_ERROR "CLI_MISMATCH: the palette selection was not applied after the host open: ${code} ${out} ${err}")
 endif()
 execute_process(COMMAND "${TWX_TEST_HOST}" --rom "${TWX_GAME_IMAGE}" --board unbanked-4k
   RESULT_VARIABLE code OUTPUT_VARIABLE out ERROR_VARIABLE err TIMEOUT 5)

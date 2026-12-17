@@ -62,6 +62,14 @@ bool twx_host_open(twx_host *h, const char *path, twx_cartridge_id board)
     twx_machine_set_diagnostics(h->machine, &h->diagnostics);
     return true;
 }
+/* Presentation-only selection. Applied by the caller after twx_host_open,
+ * because the open memsets the host (and its presentation) first. */
+bool twx_host_select_palette(twx_host *h,twx_palette_id id)
+{
+    if(!h) return false;
+    twx_presentation_select_palette(&h->presentation,id);
+    return true;
+}
 bool twx_host_replace(twx_host *h,const char *path)
 {
     uint8_t bytes[TWX_ROM_BUFFER]; size_t n=0;

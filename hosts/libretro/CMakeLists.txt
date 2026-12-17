@@ -79,11 +79,15 @@ endif()
 
 # The palette-option harness models a frontend's core-option callbacks and
 # dlopens the real module, so it links only ${CMAKE_DL_LIBS}. It builds the
-# authored frame-probe guest to prove the option changes no machine state.
+# authored frame-probe guest to prove the option changes no machine state. The
+# SDL-free presentation source and the core are linked as an independent
+# reference so the lane can also compare two genuinely different palette
+# selections over identical machines.
 add_executable(twx_libretro_palette_option
   ../../tests/libretro/palette_option.c
   ../../tests/libretro/harness_common.c
-  ../../tests/fixtures/diagnostic_recipe.c)
+  ../../tests/fixtures/diagnostic_recipe.c
+  ../../hosts/sdl3/presentation.c)
 set_target_properties(twx_libretro_palette_option PROPERTIES
   C_STANDARD 17
   C_STANDARD_REQUIRED YES
@@ -92,8 +96,10 @@ target_include_directories(twx_libretro_palette_option PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}"
   "${PROJECT_SOURCE_DIR}/tests/libretro"
   "${PROJECT_SOURCE_DIR}/tests/fixtures"
+  "${PROJECT_SOURCE_DIR}/hosts/sdl3"
   "${PROJECT_SOURCE_DIR}/include")
-target_link_libraries(twx_libretro_palette_option PRIVATE ${CMAKE_DL_LIBS})
+target_link_libraries(twx_libretro_palette_option PRIVATE
+  ${CMAKE_DL_LIBS} twentysixhundo)
 target_compile_definitions(twx_libretro_palette_option PRIVATE
   TWX_FIXTURE_NO_MAIN=1)
 if(TWX_ENABLE_SANITIZERS)

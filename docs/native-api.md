@@ -209,7 +209,10 @@ raw winning seven-bit code; it is not RGB, a palette-converted pixel, or a
 complete frame buffer. The qualified playfield/player copies, default priority,
 RESP phase, and early HMOVE policy are bounded in
 [`hardware-timing.md`](hardware-timing.md). Physical color, late HMOVE and
-silicon-specific border behavior remain unqualified.
+silicon-specific border behavior remain unqualified. The 128-entry palette,
+the native palette-index plane and the presentation-only Palette option are
+documented in [`video-presentation.md`](video-presentation.md); the raw
+seven-bit code remains machine data and is never replaced by the presented RGB.
 
 The CPU floor checks all 57 opcode/addressing-mode pairs in the admitted
 listing, with authored result, status, cycle-count, and ordered bus-trace

@@ -72,6 +72,30 @@ static uint64_t fnv1a64(const void *data, size_t size)
     return hash;
 }
 
+/* Build the expected native-index card once. The positive lane and the named
+ * control share this array so both compare the published plane against the
+ * same independent expectation. */
+static void build_expected_codes(uint8_t *expected)
+{
+    for (unsigned y = 0; y < 192u; ++y)
+        for (unsigned x = 0; x < 160u; ++x)
+            expected[y * 160u + x] = twx_palette_card_code(x, y);
+}
+
+/* The published native-index plane must equal the expected card for every
+ * pixel. The positive lane calls this with the real expected array; the control
+ * calls it with one mutated entry and requires it to reject. A comparison that
+ * stopped looking at codes would pass the positive lane but fail the control. */
+static bool native_plane_matches(const twx_presentation *p,
+                                 const uint8_t *expected)
+{
+    for (unsigned y = 0; y < 192u; ++y)
+        for (unsigned x = 0; x < 160u; ++x)
+            if (p->codes[y * 160u + x] != expected[y * 160u + x])
+                return false;
+    return true;
+}
+
 /* Control: one mutated expected RGB must make the runtime comparison reject.
  * Only the expected side is mutated, so the real frozen table must disagree. */
 static int control_palette_drift(void)
@@ -91,19 +115,22 @@ static int control_palette_drift(void)
 }
 
 /* Control: one mutated expected card code must make the published native-index
- * plane reject. The real published plane is compared first, so a broken card
+ * plane reject through the same comparison the positive lane uses. The real
+ * expected array must pass first, so a comparison that no longer looks at codes
  * cannot satisfy the control by accident. */
 static int control_native_index(void)
 {
     twx_presentation p;
+    uint8_t expected_codes[CARD_PIXELS];
     REQUIRE(run_card(&p, TWX_PALETTE_NTSC),
             "native-index control card did not publish one frame");
-    REQUIRE(p.codes[0] == twx_palette_card_code(0u, 0u),
-            "native-index control real card code at (0,0) differs");
-    uint8_t mutated = (uint8_t)(twx_palette_card_code(0u, 0u) ^ 1u);
-    REQUIRE(p.codes[0] != mutated,
-            "native-index control accepted the mutated code at (0,0)");
-    puts("SDL3_PALETTE_NATIVE_INDEX_PASS: NATIVE_INDEX_MISMATCH: code at (0,0)");
+    build_expected_codes(expected_codes);
+    REQUIRE(native_plane_matches(&p, expected_codes),
+            "native-index control real published plane differs from the card");
+    expected_codes[0] ^= 1u;
+    REQUIRE(!native_plane_matches(&p, expected_codes),
+            "native-index control accepted the mutated expected code at (0,0)");
+    puts("SDL3_PALETTE_NATIVE_INDEX_PASS: mutated expected code rejected by the published plane comparison");
     return 0;
 }
 
@@ -168,32 +195,70 @@ int main(int argc, char **argv)
     }
 
     /* Test 3: after one complete synthetic frame, every published native code
-     * and converted pixel must match the documented card. */
+     * and converted pixel must match the documented card. The code-plane
+     * comparison is the same helper the native-index control exercises. */
     twx_presentation p;
     REQUIRE(run_card(&p, TWX_PALETTE_NTSC),
             "card stream did not publish one complete frame");
+    uint8_t expected_codes[CARD_PIXELS];
+    build_expected_codes(expected_codes);
+    REQUIRE(native_plane_matches(&p, expected_codes),
+            "published native-index card code differs");
     for (unsigned y = 0; y < 192u; ++y) {
         for (unsigned x = 0; x < 160u; ++x) {
             unsigned at = y * 160u + x;
-            uint8_t code = twx_palette_card_code(x, y);
-            REQUIRE(p.codes[at] == code,
-                    "published native-index card code differs");
-            REQUIRE(p.pixels[at] == twx_palette_expected[code].rgb,
+            REQUIRE(p.pixels[at] == twx_palette_expected[expected_codes[at]].rgb,
                     "published RGB card pixel differs");
         }
     }
 
     /* Test 4: the FNV-1a 64 fingerprint of the published native-index plane
      * equals the fingerprint of the independently built expected card. */
-    uint8_t expected_codes[CARD_PIXELS];
-    for (unsigned y = 0; y < 192u; ++y)
-        for (unsigned x = 0; x < 160u; ++x)
-            expected_codes[y * 160u + x] = twx_palette_card_code(x, y);
     uint64_t native_hash = fnv1a64(p.codes, sizeof p.codes);
     REQUIRE(native_hash == fnv1a64(expected_codes, sizeof expected_codes),
             "native-index card hash differs");
 
-    printf("SDL3_PALETTE_PASS: entries=128 card=160x192 native-hash=%016" PRIx64 "\n",
-           native_hash);
+    /* Test 5: the selection survives twx_presentation_reset. A reset clears
+     * assembly (palette_ready) but must preserve palette_id, so the rebuilt
+     * table still uses the selected palette and only pixels[] changes. */
+    twx_presentation alt;
+    memset(&alt, 0, sizeof alt);
+    twx_presentation_select_palette(&alt, TWX_PALETTE_TEST_ALT);
+    REQUIRE(feed_card(&alt, 100u, 101u, CARD_CHUNK) && alt.palette_ready,
+            "alternate palette was not built before reset");
+    twx_presentation_reset(&alt);
+    REQUIRE(alt.palette_id == TWX_PALETTE_TEST_ALT,
+            "reset cleared the palette selection");
+    REQUIRE(!alt.palette_ready, "reset did not clear palette_ready");
+    REQUIRE(feed_card(&alt, 100u, 266u * 228u + 13u, CARD_CHUNK) &&
+                alt.frames == 1u,
+            "reset alternate card did not publish one frame");
+    /* Code 1 is swap-invariant (32,32,32); code 12 differs per channel, so
+     * the red/blue swap must be visible there. */
+    REQUIRE(alt.palette[12] == 0xff4090b0u,
+            "alternate palette entry 12 is not the red/blue swap");
+    REQUIRE(p.palette[12] == 0xffb09040u && alt.palette[12] != p.palette[12],
+            "alternate palette entry 12 matches NTSC");
+    REQUIRE(alt.frames == p.frames && alt.boundaries == p.boundaries,
+            "alternate palette changed machine-side frames or boundaries");
+    REQUIRE(!memcmp(alt.codes, p.codes, sizeof alt.codes),
+            "alternate palette changed the native-index plane");
+
+    /* Reselecting NTSC and resetting again must rebuild the reference pixels
+     * from the same stream. */
+    twx_presentation_select_palette(&alt, TWX_PALETTE_NTSC);
+    twx_presentation_reset(&alt);
+    REQUIRE(alt.palette_id == TWX_PALETTE_NTSC,
+            "reset cleared the NTSC reselection");
+    REQUIRE(!alt.palette_ready,
+            "reset did not clear palette_ready after the NTSC reselect");
+    REQUIRE(feed_card(&alt, 100u, 266u * 228u + 13u, CARD_CHUNK) &&
+                alt.frames == 2u,
+            "NTSC reselect did not publish a second frame");
+    REQUIRE(!memcmp(alt.pixels, p.pixels, sizeof alt.pixels),
+            "NTSC reselect did not restore the reference pixels");
+
+    printf("SDL3_PALETTE_PASS: entries=128 card=160x192 native-hash=%016" PRIx64
+           " reset-preserved\n", native_hash);
     return 0;
 }

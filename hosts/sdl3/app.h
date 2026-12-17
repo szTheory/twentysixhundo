@@ -3,7 +3,7 @@
 #include "host.h"
 #include "video.h"
 #include <stdio.h>
-typedef struct twx_cli { const char *rom; twx_cartridge_id board; bool help; } twx_cli;
+typedef struct twx_cli { const char *rom; twx_cartridge_id board; twx_palette_id palette; bool help; } twx_cli;
 bool twx_cli_parse(int,char **,twx_cli *,FILE *);
 void twx_usage(FILE *);
 void twx_sdl_error(FILE *,const char *,const char *);

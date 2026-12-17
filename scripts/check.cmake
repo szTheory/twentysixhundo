@@ -632,6 +632,10 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "102 installed consumer lanes"
     "29 SDL3 host lanes"
     "131 installed consumer and host lanes"
+    "205 required core lanes"
+    "135 installed consumer and host lanes"
+    "33 SDL3 host lanes"
+    "104 required libretro lanes"
     "## Phase 39 band-limited audio output stage matrix"
     "`audio_output_resampler`"
     "`audio_output_coefficients`"
@@ -688,7 +692,11 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "131 installed consumer and host lanes"
     "201/201 core and 131/131"
     "101 required libretro lanes"
-    "101/101 libretro")
+    "101/101 libretro"
+    "205 required core lanes"
+    "135 installed consumer and host lanes"
+    "33 SDL3 host lanes"
+    "104 required libretro lanes")
   twx_require_document_fields("${TWX_PROJECT_ROOT}/docs/libfuturo-extension-request.md"
     libfuturo-extension-request
     "# LibFuturo extension request"
@@ -1866,6 +1874,78 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     if(TWX_PHASE41_FIELD_POSITION EQUAL -1)
       message(FATAL_ERROR
         "DOCUMENTATION_FIELD_MISSING: qualification Phase 41 section lacks '${TWX_PHASE41_FIELD}'")
+    endif()
+  endforeach()
+
+  # Phase 42 video presentation lanes have their own matrix section so no other
+  # section can satisfy them. Every lane must be backticked there and registered
+  # in one of the three fail-closed inventories: the core/consumer list, the host
+  # list or the Linux-only libretro list. The section must also state the current
+  # 205/135/104 required inventory, so a stale count fails closed here.
+  set(TWX_PHASE42_MATRIX_LANES
+    palette_doc_check
+    palette_doc_drift_entry
+    palette_doc_drift_count
+    palette_doc_drift_rgb
+    installed_sdl3_palette
+    installed_sdl3_palette_drift
+    installed_sdl3_palette_native_index
+    installed_sdl3_palette_machine_unchanged
+    libretro_palette_option
+    libretro_palette_option_pal_value
+    libretro_palette_option_machine_changed)
+  file(READ "${TWX_PROJECT_ROOT}/docs/qualification.md"
+    TWX_PHASE42_MATRIX_DOCUMENT)
+  string(FIND "${TWX_PHASE42_MATRIX_DOCUMENT}"
+    "## Phase 42 video presentation matrix"
+    TWX_PHASE42_MATRIX_START)
+  if(TWX_PHASE42_MATRIX_START EQUAL -1)
+    message(FATAL_ERROR
+      "DOCUMENTATION_FIELD_MISSING: qualification lacks the Phase 42 matrix section")
+  endif()
+  string(SUBSTRING "${TWX_PHASE42_MATRIX_DOCUMENT}"
+    ${TWX_PHASE42_MATRIX_START} -1 TWX_PHASE42_MATRIX_SECTION)
+  string(SUBSTRING "${TWX_PHASE42_MATRIX_SECTION}" 3 -1
+    TWX_PHASE42_MATRIX_TAIL)
+  string(FIND "${TWX_PHASE42_MATRIX_TAIL}" "\n## " TWX_PHASE42_MATRIX_NEXT)
+  if(NOT TWX_PHASE42_MATRIX_NEXT EQUAL -1)
+    math(EXPR TWX_PHASE42_MATRIX_NEXT "${TWX_PHASE42_MATRIX_NEXT} + 3")
+    string(SUBSTRING "${TWX_PHASE42_MATRIX_SECTION}" 0
+      ${TWX_PHASE42_MATRIX_NEXT} TWX_PHASE42_MATRIX_SECTION)
+  endif()
+  foreach(TWX_PHASE42_LANE IN LISTS TWX_PHASE42_MATRIX_LANES)
+    string(FIND "${TWX_PHASE42_MATRIX_SECTION}" "`${TWX_PHASE42_LANE}`"
+      TWX_PHASE42_IN_DOC)
+    if(TWX_PHASE42_IN_DOC EQUAL -1)
+      message(FATAL_ERROR
+        "INVENTORY_MATRIX_MISSING: ${TWX_PHASE42_LANE} is not named in the Phase 42 matrix")
+    endif()
+    if("${TWX_PHASE42_LANE}|core" IN_LIST TWX_REQUIRED_TESTS OR
+       TWX_PHASE42_LANE IN_LIST TWX_REQUIRED_HOST_TESTS OR
+       TWX_PHASE42_LANE IN_LIST TWX_REQUIRED_LIBRETRO_TESTS)
+      set(TWX_PHASE42_IN_INVENTORY TRUE)
+    else()
+      set(TWX_PHASE42_IN_INVENTORY FALSE)
+    endif()
+    if(NOT TWX_PHASE42_IN_INVENTORY)
+      message(FATAL_ERROR
+        "INVENTORY_MATRIX_MISSING: ${TWX_PHASE42_LANE} is not in the required inventory")
+    endif()
+  endforeach()
+  list(LENGTH TWX_PHASE42_MATRIX_LANES TWX_PHASE42_LANE_COUNT)
+  if(NOT TWX_PHASE42_LANE_COUNT EQUAL 11)
+    message(FATAL_ERROR
+      "INVENTORY_MATRIX_MISSING: Phase 42 lane list has ${TWX_PHASE42_LANE_COUNT}, expected 11")
+  endif()
+  foreach(TWX_PHASE42_FIELD IN ITEMS
+      "205 required core lanes"
+      "135 installed consumer and host lanes"
+      "104 required libretro lanes")
+    string(FIND "${TWX_PHASE42_MATRIX_SECTION}" "${TWX_PHASE42_FIELD}"
+      TWX_PHASE42_FIELD_POSITION)
+    if(TWX_PHASE42_FIELD_POSITION EQUAL -1)
+      message(FATAL_ERROR
+        "DOCUMENTATION_FIELD_MISSING: qualification Phase 42 section lacks '${TWX_PHASE42_FIELD}'")
     endif()
   endforeach()
 

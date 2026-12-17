@@ -122,9 +122,11 @@ The host never alters cartridge content or writes sidecar metadata. Its only
 persistent output is the explicit native machine-state slot described above.
 
 The fixed `2600-ntsc-color-joystick-p0` profile supplies raw audio/video. The
-canvas uses a 160×192 crop with authored approximate NTSC colors, nearest
-integer nearest scaling, a centered 4:3 area and black bars. It adds no overlays or launcher.
-This approximation is not measured composite/CRT color or original hardware.
+canvas uses a 160×192 crop with the documented 128-entry palette in
+[`docs/video-presentation.md`](../../docs/video-presentation.md), nearest
+integer scaling, a centered 4:3 area and black bars. It adds no overlays or launcher.
+The palette is a deterministic project-authored conversion, not measured composite/CRT
+color or original hardware.
 The admitted game's normal single-player source draws the inactive P1 score black-on-black; the host preserves those guest pixels.
 
 Audio is the core-owned band-limited integer output stage: a 64-phase,

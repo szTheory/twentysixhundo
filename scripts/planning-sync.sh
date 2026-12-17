@@ -10,7 +10,11 @@
 #   - exits 0 when there is nothing to commit
 #
 # Environment:
-#   TWX_PLANNING_PUSH=1   also push the sidecar to its configured remote
+#   TWX_PLANNING_PUSH=0   skip the push (the default is to push)
+#
+# The push is guarded: the script asks GitHub whether the sidecar remote is
+# private and refuses to push when it cannot prove that. A planning commit is
+# always local and safe even when the push is skipped.
 set -eu
 
 ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
@@ -38,7 +42,18 @@ if ! git -C "$PLANNING" commit -q -m "planning: sync with ${PARENT_SHA} (${PAREN
     exit 1
 fi
 
-if [ "${TWX_PLANNING_PUSH:-0}" = "1" ]; then
+if [ "${TWX_PLANNING_PUSH:-1}" = "1" ]; then
+    remote_url=$(git -C "$PLANNING" config --get remote.origin.url 2>/dev/null || true)
+    slug=$(printf '%s' "$remote_url" | sed -E 's#^.*github\.com[:/]##; s#\.git$##')
+    if [ -z "$slug" ] || ! command -v gh >/dev/null 2>&1; then
+        echo "planning-sync: cannot verify the sidecar remote is private; push skipped (commit is local and safe)" >&2
+        exit 0
+    fi
+    private=$(gh api "repos/${slug}" --jq '.private' 2>/dev/null || true)
+    if [ "$private" != "true" ]; then
+        echo "planning-sync: sidecar remote ${slug} is not verified private; push skipped (commit is local and safe)" >&2
+        exit 0
+    fi
     if ! git -C "$PLANNING" push -q origin HEAD; then
         echo "planning-sync: sidecar push failed (commit is local and safe)" >&2
         exit 1

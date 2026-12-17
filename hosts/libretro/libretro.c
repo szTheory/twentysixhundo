@@ -316,7 +316,7 @@ static void twx_libretro_select_palette(void)
         known = variable.value && strcmp(variable.value, "ntsc") == 0;
         if (!known)
             twx_libretro_emit_message(
-                "twx_palette is unset or unknown; using ntsc.",
+                "twentysixhundo: twx_palette is unset or unknown; using ntsc.",
                 RETRO_LOG_WARN);
     }
     twx_libretro_video_select_palette(TWX_PALETTE_NTSC);
