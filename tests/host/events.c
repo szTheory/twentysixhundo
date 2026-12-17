@@ -161,6 +161,7 @@ static bool expect_resume_refusal(twx_host *h,twx_app *app,const char *title,
     twx_presentation presentation=h->presentation;
     uint64_t cc=h->guest_cc,calls=h->calls,boundaries=h->native_boundaries;
     uint64_t debt=h->debt,remainder=h->remainder,now=h->now_ns,epoch=h->audio_epoch;
+    size_t pcm_count=h->audio_pcm_count;
     bool paused=h->paused,focus=h->focus_lost,clock=h->clock_initialized,stopped=h->stopped;
     float stale_pcm[16]={0};
     RESUME_REQUIRE(SDL_PutAudioStreamData(app->audio,stale_pcm,sizeof stale_pcm),"queue before refused F7");
@@ -180,7 +181,8 @@ static bool expect_resume_refusal(twx_host *h,twx_app *app,const char *title,
     RESUME_REQUIRE(same_input(h->input,input)&&h->guest_cc==cc&&h->calls==calls&&
         h->native_boundaries==boundaries&&h->debt==debt&&h->remainder==remainder&&
         h->now_ns==now&&h->clock_initialized==clock&&h->paused==paused&&
-        h->focus_lost==focus&&h->stopped==stopped&&h->audio_epoch==epoch,
+        h->focus_lost==focus&&h->stopped==stopped&&h->audio_epoch==epoch&&
+        h->audio_pcm_count==pcm_count,
         "refusal preserves host session state");
     RESUME_REQUIRE(!memcmp(&h->presentation,&presentation,sizeof presentation),
         "refusal preserves complete presentation and pending PCM");
@@ -285,8 +287,7 @@ static bool resume_route(twx_host *h,twx_app *app,const char *image,const char *
     RESUME_REQUIRE(SDL_PutAudioStreamData(app->audio,stale_pcm,sizeof stale_pcm),"queue stale audio before F7");
     int queue_before=SDL_GetAudioStreamQueued(app->audio);
     RESUME_REQUIRE(queue_before>0,"stale audio is queued before F7");
-    h->presentation.pcm_count=1;h->presentation.pcm_phase=17;h->presentation.pcm_area=34;
-    h->presentation.previous_x=0.25;h->presentation.previous_z=0.125;
+    h->audio_pcm_count=1;h->audio_float[0]=0.25f;
     h->debt=123;h->remainder=17;h->clock_initialized=true;
     h->now_ns=SDL_GetTicksNS()+UINT64_C(1000000000);
     RESUME_REQUIRE(push(SDL_EVENT_KEY_DOWN,SDL_SCANCODE_SPACE,false)&&twx_sdl_events(h,app,NULL)&&
@@ -301,9 +302,7 @@ static bool resume_route(twx_host *h,twx_app *app,const char *image,const char *
     RESUME_REQUIRE(same_input(h->input,snapshot_input(saved)),"validated saved logical inputs are seeded");
     RESUME_REQUIRE(!memcmp(front,h->presentation.pixels,sizeof front)&&
         h->presentation.frames==front_generation,"complete front frame retained across restore");
-    RESUME_REQUIRE(!h->presentation.pcm_count&&!h->presentation.pcm_phase&&
-        !h->presentation.pcm_area&&!h->presentation.previous_x&&!h->presentation.previous_z,
-        "staged PCM and conversion history cleared");
+    RESUME_REQUIRE(!h->audio_pcm_count,"staged host PCM cleared");
     RESUME_REQUIRE(SDL_GetAudioStreamQueued(app->audio)==0&&app->audio_epoch==h->audio_epoch,
         "audio epoch drains stale SDL queue before future PCM");
     uint64_t baseline_sample=SDL_GetTicksNS();
@@ -392,7 +391,7 @@ static bool legacy_snapshot_resume_route(twx_host *h,twx_app *app,
                   "twentysixhundo — State resumed") ||
            !push(SDL_EVENT_KEY_UP,SDL_SCANCODE_F7,false) ||
            !twx_sdl_events(h,app,NULL) || !snapshot(h,after) ||
-           after[8]!=4u || after[9]!=0u) {
+           after[8]!=5u || after[9]!=0u) {
             return false;
         }
     }
@@ -450,7 +449,7 @@ int main(int argc,char **argv)
     float pcm[16]={0};
     REQUIRE(SDL_PutAudioStreamData(app.audio,pcm,sizeof pcm)&&SDL_GetAudioStreamQueued(app.audio)>0,"dummy audio queue setup");
     REQUIRE(push(SDL_EVENT_KEY_DOWN,SDL_SCANCODE_P,false)&&twx_sdl_events(&h,&app,NULL)&&h.paused,"pause event");
-    REQUIRE(SDL_GetAudioStreamQueued(app.audio)==0&&!h.presentation.pcm_count&&!h.input.joystick_fire,"pause clears stream and host PCM/held");
+    REQUIRE(SDL_GetAudioStreamQueued(app.audio)==0&&!h.audio_pcm_count&&!h.input.joystick_fire,"pause clears stream and host PCM/held");
     REQUIRE(!strcmp(SDL_GetWindowTitle(app.video.window),"twentysixhundo — Paused — press P to resume"),"pause title");
     REQUIRE(SDL_PutAudioStreamData(app.audio,pcm,sizeof pcm),"focus queue setup");
     REQUIRE(push(SDL_EVENT_WINDOW_FOCUS_LOST,0,false)&&twx_sdl_events(&h,&app,NULL),"focus loss event");

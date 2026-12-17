@@ -5,12 +5,14 @@
 #include "rom.h"
 #include "state_file.h"
 #define TWX_HOST_CHUNK 4096u
+#define TWX_HOST_AUDIO_CAPACITY 1024u
 #define TWX_HOST_STATE_SIZE_V1 372u
 #define TWX_HOST_STATE_SIZE_V2 374u
 #define TWX_HOST_STATE_SIZE_V3 386u
 #define TWX_HOST_STATE_SIZE_V4 393u
-#define TWX_HOST_STATE_SIZE_CURRENT TWX_HOST_STATE_SIZE_V4
-#define TWX_HOST_STATE_SIZE_MAX TWX_HOST_STATE_SIZE_V4
+#define TWX_HOST_STATE_SIZE_V5 561u
+#define TWX_HOST_STATE_SIZE_CURRENT TWX_HOST_STATE_SIZE_V5
+#define TWX_HOST_STATE_SIZE_MAX TWX_HOST_STATE_SIZE_V5
 #define TWX_HOST_DIAGNOSTIC_EVENTS 32u
 enum {
     TWX_HOST_STATE_NONE,
@@ -36,6 +38,9 @@ typedef struct twx_host {
     twx_rom_result rom_result;
     twx_status (*load)(twx_machine *,twx_cartridge_id,const uint8_t *,size_t);
     uint64_t audio_epoch;
+    int16_t audio_pcm[TWX_HOST_AUDIO_CAPACITY];
+    float audio_float[TWX_HOST_AUDIO_CAPACITY];
+    size_t audio_pcm_count;
     bool focus_lost, refused, stopped;
     twx_host_error error;
     twx_status (*advance)(twx_machine *,const twx_input *,uint64_t,twx_output_buffers *,twx_advance_result *);

@@ -56,6 +56,7 @@ typedef struct beacon_run {
     uint64_t cue_compare_end;
     uint64_t cue_window_start_units;
     uint64_t cue_window_end_units;
+    uint64_t cue_start_clock;
     size_t cue_captured;
     float cue_samples[MAX_CAPTURED_CUE_SAMPLES];
     twx_beacon_state cue_model;
@@ -610,6 +611,7 @@ static bool configure_cue_capture(beacon_run *run, uint64_t collection_clock)
     run->cue_compare_end = window_end_units / SAMPLE_UNITS;
     run->cue_window_start_units = window_start_units;
     run->cue_window_end_units = window_end_units;
+    run->cue_start_clock = collection_clock;
     if (run->cue_capture_end <= run->cue_capture_first ||
         run->cue_compare_end <= run->cue_compare_first ||
         run->cue_capture_end - run->cue_capture_first > MAX_CAPTURED_CUE_SAMPLES ||
@@ -623,68 +625,248 @@ static bool configure_cue_capture(beacon_run *run, uint64_t collection_clock)
     return true;
 }
 
+/* Independent integer model of the documented core output stage: a 64-phase,
+ * 16-tap Q23 impulse-ring resampler (exact rational accumulator), a Q30
+ * high-pass/DC blocker with pole 1,070,934,451, then nearest rounding and an
+ * int16 clamp. The coefficient table is regenerated here from the documented
+ * Kaiser-beta8 cell-integral recipe with Simpson quadrature and the exact Q23
+ * row-sum correction; nothing is copied from the emulator or from a capture. */
+#define CUE_PHASES 64u
+#define CUE_TAPS 16u
+#define CUE_STEP UINT32_C(528000)
+#define CUE_DENOMINATOR UINT32_C(39375000)
+#define CUE_Q23 INT64_C(8388608)
+#define CUE_Q30 INT64_C(1073741824)
+#define CUE_DC_POLE INT64_C(1070934451)
+#define CUE_LEVEL_GAIN 612
+#define CUE_INTEGRATION_STEPS 2000u
+#define CUE_PI 3.14159265358979323846
+
+typedef struct cue_stage {
+    uint32_t phase;
+    int64_t ring[CUE_TAPS];
+    int64_t dc_previous_input;
+    int64_t dc_previous_output;
+} cue_stage;
+
+static int32_t cue_kernel[CUE_PHASES][CUE_TAPS];
+static bool cue_kernel_ready;
+
+static double cue_bessel_i0(double x)
+{
+    double sum = 1.0;
+    double term = 1.0;
+    unsigned k = 0u;
+    while (k < 200u) {
+        ++k;
+        term *= (x * x) / (4.0 * (double)k * (double)k);
+        sum += term;
+        if (term < 1e-18 * sum) break;
+    }
+    return sum;
+}
+
+static double cue_kernel_integrand(double x)
+{
+    double sinc;
+    double window;
+    if (x < -7.5 || x > 7.5) return 0.0;
+    sinc = x == 0.0 ? 1.0 : sin(CUE_PI * x) / (CUE_PI * x);
+    window = cue_bessel_i0(8.0 * sqrt(1.0 - (x / 7.5) * (x / 7.5))) /
+        cue_bessel_i0(8.0);
+    return sinc * window;
+}
+
+static double cue_kernel_integrate(double a, double b)
+{
+    double h;
+    double sum;
+    unsigned i;
+    if (b <= a) return 0.0;
+    h = (b - a) / (double)CUE_INTEGRATION_STEPS;
+    sum = cue_kernel_integrand(a) + cue_kernel_integrand(b);
+    for (i = 1u; i < CUE_INTEGRATION_STEPS; ++i)
+        sum += (i % 2u != 0u ? 4.0 : 2.0) *
+            cue_kernel_integrand(a + (double)i * h);
+    return sum * h / 3.0;
+}
+
+static void cue_kernel_init(void)
+{
+    unsigned p;
+    unsigned j;
+    if (cue_kernel_ready) return;
+    for (p = 0u; p < CUE_PHASES; ++p) {
+        int64_t sum = 0;
+        for (j = 0u; j < CUE_TAPS; ++j) {
+            const double center = (double)j - 7.0 - (double)p / 64.0;
+            double a = center - 0.5;
+            double b = center + 0.5;
+            if (a < -7.5) a = -7.5;
+            if (b > 7.5) b = 7.5;
+            cue_kernel[p][j] = (int32_t)floor(
+                cue_kernel_integrate(a, b) * (double)CUE_Q23 + 0.5);
+            sum += cue_kernel[p][j];
+        }
+        cue_kernel[p][p < CUE_PHASES / 2u ? 7u : 8u] +=
+            (int32_t)(CUE_Q23 - sum);
+    }
+    cue_kernel_ready = true;
+}
+
+static int64_t cue_round_nearest(int64_t numerator, int64_t denominator)
+{
+    const uint64_t magnitude = numerator < 0
+        ? UINT64_C(0) - (uint64_t)numerator : (uint64_t)numerator;
+    const int64_t rounded = (int64_t)((magnitude + (uint64_t)denominator / 2u) /
+        (uint64_t)denominator);
+    return numerator < 0 ? -rounded : rounded;
+}
+
+static void cue_row(uint32_t phase, int32_t out[CUE_TAPS])
+{
+    const uint64_t numerator = (uint64_t)phase * CUE_PHASES;
+    const uint32_t row = (uint32_t)(numerator / CUE_DENOMINATOR);
+    const uint64_t fraction = numerator % CUE_DENOMINATOR;
+    int64_t sum = 0;
+    unsigned j;
+    for (j = 0u; j < CUE_TAPS; ++j) {
+        const int32_t current = cue_kernel[row][j];
+        const int32_t next = row == CUE_PHASES - 1u
+            ? (j == 0u ? 0 : cue_kernel[0][j - 1u])
+            : cue_kernel[row + 1u][j];
+        out[j] = (int32_t)((int64_t)current + cue_round_nearest(
+            ((int64_t)next - (int64_t)current) * (int64_t)fraction,
+            (int64_t)CUE_DENOMINATOR));
+        sum += out[j];
+    }
+    out[phase < CUE_DENOMINATOR / 2u ? 7u : 8u] +=
+        (int32_t)(CUE_Q23 - sum);
+}
+
+static bool cue_stage_push(cue_stage *stage, uint32_t level, int16_t *sample)
+{
+    int64_t ring_sum = 0;
+    int64_t current;
+    int64_t previous_current;
+    int32_t row[CUE_TAPS];
+    unsigned j;
+    current = (int64_t)level * CUE_LEVEL_GAIN;
+    for (j = 0u; j < CUE_TAPS; ++j) ring_sum += stage->ring[j];
+    previous_current = (stage->dc_previous_input / 128 + ring_sum) >> 23;
+    if (current != previous_current) {
+        const int64_t delta = current - previous_current;
+        cue_row(stage->phase, row);
+        for (j = 0u; j < CUE_TAPS; ++j)
+            stage->ring[j] += delta * (int64_t)row[j];
+    }
+    stage->phase += CUE_STEP;
+    if (stage->phase < CUE_DENOMINATOR) return false;
+    stage->phase -= CUE_DENOMINATOR;
+    {
+        const int64_t integrator =
+            stage->dc_previous_input / 128 + stage->ring[0];
+        int64_t x;
+        int64_t y;
+        int64_t feedback;
+        int64_t pcm;
+        for (j = 0u; j + 1u < CUE_TAPS; ++j)
+            stage->ring[j] = stage->ring[j + 1u];
+        stage->ring[CUE_TAPS - 1u] = 0;
+        x = integrator * 128;
+        feedback = (stage->dc_previous_output / CUE_Q30) * CUE_DC_POLE +
+            ((stage->dc_previous_output % CUE_Q30) * CUE_DC_POLE) / CUE_Q30;
+        y = x - stage->dc_previous_input + feedback;
+        stage->dc_previous_input = x;
+        stage->dc_previous_output = y;
+        pcm = cue_round_nearest(y, CUE_Q30);
+        if (pcm > INT16_MAX) pcm = INT16_MAX;
+        else if (pcm < INT16_MIN) pcm = INT16_MIN;
+        *sample = (int16_t)pcm;
+    }
+    return true;
+}
+
+/* Documented cue level schedule. AUDC0=4/AUDF0=0 are written every frame, so
+ * the pulse register is already in its steady state when the cue begins; only
+ * AUDV0 steps from 0 to 8 at the line-26 h33 write of the cue's first audible
+ * frame. The route model activates the six-frame cue at the collection event,
+ * and the collection frame itself is silent, so the authored steady state
+ * (`twx_beacon_audio_at`) is exact from that write onward. Every earlier
+ * color clock pushed level 0. */
+static uint32_t cue_level_at(const beacon_run *run, uint64_t clock)
+{
+    const uint64_t onset = run->cue_start_clock +
+        UINT64_C(26) * TWX_BEACON_CLOCKS_PER_LINE + UINT64_C(33);
+    if (clock < onset) return 0u;
+    return (uint32_t)twx_beacon_audio_at(&run->cue_model, clock, 0u) +
+        (uint32_t)twx_beacon_audio_at(&run->cue_model, clock, 1u);
+}
+
 static bool verify_submitted_cue(beacon_run *run)
 {
-    uint64_t sample;
-    double previous_x = 0.0;
-    double previous_z = 0.0;
-    double actual_min = DBL_MAX, actual_max = -DBL_MAX;
-    double expected_min = DBL_MAX, expected_max = -DBL_MAX;
+    cue_stage stage;
+    uint64_t clock;
+    uint64_t emitted;
+    uint64_t model_start;
+    float actual_min = FLT_MAX;
+    float actual_max = -FLT_MAX;
+    float expected_min = FLT_MAX;
+    float expected_max = -FLT_MAX;
     size_t compared = 0u;
     if (!run->cue_configured || run->cue_captured !=
         run->cue_capture_end - run->cue_capture_first || run->cue_captured == 0u) {
         return route_fail(run, "MISSING_OUTPUT", "collection cue",
                           "bounded cue PCM was not captured contiguously before SDL submission");
     }
-    for (sample = run->cue_capture_first; sample < run->cue_capture_end; ++sample) {
-        const uint64_t begin = sample * SAMPLE_UNITS;
-        const uint64_t end = begin + SAMPLE_UNITS;
-        uint64_t raw = begin / CLOCK_UNITS;
-        const uint64_t raw_end = ceil_div(end, CLOCK_UNITS);
-        uint64_t area = 0u;
-        double x, z, expected, tolerance;
-        const size_t offset = (size_t)(sample - run->cue_capture_first);
-        while (raw < raw_end) {
-            const uint64_t raw_begin = raw * CLOCK_UNITS;
-            const uint64_t raw_end_units = raw_begin + CLOCK_UNITS;
-            const uint64_t overlap_begin = raw_begin > begin ? raw_begin : begin;
-            const uint64_t overlap_end = raw_end_units < end ? raw_end_units : end;
-            const uint8_t channel0 = twx_beacon_audio_at(&run->cue_model, raw, 0u);
-            const uint8_t channel1 = twx_beacon_audio_at(&run->cue_model, raw, 1u);
-            area += (overlap_end - overlap_begin) * (channel0 + channel1);
-            ++raw;
-        }
-        x = (double)area / (30.0 * (double)SAMPLE_UNITS);
-        z = x - previous_x + 0.995 * previous_z;
-        previous_x = x;
-        previous_z = z;
-        if (z > 1.0) z = 1.0;
-        if (z < -1.0) z = -1.0;
-        expected = (double)(float)(0.5 * z);
-        if (run->fault == BEACON_FAULT_WRONG_AUDIO &&
-            sample == run->cue_compare_first) {
-            /* Valid PCM differs from the model by at most 1; tolerance is <= 2. */
-            expected += 4.0;
-        }
-        if (cue_sample_interval_is_within_window(sample,
-                run->cue_window_start_units, run->cue_window_end_units)) {
-            const uint64_t n = sample - run->cue_capture_first + 1u;
-            const double actual = run->cue_samples[offset];
-            tolerance = 2.0 * pow(0.995, (double)(n - 1u)) + 2.0 * FLT_EPSILON;
-            if (fabs(actual - expected) > tolerance) {
+    cue_kernel_init();
+    /* Start at the first cue write. Every earlier color clock pushed level 0,
+     * so the persistent ring and DC words are zero there and only the exact
+     * rational phase carries in. */
+    model_start = run->cue_start_clock +
+        UINT64_C(26) * TWX_BEACON_CLOCKS_PER_LINE + UINT64_C(33);
+    memset(&stage, 0, sizeof stage);
+    stage.phase = (uint32_t)((model_start * CUE_STEP) % CUE_DENOMINATOR);
+    emitted = model_start * CUE_STEP / CUE_DENOMINATOR;
+    for (clock = model_start; emitted < run->cue_capture_end; ++clock) {
+        int16_t sample;
+        const uint32_t level = cue_level_at(run, clock);
+        if (!cue_stage_push(&stage, level, &sample)) continue;
+        {
+            const uint64_t index = emitted++;
+            const size_t offset = (size_t)(index - run->cue_capture_first);
+            float actual;
+            int actual_lsb;
+            if (index < run->cue_capture_first || index >= run->cue_capture_end)
+                continue;
+            if (run->fault == BEACON_FAULT_WRONG_AUDIO &&
+                index == run->cue_compare_first) {
+                /* The control perturbs exactly one compared sample by 64 LSB,
+                 * far beyond the one-LSB model resolution, so it rejects. */
+                sample = (int16_t)(sample + 64);
+            }
+            if (!cue_sample_interval_is_within_window(index,
+                    run->cue_window_start_units, run->cue_window_end_units))
+                continue;
+            actual = run->cue_samples[offset];
+            actual_lsb = (int)(actual * 32768.0f);
+            if (actual_lsb < (int)sample - 1 || actual_lsb > (int)sample + 1) {
                 return route_fail(run, "PCM_MISMATCH", "fourth-frame cue",
-                                  "submitted sample index=%" PRIu64 " differs from independent interval/filter model",
-                                  sample);
+                                  "submitted sample index=%" PRIu64
+                                  " differs from independent interval/filter model",
+                                  index);
             }
             if (actual < actual_min) actual_min = actual;
             if (actual > actual_max) actual_max = actual;
-            if (expected < expected_min) expected_min = expected;
-            if (expected > expected_max) expected_max = expected;
+            if ((float)sample / 32768.0f < expected_min)
+                expected_min = (float)sample / 32768.0f;
+            if ((float)sample / 32768.0f > expected_max)
+                expected_max = (float)sample / 32768.0f;
             ++compared;
         }
     }
-    if (compared == 0u || actual_max - actual_min < 0.0001 ||
-        expected_max - expected_min < 0.0001) {
+    if (compared == 0u || actual_max - actual_min < 0.0001f ||
+        expected_max - expected_min < 0.0001f) {
         return route_fail(run, "PCM_MISMATCH", "fourth-frame cue",
                           "independently matched submitted cue has no observed waveform variation");
     }

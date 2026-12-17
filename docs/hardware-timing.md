@@ -86,83 +86,166 @@ register value while HBLANK remains set.
 
 ## Selected raw-audio model
 
-This two-channel deterministic digital model combines the documented
-AUDC/AUDF/AUDV fields with a 114-color-clock reference phase. Atari documents
-AUDC modes 1, 4, and 8 as polynomial, pure-tone, and noise selections, AUDF as
-a five-bit divider, and AUDV as a four-bit volume code ([Stella Programmer's
-Guide, pp. 43–45](https://www.ataricompendium.com/archives/documents/tech_docs/2600_Stella_Guide_12-3-79_reformatted.pdf)).
-The selected deterministic sequences follow the published right-shift,
-low-bit-output recurrences and all-ones starts ([Atari 2600 specifications,
-polynomial formulas](https://www.astro.physik.uni-potsdam.de/~mwendt/2600scene/specs.html)).
-Cadence, initial phase, and seeds are emulator policy, not a measurement of a
-specific TIA revision.
+This two-channel deterministic digital model runs the documented 16-control
+TIA audio generator. Atari documents the sixteen AUDC waveform families, AUDF
+as a five-bit divider and AUDV as a four-bit volume code ([Stella Programmer's
+Guide, pp. 27-28 and 43](https://www.ataricompendium.com/archives/documents/tech_docs/2600_Stella_Guide_12-3-79_reformatted.pdf)).
+The generator follows the documented 456-master-tick horizontal epoch and the
+published functional recurrence; the epoch alignment, register latch and
+emitted level are emulator policy, not a measurement of a specific TIA
+revision.
+
+One master tick is half a color clock, so the 456-tick horizontal epoch is the
+228-color-clock line. Audio phase A occurs at color clocks 0 and 72, and phase
+B at 32 and 144. The spacing between enabled B events therefore alternates 112
+and 116 color clocks. That alternation is the observable signature of the
+documented epoch: a uniform 114-clock reference matches its average but not
+its sample positions.
 
 At native create, reset, and accepted cartridge replacement, both channels
-restart with pending and effective AUDC/AUDF/AUDV values zero, a zero divider,
-a low output, and the shared reference phase positioned so its first edge
-occurs after 114 guest color clocks. On the Color profile each channel's
-poly4/poly9 registers start at `0x0f`/`0x1ff`. Reference edges then remain at
-guest-clock boundaries 114, 228, 342, and so on. A write updates that
-channel's masked pending value (AUDC/AUDV: four bits; AUDF: five bits).
-Pending values become effective at the next reference edge; writes do not
-restart or shift the reference phase.
+restart at the documented zero start: pending and effective AUDC/AUDF/AUDV
+zero, divider count zero, noise and pulse registers zero, and the gate and
+reset latches clear. The A/B phase is derived from the serialized horizontal
+clock rather than stored, so no new state is introduced.
 
-At each reference edge, first latch pending registers. For mode 4, a zero
-divider toggles the output and reloads from effective AUDF; otherwise the
-divider decrements. With AUDF `f`, transitions are `114 × (f + 1)` clocks
-apart, so AUDF 31 produces 3,648-clock transitions and a 7,296-clock full
-period. For Color mode 1, the low bit of the retained four-bit state is the
-edge output, then the state shifts right with bit 1 XOR bit 0 entering bit 3.
-Mode 8 uses the same convention with the nine-bit state and bit 4 XOR bit 0
-entering bit 8. Each polynomial advances when its selected mode's divider
-expires; the inactive polynomial retains its state. Mode switches preserve
-both polynomial states and the channel divider. AUDF `f` advances a selected
-polynomial every `114 × (f + 1)` clocks; the selected recurrences have 15- and
-511-step output periods. AUDV zero mutes the reported level without stopping
-mode 1/8 polynomial progression or mode 4's oscillator/divider.
+A write updates the channel's masked pending value (AUDC/AUDV: four bits;
+AUDF: five bits). The latch is split by phase as documented: AUDC and AUDF
+become effective at the next A phase, while AUDV is read live for the level
+and takes effect immediately. A write between A and B can therefore change the
+level and the B pulse feedback without moving the gate captured at A.
 
-The Diagnostic profile accepts mode 4 plus silent mode-0/zero-volume startup.
-The Color profile also accepts modes 1 and 8. At mode 0 with zero volume, the
-channel remains silent and holds its waveform and divider while reference
-phase continues. Mode 0 with nonzero volume and controls outside the selected
-profile's supported modes stop execution at the next reference edge. The
-scheduler returns the already consumed prefix, including samples emitted
-before that edge, and does not run a later CPU bus operation after the
-unsupported TIA edge. Unsupported state remains latched until native restart
-or accepted cartridge replacement.
+At each A phase the channel first latches pending AUDC/AUDF, then runs the
+compare-first divider: when the five-bit counter equals effective AUDF the
+counter clears and sets the B-enable latch; otherwise it increments modulo 32
+and clears that latch. Only an enabled B shifts the registers. The
+compare-first order makes AUDF code 0 a divide-by-1 and reproduces the
+documented AUDF 20-to-5 example, where the next enabled step is delayed by 26
+audio clocks including the wrap through 31.
+
+At an enabled B phase the generator computes the noise and pulse inputs from
+the pre-shift registers and the effective AUDC, then shifts the five-stage
+noise register and, when the captured gate is set, the four-stage pulse
+register. The reported output bit is the pulse register's top stage. The
+sixteen controls differ only in the gate and input selection, so every legal
+AUDC value runs the same recurrence.
+
+The emitted level is zero when `effective_control == 0` or
+`pending_volume == 0`; otherwise it is the four-bit volume multiplied by the
+pulse register's top bit. Mode 0 is silent at any volume, and volume 0 mutes
+any mode without stopping the generator. A legal AUDC value never stops
+execution; `TWX_STOP_UNSUPPORTED_EXECUTION` remains reserved for CPU faults.
+
+The documented sixteen-row zero-start table is the oracle: from an all-zero
+start with AUDF 0, sample the top pulse bit after each complete enabled A/B
+pair. AUDF multiplies a settled minimal period and its ones count by
+`AUDF + 1`, and the documented frequency relation is
+`31,399.52 / ((AUDF + 1) × period)` Hz. Controls 2, 6, 10 and 14 stay low for
+more than forty steps, so a mode sweep must run long enough to observe them.
+
+The tick order is capture the sample at the current color clock, then increment
+guest time and run the TIA tick. An event at horizontal clock `H` executes
+during the tick that sets `H` and is visible in sample index `H` of that line.
+Because the machine starts at horizontal clock 0 and the first tick advances
+to 1, the line-0 A at horizontal clock 0 is not processed; the first processed
+A is the one at horizontal clock 72. That is a startup convention, not a
+recurrence difference, and the independent model applies the same skip.
 
 Samples are emitted before the TIA tick for their guest clock. Therefore a
-waveform change performed by a reference-edge tick is observable in the next
-sample, and an edge's post-tick level must not be mislabeled as the sample at
-that same index. First transition expectations are derived from each authored
-guest's actual CPU bus-write clocks, the next-reference-edge latch rule, the
-counter initialization and this sample-before-tick order. They are written in
-the fixture oracle only after that independent schedule has been worked out.
+waveform change performed by an audio tick is observable in the next sample,
+and an event's post-tick level must not be mislabeled as the sample at that
+same index. First transition expectations are derived from each authored
+guest's actual CPU bus-write clocks, the A/B latch rule, the zero start and
+this sample-before-tick order. They are written in the fixture oracle only
+after that independent schedule has been worked out.
+
+The control-12 divergence stays visible. The documented reading lists `$C` and
+`$D` as "div 6: pure tone"; under the documented recurrence they produce a
+period-6, 50%-duty pattern with three leading zero outputs from a zero start,
+which is what this model implements. Stella's silicon-level core instead takes
+the same pulse-counter feedback path for controls 12-15, places its divider and
+counter phases at different color clocks, and applies register setters
+immediately. The documented table, not a captured trace, is the oracle, so the
+divergence is recorded rather than hidden.
 
 For the two authored audio layouts, the source schedule is: both begin after
 the seven-cycle reset sequence (21 color clocks), then write their public RAM
 marker and COLUBK color before the audio sequence. The base guest's AUDC0,
 AUDF0, and AUDV0 bus writes complete at clocks 66, 81, and 96; its AUDF1 write
-completes at 111. AUDC1/AUDV1 complete at 132/147, after the edge at 114.
-Thus edge 114 starts channel 0 high, while channel 1 remains in silent mode-0
-startup; edge 228 starts channel 1 high. The first sampled high levels are
-indices 114 and 228 respectively.
+completes at 111, and one NOP puts AUDC1/AUDV1 at 132/147. The A at clock 72
+latches AUDC0=4 while AUDF is still 0 and the B at 144 shifts the pulse
+register; AUDF 31 latches at the next A (clock 228) for every channel. Under
+the documented zero start all four first-high anchors converge at sample index
+11088. The variant inserts three NOPs before the channel-0 setup, so
+AUDC0/AUDF0/AUDV0 complete at 84/99/114 and channel 1's AUDC1/AUDV1 at
+240/255; the pre-latch zero start keeps the same 11088 anchor. Both guests then
+turn channel 0 volume off with a store completing at 18504 and restore it at
+19503, inside the second high half-period `[18384, 22032)` of the AUDF-31
+schedule; under sample-before-tick the first affected samples are 18504 and
+19503. These clocks follow the authored instruction cycle counts, the 3:1
+guest/CPU ratio, and sample-before-tick-before-CPU-commit order. They are model-derived expectations, not hardware measurements.
 
-The variant inserts three two-cycle NOPs before the channel-0 setup. AUDC0 and
-AUDF0 complete at 84 and 99, while the AUDV0 write completes at clock 114,
-after that clock's TIA reference tick. At edge 114 the mode-4/AUDF31 oscillator
-therefore toggles high with volume still zero; edge 228 applies volume 15, so
-the first sampled nonzero channel-0 level is index 228. Its oscillator has
-continued while muted. Channel 1's AUDF1 write completes at 129; sixteen
-two-cycle NOPs leave AUDC1/AUDV1 writes after edge 228 (240/255), so channel 1
-starts high at edge 342 and first appears high at sample index 342. These
-clocks follow the authored instruction cycle counts, 3:1 guest/CPU ratio, and
-sample-before-TIA-tick-before-CPU-commit order. They are model-derived
-expectations, not hardware measurements.
+Both profiles run this one generator. The Diagnostic profile's verified claim
+is the mode-4 tone plus the silent mode-0 and zero-volume startup; the Color
+profile carries the same generator with its deterministic legacy poly seeds
+retained as compatibility state. Analog filtering, channel mixing, host rate
+resampling, and audible sound remain outside the supported claim; the integer
+output stage below is a documented digital band-limiting and gain policy, not
+an analog or audible-sound claim.
 
-Only mode 4 and the narrowly defined silent startup are accepted by this
-diagnostic. Noise sequences, other AUDC modes, analog filtering/gain, channel
-mixing and host-rate resampling are outside the supported claim.
+## Band-limited integer output stage
+
+Phase 39 adds a core-owned, integer-only band-limited output stage after the
+documented audio generator. It is the only audio path in the tree: the SDL3
+host scales the produced int16 samples once to float32 for its device buffer,
+and the libretro adapter duplicates the same int16 samples into both stereo
+channels. Neither host resamples, filters or converts the core stream a second
+time. The stage state is exactly the frozen format-5 Group B record at bytes
+405-560; no wire field, offset or extent changed.
+
+The exact-rational accumulator advances by 528,000 units per color clock and
+wraps at the 39,375,000-unit output-sample denominator, so the output rate is
+48,000 Hz at the selected NTSC color-clock rate. The reduced ratio is 176/13,125
+and at most one sample is emitted per color clock. The 64 phases and 16 taps
+select a Kaiser-beta8 windowed-sinc kernel whose cells are integrated from the
+documented recipe and rounded to Q23 (8,388,608); every row is corrected to sum
+exactly to Q23. The runtime row interpolates between adjacent phases and applies
+the same exact row-sum correction.
+
+Each level change adds its delta times the current row to the 16-slot impulse
+ring. The stage derives its previous level and integrator from the ring and the
+stored DC input word instead of serializing either value:
+`previous_current = (dc_previous_input / 128 + sum(filter_history)) >> 23`.
+Because each delta adds `delta * 8,388,608` in total, that identity is exact and
+the frozen 16-slot history fully determines the next output.
+
+Emission shifts the ring, forms `x = integrator * 128` in Q30 and applies the
+high-pass/DC blocker with pole 1,070,934,451 (Q30, about 20 Hz at 48 kHz). The
+feedback product is evaluated as a quotient and remainder:
+`(y / 2^30) * R + ((y % 2^30) * R) / 2^30`, which keeps every intermediate
+product below 2^60 and fits int64. The output is `y / 2^30` rounded to nearest
+with ties away from zero, then clamped to int16.
+
+The level sum is 0..30. A gain of 612 makes the maximum current 18,360. The
+worst-case 16-tap/64-phase reconstruction plus one PCM LSB is 29,203.28, below
+the 29,203.62 -1 dBFS bound, so normal TIA operation never clips and the
+pre-clamp clip count stays zero. A synthetic level above the guest range moves
+the peak and count, which the clip-control lane requires.
+
+The spectral acceptance lane drives an authored 1 kHz square wave through the
+real stage and judges a 65,536-sample Blackman-Harris window with a Goertzel
+recurrence over every alias fold strictly below 16,000 Hz. The documented limit
+is -80 dB; the measured worst case is -95.049 dB at 1005.973 Hz. A
+nearest-sample bypass that picks the level at
+`round(j * 39,375,000 / 528,000)` and applies the same blocker and gain fails
+the same judge at -30.371 dB, and an injected spur 10 dB above the limit fails
+at -69.459 dB, so the acceptance is not vacuous. The libretro lanes report 768
+to 824 samples per publishing call and a nominal mean of 801.031314 at the
+48000 Hz output rate.
+
+The stage advances once per color clock whether or not audio capture was
+requested; only the per-call PCM scratch count resets. The persistent phase,
+ring, DC words and counters survive pause, focus loss, reset and cartridge
+replacement and are the format-5 Group B state.
 
 ## Selected Color picture compositor
 

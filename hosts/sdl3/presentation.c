@@ -1,24 +1,66 @@
 #include "presentation.h"
 #include <string.h>
-#include <math.h>
+
+/* The exact NTSC video contract: one color clock over a 262-line x 228-clock
+ * frame, and a 4:3 display aspect. These asserts pin the rationals to the
+ * crop and blanking policy declared in presentation.h. */
+_Static_assert(TWX_NTSC_FRAME_RATE_DEN ==
+               TWX_NTSC_FRAME_LINES * TWX_NTSC_COLOR_CLOCKS_PER_LINE,
+               "the frame denominator is 262 * 228");
+_Static_assert(TWX_PRESENTATION_CROP_WIDTH + TWX_PRESENTATION_HBLANK_CLOCKS ==
+               TWX_NTSC_COLOR_CLOCKS_PER_LINE,
+               "the crop plus HBLANK is one line");
+_Static_assert(TWX_DISPLAY_ASPECT_NUM * 480u ==
+               TWX_DISPLAY_ASPECT_DEN * 640u,
+               "640x480 is the 4:3 logical area");
+_Static_assert(TWX_PRESENTATION_CROP_WIDTH == TWX_HOST_WIDTH,
+               "the crop width is the host width");
+_Static_assert(TWX_PRESENTATION_CROP_HEIGHT == TWX_HOST_HEIGHT,
+               "the crop height is the host height");
+
+/* The frozen 128-entry presentation palette. This is the project-authored
+ * 16-hue x 8-luminance derivation, not a copied third-party table: for code
+ * `hue * 8 + luma`, each channel is clamp(32 * luma + offset[hue][channel]).
+ * The 16x3 offsets are:
+ *   {0,0,0}, {48,16,-64}, {64,-8,-56}, {64,-32,-32},
+ *   {64,-40,16}, {48,-48,48}, {16,-40,64}, {-16,-24,64},
+ *   {-48,-8,64}, {-64,16,64}, {-64,32,32}, {-48,48,0},
+ *   {-32,48,-32}, {-16,48,-48}, {0,40,-64}, {16,32,-64}
+ * The table is non-injective (124 distinct values): codes 16/24, 56/64 and
+ * 88/96/104 collide, so a native-index plane is required for machine evidence.
+ * The documented derivation lives in docs/video-presentation.md. */
+static const uint32_t twx_palette_table[128] = {
+    0xff000000u, 0xff202020u, 0xff404040u, 0xff606060u, 0xff808080u, 0xffa0a0a0u, 0xffc0c0c0u, 0xffe0e0e0u,
+    0xff301000u, 0xff503000u, 0xff705000u, 0xff907020u, 0xffb09040u, 0xffd0b060u, 0xfff0d080u, 0xfffff0a0u,
+    0xff400000u, 0xff601800u, 0xff803808u, 0xffa05828u, 0xffc07848u, 0xffe09868u, 0xffffb888u, 0xffffd8a8u,
+    0xff400000u, 0xff600000u, 0xff802020u, 0xffa04040u, 0xffc06060u, 0xffe08080u, 0xffffa0a0u, 0xffffc0c0u,
+    0xff400010u, 0xff600030u, 0xff801850u, 0xffa03870u, 0xffc05890u, 0xffe078b0u, 0xffff98d0u, 0xffffb8f0u,
+    0xff300030u, 0xff500050u, 0xff701070u, 0xff903090u, 0xffb050b0u, 0xffd070d0u, 0xfff090f0u, 0xffffb0ffu,
+    0xff100040u, 0xff300060u, 0xff501880u, 0xff7038a0u, 0xff9058c0u, 0xffb078e0u, 0xffd098ffu, 0xfff0b8ffu,
+    0xff000040u, 0xff100860u, 0xff302880u, 0xff5048a0u, 0xff7068c0u, 0xff9088e0u, 0xffb0a8ffu, 0xffd0c8ffu,
+    0xff000040u, 0xff001860u, 0xff103880u, 0xff3058a0u, 0xff5078c0u, 0xff7098e0u, 0xff90b8ffu, 0xffb0d8ffu,
+    0xff001040u, 0xff003060u, 0xff005080u, 0xff2070a0u, 0xff4090c0u, 0xff60b0e0u, 0xff80d0ffu, 0xffa0f0ffu,
+    0xff002020u, 0xff004040u, 0xff006060u, 0xff208080u, 0xff40a0a0u, 0xff60c0c0u, 0xff80e0e0u, 0xffa0ffffu,
+    0xff003000u, 0xff005020u, 0xff107040u, 0xff309060u, 0xff50b080u, 0xff70d0a0u, 0xff90f0c0u, 0xffb0ffe0u,
+    0xff003000u, 0xff005000u, 0xff207020u, 0xff409040u, 0xff60b060u, 0xff80d080u, 0xffa0f0a0u, 0xffc0ffc0u,
+    0xff003000u, 0xff105000u, 0xff307010u, 0xff509030u, 0xff70b050u, 0xff90d070u, 0xffb0f090u, 0xffd0ffb0u,
+    0xff002800u, 0xff204800u, 0xff406800u, 0xff608820u, 0xff80a840u, 0xffa0c860u, 0xffc0e880u, 0xffe0ffa0u,
+    0xff102000u, 0xff304000u, 0xff506000u, 0xff708020u, 0xff90a040u, 0xffb0c060u, 0xffd0e080u, 0xfff0ffa0u
+};
 
 uint32_t twx_palette(uint8_t code)
 {
-    static const int offsets[16][3] = {
-        {0,0,0}, {48,16,-64}, {64,-8,-56}, {64,-32,-32},
-        {64,-40,16}, {48,-48,48}, {16,-40,64}, {-16,-24,64},
-        {-48,-8,64}, {-64,16,64}, {-64,32,32}, {-48,48,0},
-        {-32,48,-32}, {-16,48,-48}, {0,40,-64}, {16,32,-64}
-    };
     if (code >= 128) return 0;
-    uint32_t pixel = 0xff000000u;
-    for (unsigned c = 0; c < 3; ++c) {
-        int value = 32 * (code & 7) + offsets[code >> 3][c];
-        if (value < 0) value = 0;
-        if (value > 255) value = 255;
-        pixel |= (uint32_t)value << (16 - 8*c);
-    }
-    return pixel;
+    return twx_palette_table[code];
+}
+
+void twx_presentation_select_palette(twx_presentation *p, twx_palette_id id)
+{
+    /* Presentation-only: reject ids outside the fixed allowlist, keep the
+     * prior selection, and rebuild palette[] on the next consume. */
+    if (!p || (unsigned)id > TWX_PALETTE_TEST_ALT) return;
+    p->palette_id = (uint8_t)id;
+    p->palette_ready = false;
 }
 void twx_presentation_reset(twx_presentation *p)
 {
@@ -37,55 +79,24 @@ bool twx_presentation_copy(const twx_presentation *p, void *pixels, size_t exten
         memcpy((unsigned char *)pixels + y * pitch, p->pixels + y * TWX_HOST_WIDTH, row);
     return true;
 }
-void twx_pcm_reset(twx_presentation *p)
-{
-    p->pcm_phase = p->pcm_area = 0; p->pcm_count = 0;
-    p->previous_x = p->previous_z = 0;
-}
-static void pcm_sample(twx_presentation *p, unsigned sum,float *output,size_t *written)
-{
-    uint64_t remaining = 528000;
-    while (remaining) {
-        uint64_t weight = 39375000 - p->pcm_phase;
-        if (weight > remaining) weight = remaining;
-        p->pcm_area += sum * weight; p->pcm_phase += weight; remaining -= weight;
-        if (p->pcm_phase == 39375000) {
-            double x = (double)p->pcm_area / (30.0 * 39375000.0);
-            double z = x - p->previous_x + 0.995 * p->previous_z;
-            p->previous_x = x; p->previous_z = z;
-            if (z < -1) z = -1;
-            if (z > 1) z = 1;
-            output[(*written)++] = (float)(0.5 * z);
-            p->pcm_area = p->pcm_phase = 0;
-        }
-    }
-}
-bool twx_pcm_convert(twx_presentation *p,const twx_av_sample *s,size_t count,
-    float *output,size_t capacity,size_t *written)
-{
-    if(!p || !s || !count || count>4096 || !output || !written ||
-        p->pcm_phase>=39375000 || p->pcm_area>30*p->pcm_phase ||
-        !isfinite(p->previous_x) || !isfinite(p->previous_z)) return false;
-    const size_t needed=(size_t)((p->pcm_phase+count*UINT64_C(528000))/39375000);
-    if(capacity<needed) return false;
-    for(size_t i=0;i<count;++i)
-        if(s[i].audio_channel_0>15 || s[i].audio_channel_1>15) return false;
-    *written=0;
-    for(size_t i=0;i<count;++i)
-        pcm_sample(p,s[i].audio_channel_0+s[i].audio_channel_1,output,written);
-    return true;
-}
 bool twx_presentation_consume(twx_presentation *p, const twx_av_sample *s, size_t count)
 {
-    /* The producer's fixed scratch span bounds PCM and avoids size arithmetic
-     * on untrusted extents. Validate every field before mutating any state. */
+    /* Video assembly only. Validate every field of the bounded producer span
+     * before mutating any state; audio is the core accessor's int16 stream. */
     if (!p || !s || !count || count > 4096) return false;
     for (size_t i = 0; i < count; ++i)
         if (s[i].color_code >= 128 || s[i].audio_channel_0 > 15 ||
             s[i].audio_channel_1 > 15 || (s[i].video_flags & ~7u)) return false;
-    if(!twx_pcm_convert(p,s,count,p->pcm,64,&p->pcm_count)) return false;
     if (!p->palette_ready) {
-        for (unsigned c = 0; c < 128; ++c) p->palette[c] = twx_palette((uint8_t)c);
+        for (unsigned c = 0; c < 128; ++c) {
+            uint32_t v = twx_palette((uint8_t)c);
+            /* TWX_PALETTE_TEST_ALT swaps red and blue per entry; alpha and
+             * green are unchanged, so only the presented RGB can differ. */
+            if (p->palette_id == TWX_PALETTE_TEST_ALT)
+                v = (v & 0xff00ff00u) | ((v & 0x00ff0000u) >> 16) |
+                    ((v & 0x000000ffu) << 16);
+            p->palette[c] = v;
+        }
         p->palette_ready = true;
     }
     for (size_t i = 0; i < count; ++i) {
@@ -111,7 +122,9 @@ bool twx_presentation_consume(twx_presentation *p, const twx_av_sample *s, size_
             if (p->previous_sync && !sync) {
                 if (p->high_lines >= 3) {
                     if (p->anchored && p->row >= 230 && p->row <= 320 && p->written == 160 * 192) {
-                        memcpy(p->pixels, p->working, sizeof(p->pixels)); ++p->frames;
+                        memcpy(p->pixels, p->working, sizeof(p->pixels));
+                        memcpy(p->codes, p->working_codes, sizeof(p->codes));
+                        ++p->frames;
                     }
                     ++p->boundaries; p->anchored = true; p->row = 0;
                     p->written = 0; p->clocks_since_sync = p->h;
@@ -119,8 +132,10 @@ bool twx_presentation_consume(twx_presentation *p, const twx_av_sample *s, size_
                 p->high_lines = 0;
             }
             if (p->anchored && p->row >= 38 && p->row < 230 && p->h >= 68) {
-                p->working[(p->row - 38) * 160 + p->h - 68] =
+                const unsigned at = (p->row - 38) * 160 + p->h - 68;
+                p->working[at] =
                     s[i].video_flags ? 0xff000000u : p->palette[s[i].color_code];
+                p->working_codes[at] = s[i].color_code;
                 ++p->written;
             }
             if (++p->h == 228) { p->h = 0; p->line_combed = false; if (p->anchored) ++p->row; }

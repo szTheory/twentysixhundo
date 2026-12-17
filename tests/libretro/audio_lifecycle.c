@@ -11,11 +11,11 @@
  *
  * Every cleared-state proof is exact and against a freshly created reference:
  * the same authored "audio-probe" guest (AUDC0=4, AUDF0=31, AUDV0=15) is run
- * through a live lockstep reference (its own twx_machine plus twx_presentation,
- * the adapter's 4096-by-32 chunk loop and the same libm-free v*32767
- * conversion), and the module's first post-lifecycle batch must equal the
- * fresh reference's first publishing batch value for value with no tolerance.
- * No captured emulator PCM is stored as the expected audio.
+ * through a live lockstep reference (its own twx_machine, twx_presentation
+ * frame counters, the adapter's 228-by-352 chunk loop and the core int16
+ * accessor), and the module's first post-lifecycle batch must equal the fresh
+ * reference's first publishing batch value for value with no tolerance. No
+ * captured emulator PCM is stored as the expected audio.
  *
  * The stop phase uses the authored "frame-stall" guest (a guest that consumes
  * clocks but never writes VSYNC), which drives the adapter into its bounded
@@ -41,8 +41,8 @@
 #define TWX_MAX_CHUNKS TWX_LIBRETRO_MAX_CHUNKS
 
 /* A call publishes at most one frame and a non-publishing span is bounded by
- * the presentation's 72,960-clock refusal, so 1024 mono floats (the adapter's
- * own accumulator capacity) always cover one reference call. */
+ * the presentation's 72,960-clock refusal, so 1024 mono int16 samples (the
+ * adapter's own accumulator capacity) always cover one reference call. */
 #define TWX_LIFECYCLE_CALL_FRAMES TWX_LIBRETRO_AUDIO_CAPACITY
 
 /* Generous call cap: the initial phase drives two publications and each
@@ -63,11 +63,13 @@
 
 typedef struct twx_lifecycle_reference {
     twx_machine *machine;
+    /* The presentation supplies only the frame and boundary counters that end
+     * a call; its retired float PCM is never read. */
     twx_presentation presentation;
     uint64_t native_boundaries;
-    /* The mono floats this one call produced, accumulated across its chunks
-     * exactly as the adapter accumulates them. */
-    float call_pcm[TWX_LIFECYCLE_CALL_FRAMES];
+    /* The mono int16 samples this one call produced, accumulated across its
+     * chunks exactly as the adapter accumulates them. */
+    int16_t call_pcm[TWX_LIFECYCLE_CALL_FRAMES];
     size_t call_pcm_count;
 } twx_lifecycle_reference;
 
@@ -90,8 +92,9 @@ static void reference_destroy(twx_lifecycle_reference *ref)
     ref->machine = NULL;
 }
 
-/* Advance the reference by one 4096-clock chunk, feed the raw span to its own
- * presentation and append exactly the floats that consume wrote. */
+/* Advance the reference by one 228-clock chunk, feed the raw span to its own
+ * presentation and append exactly the int16 samples the core accessor produced
+ * for that chunk. */
 static void reference_chunk(twx_lifecycle_reference *ref)
 {
     twx_av_sample samples[TWX_CHUNK];
@@ -111,19 +114,23 @@ static void reference_chunk(twx_lifecycle_reference *ref)
         "reference advance failed");
     ref->native_boundaries += result.observed_frame_boundaries;
     if (result.samples_written != 0u) {
-        size_t count;
+        int16_t pcm[TWX_LIBRETRO_AUDIO_SCRATCH_MAX];
+        size_t count = 0u;
 
         twx_harness_require(
             twx_presentation_consume(&ref->presentation, samples,
                 result.samples_written),
             "reference presentation refused a span");
-        count = ref->presentation.pcm_count;
+        twx_harness_require(
+            twx_machine_audio_read(ref->machine, pcm,
+                TWX_LIBRETRO_AUDIO_SCRATCH_MAX, &count, NULL) == TWX_OK,
+            "reference accessor refused a span");
         twx_harness_require(
             count <= TWX_LIFECYCLE_CALL_FRAMES - ref->call_pcm_count,
             "reference PCM capture overflow");
         if (count != 0u)
-            memcpy(ref->call_pcm + ref->call_pcm_count, ref->presentation.pcm,
-                count * sizeof(float));
+            memcpy(ref->call_pcm + ref->call_pcm_count, pcm,
+                count * sizeof(int16_t));
         ref->call_pcm_count += count;
     }
 }
@@ -148,48 +155,9 @@ static void reference_run(twx_lifecycle_reference *ref)
     }
 }
 
-/* The same libm-free round-to-nearest conversion the adapter uses, so the
- * reference and the module share one scale. */
-static int16_t lane_int16(float value)
-{
-    int32_t rounded;
-
-    /* The presentation emits 0.5*z with z clamped to [-1,1], so value is in
-     * [-0.5, 0.5]. The negated comparisons also replace a non-finite value
-     * before the integer cast, which would otherwise be undefined behavior. */
-    if (!(value > -0.5f))
-        value = -0.5f;
-    if (!(value < 0.5f))
-        value = 0.5f;
-    rounded = (int32_t)(value * 32767.0f + (value >= 0.0f ? 0.5f : -0.5f));
-    if (rounded < -32768)
-        rounded = -32768;
-    if (rounded > 32767)
-        rounded = 32767;
-    return (int16_t)rounded;
-}
-
-/* Convert the reference's per-call floats into the mono int16 stream and
- * reject any value outside the SDL3 host's [-0.5, 0.5] contract. */
-static size_t convert_call(const twx_lifecycle_reference *ref, int16_t *out,
-                           size_t capacity)
-{
-    size_t i;
-
-    twx_harness_require(ref->call_pcm_count <= capacity,
-        "the reference call exceeds the lane buffer");
-    for (i = 0; i < ref->call_pcm_count; ++i) {
-        twx_harness_require(
-            ref->call_pcm[i] >= -0.5f && ref->call_pcm[i] <= 0.5f,
-            "a reference PCM sample is outside the SDL3 [-0.5, 0.5] contract");
-        out[i] = lane_int16(ref->call_pcm[i]);
-    }
-    return ref->call_pcm_count;
-}
-
 /* A freshly created reference's first publishing batch. The anchor calls
  * before it publish no frame, exactly as the module's do; the first publishing
- * call's floats are converted with the shared helper. */
+ * call's int16 samples are the reference stream. */
 static size_t fresh_first_publication(const uint8_t *image, size_t size,
                                       int16_t *out, size_t capacity)
 {
@@ -206,8 +174,11 @@ static size_t fresh_first_publication(const uint8_t *image, size_t size,
         twx_harness_require(ref.presentation.frames == frames_before + 1u,
             "the fresh reference published more than one frame in a call");
         {
-            const size_t count = convert_call(&ref, out, capacity);
+            const size_t count = ref.call_pcm_count;
 
+            twx_harness_require(count <= capacity,
+                "the fresh reference call exceeds the lane buffer");
+            memcpy(out, ref.call_pcm, count * sizeof(int16_t));
             reference_destroy(&ref);
             return count;
         }
@@ -220,14 +191,12 @@ static size_t fresh_first_publication(const uint8_t *image, size_t size,
 /* Drive the module and its lockstep reference until the reference publishes
  * one frame. Every earlier call published none and must submit no audio. The
  * publishing call must add exactly one batch; the module's values and the
- * lockstep reference's conversion must agree exactly. The module batch is
+ * lockstep reference's int16 stream must agree exactly. The module batch is
  * copied to module_out and its frame count returned. */
 static size_t drive_first_publication(twx_harness_lib *api,
                                       twx_lifecycle_reference *ref,
                                       int16_t *module_out,
-                                      size_t module_capacity,
-                                      int16_t *lockstep_out,
-                                      size_t lockstep_capacity)
+                                      size_t module_capacity)
 {
     unsigned call;
 
@@ -259,8 +228,7 @@ static size_t drive_first_publication(twx_harness_lib *api,
             "the published batch exceeded the capture buffer");
         {
             const size_t frames = (size_t)twx_harness_rec.audio_batch_frames;
-            const size_t expected =
-                convert_call(ref, lockstep_out, lockstep_capacity);
+            const size_t expected = ref->call_pcm_count;
             size_t i;
 
             twx_harness_require(frames <= module_capacity,
@@ -272,8 +240,8 @@ static size_t drive_first_publication(twx_harness_lib *api,
                 const int16_t right =
                     twx_harness_rec.audio_batch_data[2u * i + 1u];
 
-                twx_harness_require(left == lockstep_out[i] &&
-                                    right == lockstep_out[i],
+                twx_harness_require(left == ref->call_pcm[i] &&
+                                    right == ref->call_pcm[i],
                     "a published sample differs from the live reference");
                 module_out[i] = left;
             }
@@ -357,7 +325,6 @@ static int run_lane(const char *path, twx_lifecycle_capture *cap,
     uint8_t stall_image[TWX_FIXTURE_ROM_SIZE];
     twx_lifecycle_reference ref;
     int16_t module_batch[TWX_LIFECYCLE_CALL_FRAMES];
-    int16_t lockstep_batch[TWX_LIFECYCLE_CALL_FRAMES];
     int16_t fresh_batch[TWX_LIFECYCLE_CALL_FRAMES];
     int16_t reload_fresh_batch[TWX_LIFECYCLE_CALL_FRAMES];
     size_t fresh_frames;
@@ -402,7 +369,6 @@ static int run_lane(const char *path, twx_lifecycle_capture *cap,
     for (publication = 0;
          publication < TWX_LIFECYCLE_INITIAL_PUBLICATIONS; ++publication) {
         frames = drive_first_publication(&api, &ref, module_batch,
-            TWX_LIFECYCLE_CALL_FRAMES, lockstep_batch,
             TWX_LIFECYCLE_CALL_FRAMES);
         twx_harness_require(frames > 0u,
             "an initial publication produced no PCM samples");
@@ -422,7 +388,6 @@ static int run_lane(const char *path, twx_lifecycle_capture *cap,
     ref.native_boundaries = 0u;
 
     cap->reset_frames = drive_first_publication(&api, &ref, module_batch,
-        TWX_LIFECYCLE_CALL_FRAMES, lockstep_batch,
         TWX_LIFECYCLE_CALL_FRAMES);
     twx_harness_require(cap->reset_frames == fresh_frames,
         "the post-reset frame count differs from a fresh reference");
@@ -453,7 +418,6 @@ static int run_lane(const char *path, twx_lifecycle_capture *cap,
         "the two fresh references disagree on the samples");
 
     cap->reload_frames = drive_first_publication(&api, &ref, module_batch,
-        TWX_LIFECYCLE_CALL_FRAMES, lockstep_batch,
         TWX_LIFECYCLE_CALL_FRAMES);
     twx_harness_require(cap->reload_frames == reload_fresh_frames,
         "the post-reload frame count differs from a fresh reference");

@@ -34,6 +34,29 @@ if(BUILD_TESTING AND DEFINED TWX_GAME2048_IMAGE AND DEFINED TWX_GAME2048_NO_MOVE
   set_tests_properties(installed_sdl3_source_pixels PROPERTIES TIMEOUT 15
     PASS_REGULAR_EXPRESSION "SDL3_SOURCE_PIXELS_PASS:")
 endif()
+add_executable(twx_sdl3_palette ../../tests/host/palette.c presentation.c)
+set_target_properties(twx_sdl3_palette PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
+target_include_directories(twx_sdl3_palette PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(twx_sdl3_palette PRIVATE twentysixhundo::core SDL3::SDL3)
+if(TWX_ENABLE_SANITIZERS)
+  target_compile_options(twx_sdl3_palette PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+  target_link_options(twx_sdl3_palette PRIVATE -fsanitize=address,undefined)
+endif()
+if(BUILD_TESTING)
+  add_test(NAME installed_sdl3_palette COMMAND twx_sdl3_palette)
+  set_tests_properties(installed_sdl3_palette PROPERTIES TIMEOUT 15
+    PASS_REGULAR_EXPRESSION "SDL3_PALETTE_PASS:"
+    FAIL_REGULAR_EXPRESSION "PALETTE_MISMATCH|NATIVE_INDEX_MISMATCH|HARNESS_FAILURE")
+  add_test(NAME installed_sdl3_palette_drift COMMAND twx_sdl3_palette --control palette-drift)
+  set_tests_properties(installed_sdl3_palette_drift PROPERTIES TIMEOUT 15
+    PASS_REGULAR_EXPRESSION "SDL3_PALETTE_DRIFT_PASS:")
+  add_test(NAME installed_sdl3_palette_native_index COMMAND twx_sdl3_palette --control native-index)
+  set_tests_properties(installed_sdl3_palette_native_index PROPERTIES TIMEOUT 15
+    PASS_REGULAR_EXPRESSION "SDL3_PALETTE_NATIVE_INDEX_PASS:")
+  add_test(NAME installed_sdl3_palette_machine_unchanged COMMAND twx_sdl3_palette --control machine-unchanged)
+  set_tests_properties(installed_sdl3_palette_machine_unchanged PROPERTIES TIMEOUT 15
+    PASS_REGULAR_EXPRESSION "SDL3_PALETTE_MACHINE_UNCHANGED_PASS:")
+endif()
 add_executable(twx_sdl3_object_picture ../../tests/host/object_picture.c app.c host.c rom.c state_file.c presentation.c video.c)
 set_target_properties(twx_sdl3_object_picture PROPERTIES
   C_STANDARD 17 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
@@ -347,8 +370,9 @@ if(BUILD_TESTING AND DEFINED TWX_BEACON_F6_IMAGE AND
     f4-32k missing-audio "${TWX_BEACON_F4_IMAGE}")
 endif()
 
-add_executable(twx_sdl3_pcm ../../tests/host/pcm.c host.c rom.c state_file.c presentation.c)
+add_executable(twx_sdl3_pcm ../../tests/host/pcm.c ../../tests/fixtures/diagnostic_recipe.c host.c rom.c state_file.c presentation.c)
 set_target_properties(twx_sdl3_pcm PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
+target_compile_definitions(twx_sdl3_pcm PRIVATE TWX_FIXTURE_NO_MAIN=1)
 target_include_directories(twx_sdl3_pcm PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/../../fixtures" "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/fixtures")
 target_link_libraries(twx_sdl3_pcm PRIVATE twentysixhundo::core SDL3::SDL3)
 if(TWX_ENABLE_SANITIZERS)

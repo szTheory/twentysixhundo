@@ -1,0 +1,90 @@
+name: ci
+
+# Pull-request and main-push CI is Linux only (owner decision, 2026-12-16).
+# macOS and Windows run in the `platform` workflow, which gates publishing
+# rather than every pull request. One aggregator job (`ci-linux`) is the only
+# required check, so renaming or removing an inner step can never leave branch
+# protection pointing at a check that no longer exists.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Superseded pushes cancel their in-flight run: a stale green must never be
+# mistaken for the current head.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci-linux:
+    name: ci-linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake curl ca-certificates file \
+            binutils libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev \
+            libxinerama-dev libxfixes-dev libxss-dev libxkbcommon-dev \
+            libwayland-dev libegl1-mesa-dev libgles2-mesa-dev libasound2-dev \
+            libpulse-dev libudev-dev libdbus-1-dev libpipewire-0.3-dev
+
+      - name: Fetch the pinned DASM archive
+        env:
+          DASM_URL: https://github.com/dasm-assembler/dasm/archive/e629d260b92dd8d2b5c2ff11cbbc6265ebb46946.tar.gz
+          DASM_SHA256: 7d10b78096ba7de0ca6f7a4efe42f5696cae015a1fee0980bb64dc8b29e819a1
+        run: |
+          mkdir -p build/inputs
+          curl -fsSL -o build/inputs/dasm.tar.gz "$DASM_URL"
+          echo "$DASM_SHA256  build/inputs/dasm.tar.gz" | sha256sum -c -
+
+      # Ubuntu 24.04 does not ship SDL3 3.2, and the installed-host lanes need
+      # it at configure time. Build the same pinned release the artifacts ship.
+      - name: Build pinned SDL3 (3.2.8)
+        env:
+          SDL3_URL: https://github.com/libsdl-org/SDL/releases/download/release-3.2.8/SDL3-3.2.8.tar.gz
+          SDL3_SHA256: 13388fabb361de768ecdf2b65e52bb27d1054cae6ccb6942ba926e378e00db03
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/SDL3.tar.gz" "$SDL3_URL"
+          echo "$SDL3_SHA256  $RUNNER_TEMP/SDL3.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/SDL3.tar.gz" -C "$RUNNER_TEMP"
+          cmake -S "$RUNNER_TEMP/SDL3-3.2.8" -B "$RUNNER_TEMP/sdl3-build" \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/sdl3" \
+            -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TESTS=OFF
+          cmake --build "$RUNNER_TEMP/sdl3-build" -j"$(nproc)"
+          cmake --install "$RUNNER_TEMP/sdl3-build"
+
+      # The canonical check is the same command the project runs locally:
+      # scripts/check.cmake with the pinned DASM archive and the SDL3 host on.
+      # It builds and runs the full core and installed-host suites.
+      - name: Canonical check (core + installed host)
+        env:
+          CMAKE_PREFIX_PATH: ${{ runner.temp }}/sdl3
+        run: |
+          cmake -DTWX_DASM_ARCHIVE="$PWD/build/inputs/dasm.tar.gz" \
+                -DTWX_ENABLE_SDL3_HOST=ON -P scripts/check.cmake
+
+      # The libretro lanes are the published artifact's own tests. The release
+      # lane builds the project-named image and runs the fail-closed inventory;
+      # it is the only place the dlopen module is exercised.
+      - name: Libretro release lanes
+        run: |
+          sh scripts/check-libretro.sh --release-only --dasm-archive "$PWD/build/inputs/dasm.tar.gz"
+
+      - name: Upload failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-linux-failure-logs
+          path: |
+            build/**/Testing/Temporary/LastTest.log
+            build/**/*.log
+          if-no-files-found: ignore
+          retention-days: 7

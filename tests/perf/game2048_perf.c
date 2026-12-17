@@ -33,7 +33,6 @@ static uint64_t snapshot_restore_durations[SNAPSHOT_BATCHES];
 static uint64_t captured, pcm_frames, pixel_checks, audio_checks, fold, measured_boundaries;
 static twx_av_sample samples[CHUNK+1];
 static twx_host host;
-static twx_presentation pcm_reference;
 static twx_app app;
 static int fake_bytes;
 static int fake_queued(SDL_AudioStream *s) { (void)s;return fake_bytes; }
@@ -171,18 +170,20 @@ static int until(uint64_t end,unsigned channels,bool measured,const twx_game2048
         if(measured && channels && raw(start,(size_t)count,s))return 1;
         if(elapsed(begin,&oracle_ns))return 1;
         if(channels) {
-            float pcm[64];size_t n=0;
             begin=ns();
-            if(!twx_pcm_convert(&pcm_reference,samples,(size_t)count,pcm,64,&n))return fail("PCM_MISMATCH","separate production conversion");
-            if(elapsed(begin,&pcm_ns))return 1;
-            begin=ns();
-            if(!twx_presentation_consume(&host.presentation,samples,(size_t)count))return fail("PIXEL_MISMATCH","production raster/PCM conversion");
+            if(!twx_presentation_consume(&host.presentation,samples,(size_t)count))return fail("PIXEL_MISMATCH","production raster conversion");
             if(elapsed(begin,&conversion_ns))return 1;
             begin=ns();
+            if(twx_machine_audio_read(host.machine,host.audio_pcm,TWX_HOST_AUDIO_CAPACITY,
+                &host.audio_pcm_count,NULL)!=TWX_OK)return fail("PCM_MISMATCH","core int16 accessor");
+            for(size_t i=0;i<host.audio_pcm_count;++i)
+                host.audio_float[i]=(float)host.audio_pcm[i]/32768.0f;
+            if(elapsed(begin,&pcm_ns))return 1;
+            begin=ns();
             uint64_t expected=next*UINT64_C(528000)/39375000-start*UINT64_C(528000)/39375000;
-            if(n!=expected || host.presentation.pcm_count!=expected || memcmp(pcm,host.presentation.pcm,n*sizeof(float)))
-                return fail("PCM_MISMATCH","rational count and production split equivalence");
-            if(measured) { captured+=count;pcm_frames+=n; }
+            if(host.audio_pcm_count!=expected)
+                return fail("PCM_MISMATCH","exact rational accessor count");
+            if(measured) { captured+=count;pcm_frames+=host.audio_pcm_count; }
             if(elapsed(begin,&oracle_ns))return 1;
             if(!twx_app_audio(&app,&host,true))return fail("HARNESS_FAILURE","dummy PCM submission");
         }
@@ -298,7 +299,7 @@ static int snapshot_observations(void)
 }
 static int mode(const char *path,unsigned channels,bool short_run)
 {
-    memset(&pcm_reference,0,sizeof pcm_reference);calls=core_ns=conversion_ns=pcm_ns=oracle_ns=0;
+    memset(&host,0,sizeof host);calls=core_ns=conversion_ns=pcm_ns=oracle_ns=0;
     captured=pcm_frames=pixel_checks=audio_checks=fold=measured_boundaries=0;
     if(!twx_host_open(&host,path,TWX_CART_UNBANKED_2K))return fail("CONTENT_INPUT_FAILURE","admitted image");
     int bad=0;
@@ -354,9 +355,9 @@ static int host_observations(void)
     twx_app fake={0};fake.ops=twx_app_defaults();fake.audio=(SDL_AudioStream *)&fake;
     fake.ops.queued_audio=fake_queued;fake.ops.put_audio=fake_put;fake.ops.clear_audio=fake_clear;fake.ops.resume_audio=fake_ok;
     fake.ops.pause_audio=fake_ok;fake.ops.destroy_audio=fake_destroy;fake.audio_epoch=h.audio_epoch;
-    fake_bytes=19196;h.presentation.pcm_count=1;h.presentation.pcm[0]=0;
+    fake_bytes=19196;h.audio_pcm_count=1;h.audio_float[0]=0.0f;
     if(!twx_app_audio(&fake,&h,true)||fake_bytes!=19200)return fail("QUEUE_MISMATCH","fake cap exact");
-    h.presentation.pcm_count=1;
+    h.audio_pcm_count=1;
     if(!twx_app_audio(&fake,&h,true)||fake_bytes!=4||fake.queue_overflows!=1||fake.submitted!=2)
         return fail("QUEUE_MISMATCH","fake overflow drops stale queue only");
     printf("PERF_FAKE_QUEUE: highwater_input_bytes=%llu overflows=%llu submitted_pcm=%llu\n",(unsigned long long)fake.queue_highwater,(unsigned long long)fake.queue_overflows,(unsigned long long)fake.submitted);

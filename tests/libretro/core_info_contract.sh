@@ -7,13 +7,13 @@
 #       [--control <case>]
 #
 # Positive mode asserts the .info is basename-matched to the core, carries every
-# required flat key with its exact value, omits savestate_features, and agrees
-# with the live adapter. With --abi the lifecycle harness runs in --abi-values
-# mode and the adapter-fixed values (valid_extensions, need_fullpath,
-# serialize_size, geometry, fps, sample_rate, library_name, library_version)
-# are compared, so drift in either direction fails closed. With
-# --display-version the shipped display_version must equal the release tag;
-# without it the value must equal the adapter's library_version.
+# required flat key with its exact value (including savestate=true and
+# savestate_features=deterministic), and agrees with the live adapter. With --abi
+# the lifecycle harness runs in --abi-values mode and the adapter-fixed values
+# (valid_extensions, need_fullpath, serialize_size, geometry, fps, sample_rate,
+# library_name, library_version) are compared, so drift in either direction
+# fails closed. With --display-version the shipped display_version must equal the
+# release tag; without it the value must equal the adapter's library_version.
 #
 # Every missing tool, malformed field or unexpected result is a hard failure,
 # never a skip.
@@ -153,6 +153,7 @@ check_positive() {
     supported=$(value supported_extensions)
     needs_fullpath=$(value needs_fullpath)
     savestate=$(value savestate)
+    savestate_features=$(value savestate_features)
     license_value=$(value license)
     permissions=$(value permissions)
     core_options=$(value core_options)
@@ -175,13 +176,15 @@ check_positive() {
             || fail "needs_fullpath does not match the adapter"
         [ "$(abi_value library_name)" = "twentysixhundo" ] \
             || fail "adapter library_name is not twentysixhundo"
-        if [ "$savestate" = "false" ]; then
-            [ "$(abi_value serialize_size)" = "0" ] \
-                || fail "adapter serialize_size is not 0 while savestate is false"
-            [ "$(abi_value serialize_returns_false)" = "true" ] \
-                || fail "adapter serialize does not return false"
-            [ "$(abi_value unserialize_returns_false)" = "true" ] \
-                || fail "adapter unserialize does not return false"
+        if [ "$savestate" = "true" ]; then
+            [ "$savestate_features" = "deterministic" ] \
+                || fail "savestate_features is not deterministic"
+            [ "$(abi_value serialize_size)" = "561" ] \
+                || fail "adapter serialize_size is not 561 while savestate is true"
+            [ "$(abi_value serialize_returns_false)" = "false" ] \
+                || fail "adapter serialize does not return true"
+            [ "$(abi_value unserialize_returns_false)" = "false" ] \
+                || fail "adapter unserialize does not return true"
         fi
         [ "$(abi_value base_width)" = "160" ] \
             || fail "adapter base_width is not 160"
@@ -201,7 +204,7 @@ check_positive() {
         || fail "supported_extensions is not a26|bin"
     [ "$license_value" = "Apache-2.0" ] || fail "license is not Apache-2.0"
     [ "$permissions" = "" ] || fail "permissions is not empty"
-    [ "$savestate" = "false" ] || fail "savestate is not false"
+    [ "$savestate" = "true" ] || fail "savestate is not true"
     [ "$needs_fullpath" = "false" ] || fail "needs_fullpath is not false"
     [ "$core_options" = "true" ] || fail "core_options is not true"
     [ "$core_options_version" = "2.0" ] \
@@ -213,8 +216,8 @@ check_positive() {
     [ -n "$authors" ] || fail "authors is empty"
     [ -n "$categories" ] || fail "categories is empty"
 
-    [ "$savestate_features_count" -eq 0 ] \
-        || fail "savestate_features must be omitted"
+    [ "$savestate_features_count" -eq 1 ] \
+        || fail "savestate_features must appear exactly once"
 
     if [ -n "$display_version" ]; then
         [ "$shipped_version" = "$display_version" ] \
@@ -297,8 +300,22 @@ case "$control" in
         ;;
     wrong_savestate)
         fixture=$(control_fixture wrong_savestate \
-            's/^[[:space:]]*savestate[[:space:]]*=.*/savestate = "true"/')
-        expect_fail wrong_savestate "savestate is not false" \
+            's/^[[:space:]]*savestate[[:space:]]*=.*/savestate = "false"/')
+        expect_fail wrong_savestate "savestate is not true" \
+            check_positive "$fixture" "$core_name" "$abi" "$display_version"
+        ;;
+    missing_savestate_features)
+        fixture=$(control_fixture missing_savestate_features \
+            '/^[[:space:]]*savestate_features[[:space:]]*=/d')
+        expect_fail missing_savestate_features \
+            "missing field: savestate_features" \
+            check_positive "$fixture" "$core_name" "$abi" "$display_version"
+        ;;
+    wrong_savestate_features)
+        fixture=$(control_fixture wrong_savestate_features \
+            's/^[[:space:]]*savestate_features[[:space:]]*=.*/savestate_features = "serialized"/')
+        expect_fail wrong_savestate_features \
+            "savestate_features is not deterministic" \
             check_positive "$fixture" "$core_name" "$abi" "$display_version"
         ;;
     duplicate_key)

@@ -7,7 +7,7 @@ function(twx_perf_snapshot_report_valid OUTPUT OUT_VALID)
     list(GET REPORT_LINES 0 REPORT_LINE)
     string(STRIP "${REPORT_LINE}" REPORT_LINE)
     if(REPORT_LINE MATCHES "^SNAPSHOT_PERF_REPORT status=PASS([ \t]|$)" AND
-       REPORT_LINE MATCHES "(^|[ \t])snapshot_size_bytes=393([ \t]|$)")
+       REPORT_LINE MATCHES "(^|[ \t])snapshot_size_bytes=561([ \t]|$)")
       set(VALID TRUE)
     endif()
   endif()

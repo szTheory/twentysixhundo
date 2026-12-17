@@ -121,10 +121,100 @@ static const uint8_t format4_full_golden[TWX_SNAPSHOT_V4_SIZE] = {
     [392] = 76
 };
 
+/* Independent format-5 wire image for the same newly loaded diagnostic 4 KiB
+ * zero-filled cartridge. It repeats the format-4 golden's designated bytes
+ * with the wire version at 8 set to 5 and the payload extent at 28-29 set to
+ * 497 (0x01f1). Bytes 393-560 are the appended Group A/B fields at their
+ * documented all-zero reset values, so they are omitted designated bytes. The
+ * numeric offsets are the wire contract, not C object offsets. */
+static const uint8_t format5_golden[TWX_SNAPSHOT_V5_SIZE] = {
+    [0] = 'T', [1] = 'W', [2] = 'X', [3] = 'S',
+    [4] = 'T', [5] = 'A', [6] = 'T', [7] = 'E',
+    [8] = 5, [10] = 64,
+    [24] = 0, [25] = 16,
+    [28] = 0xf1, [29] = 0x01,
+    [32] = 0xad, [33] = 0x7f, [34] = 0xac, [35] = 0xb2,
+    [36] = 0x58, [37] = 0x6f, [38] = 0xc6, [39] = 0xe9,
+    [40] = 0x66, [41] = 0xc0, [42] = 0x04, [43] = 0xd7,
+    [44] = 0xd1, [45] = 0xd1, [46] = 0x6b, [47] = 0x02,
+    [48] = 0x4f, [49] = 0x58, [50] = 0x05, [51] = 0xff,
+    [52] = 0x7c, [53] = 0xb4, [54] = 0x7c, [55] = 0x7a,
+    [56] = 0x85, [57] = 0xda, [58] = 0xbd, [59] = 0x8b,
+    [60] = 0x48, [61] = 0x89, [62] = 0x2c, [63] = 0xa7,
+    [275] = 0x0f, [277] = 0xff, [278] = 0x01,
+    [287] = 0x0f, [289] = 0xff, [290] = 0x01,
+    [306] = 0x24,
+    [392] = 68
+};
+
+/* Independent nonzero format-5 fixed point: the Color reset wire (format5_golden
+ * with the profile byte at 16 set to 1) plus nonzero appended Group A/B fields.
+ * It proves the encoder reads every appended field rather than writing zeros.
+ * resample_phase 39,374,999 is 0x0258d097; filter_history[0] is 1 and [15] is
+ * -1; dc_previous_input is -2^46 (the inclusive lower bound, 0xffffc00000000000
+ * in two's complement); dc_previous_output is 0x0102030405060708; peak is
+ * 0x01020304, which is above INT16_MAX, so the clip count may be UINT32_MAX.
+ * Channel 0 carries divider_count 0x1f with divider_res 0 and channel 1 carries
+ * divider_res 1 with divider_count 0, so both satisfy the Group A reset-latch
+ * invariant while still exercising nonzero fields. */
+static const uint8_t format5_state_golden[TWX_SNAPSHOT_V5_SIZE] = {
+    [0] = 'T', [1] = 'W', [2] = 'X', [3] = 'S',
+    [4] = 'T', [5] = 'A', [6] = 'T', [7] = 'E',
+    [8] = 5, [10] = 64,
+    [16] = 1,
+    [24] = 0, [25] = 16,
+    [28] = 0xf1, [29] = 0x01,
+    [32] = 0xad, [33] = 0x7f, [34] = 0xac, [35] = 0xb2,
+    [36] = 0x58, [37] = 0x6f, [38] = 0xc6, [39] = 0xe9,
+    [40] = 0x66, [41] = 0xc0, [42] = 0x04, [43] = 0xd7,
+    [44] = 0xd1, [45] = 0xd1, [46] = 0x6b, [47] = 0x02,
+    [48] = 0x4f, [49] = 0x58, [50] = 0x05, [51] = 0xff,
+    [52] = 0x7c, [53] = 0xb4, [54] = 0x7c, [55] = 0x7a,
+    [56] = 0x85, [57] = 0xda, [58] = 0xbd, [59] = 0x8b,
+    [60] = 0x48, [61] = 0x89, [62] = 0x2c, [63] = 0xa7,
+    [275] = 0x0f, [277] = 0xff, [278] = 0x01,
+    [287] = 0x0f, [289] = 0xff, [290] = 0x01,
+    [306] = 0x24,
+    [392] = 68,
+    [393] = 0x1f, [394] = 0x15, [395] = 0x0b,
+    [396] = 1, [397] = 0, [398] = 1,
+    [399] = 0, [400] = 0x1f, [401] = 0x0f,
+    [402] = 0, [403] = 1, [404] = 0,
+    [405] = 0x97, [406] = 0xd0, [407] = 0x58, [408] = 0x02,
+    [409] = 1,
+    [529] = 0xff, [530] = 0xff, [531] = 0xff, [532] = 0xff,
+    [533] = 0xff, [534] = 0xff, [535] = 0xff, [536] = 0xff,
+    [542] = 0xc0, [543] = 0xff, [544] = 0xff,
+    [545] = 0x08, [546] = 0x07, [547] = 0x06, [548] = 0x05,
+    [549] = 0x04, [550] = 0x03, [551] = 0x02, [552] = 0x01,
+    [553] = 0x04, [554] = 0x03, [555] = 0x02, [556] = 0x01,
+    [557] = 0xff, [558] = 0xff, [559] = 0xff, [560] = 0xff
+};
+
 static int fail(const char *case_name, const char *detail)
 {
     (void)printf("# ORACLE_MISMATCH: %s: %s\n", case_name, detail);
     return 0;
+}
+
+/* Test-only format-5-only reader control: it accepts exactly the frozen
+ * format-5 header (magic, wire version 5, header size 64, payload 497) at the
+ * exact 561-byte extent. A production reader must keep accepting formats 1-4;
+ * this predicate exists only to prove each legacy wire is distinguishable. */
+static int format5_only_reader(const uint8_t *bytes, size_t size)
+{
+    static const uint8_t magic[8] = {
+        (uint8_t)'T', (uint8_t)'W', (uint8_t)'X', (uint8_t)'S',
+        (uint8_t)'T', (uint8_t)'A', (uint8_t)'T', (uint8_t)'E'
+    };
+
+    if (bytes == NULL || size != TWX_SNAPSHOT_V5_SIZE) {
+        return 0;
+    }
+    return memcmp(bytes, magic, sizeof(magic)) == 0 &&
+           bytes[8] == 5u && bytes[9] == 0u &&
+           bytes[10] == 64u && bytes[11] == 0u &&
+           bytes[28] == 0xf1u && bytes[29] == 0x01u;
 }
 
 static int clock_once(twx_machine *machine)
@@ -156,18 +246,20 @@ static void park_image(uint8_t image[TWX_ROM_SIZE])
 static int case_wire(void)
 {
     uint8_t image[TWX_ROM_SIZE] = {0};
-    uint8_t guarded[TWX_SNAPSHOT_V4_SIZE + 2u];
-    uint8_t api_output[TWX_SNAPSHOT_V4_SIZE + 2u];
+    uint8_t guarded[TWX_SNAPSHOT_V5_SIZE + 2u];
+    uint8_t api_output[TWX_SNAPSHOT_V5_SIZE + 2u];
     uint8_t legacy_v2[TWX_SNAPSHOT_V2_SIZE];
-    uint8_t second[TWX_SNAPSHOT_V4_SIZE];
-    uint8_t before[TWX_SNAPSHOT_V4_SIZE];
-    uint8_t after[TWX_SNAPSHOT_V4_SIZE];
-    uint8_t refused[TWX_SNAPSHOT_V4_SIZE];
+    uint8_t second[TWX_SNAPSHOT_V5_SIZE];
+    uint8_t before[TWX_SNAPSHOT_V5_SIZE];
+    uint8_t after[TWX_SNAPSHOT_V5_SIZE];
+    uint8_t refused[TWX_SNAPSHOT_V5_SIZE];
     uint8_t color_image[TWX_ROM_SIZE];
-    uint8_t collision_wire[TWX_SNAPSHOT_V4_SIZE];
+    uint8_t collision_wire[TWX_SNAPSHOT_V5_SIZE];
+    uint8_t state_wire[TWX_SNAPSHOT_V5_SIZE];
     twx_machine *machine = NULL;
     twx_machine *color = NULL;
     twx_machine *restored = NULL;
+    twx_machine *state_machine = NULL;
     size_t snapshot_size = 0u;
     size_t written = 0u;
     size_t ci;
@@ -186,45 +278,45 @@ static int case_wire(void)
         fail("wire", "encode failed or crossed its output canaries");
         goto done;
     }
-    if (memcmp(guarded + 1u, initial_golden, TWX_SNAPSHOT_V4_SIZE) != 0) {
+    if (memcmp(guarded + 1u, format5_golden, TWX_SNAPSHOT_V5_SIZE) != 0) {
         size_t i;
-        for (i = 0u; i < TWX_SNAPSHOT_V4_SIZE; ++i) {
-            if (guarded[i + 1u] != initial_golden[i]) {
+        for (i = 0u; i < TWX_SNAPSHOT_V5_SIZE; ++i) {
+            if (guarded[i + 1u] != format5_golden[i]) {
                 (void)printf("# ORACLE_MISMATCH: wire byte %zu expected=%02x actual=%02x\n",
-                             i, initial_golden[i], guarded[i + 1u]);
+                             i, format5_golden[i], guarded[i + 1u]);
                 break;
             }
         }
         goto done;
     }
     if (!twx_snapshot_encode(machine, second) ||
-        memcmp(second, initial_golden, sizeof(second)) != 0) {
+        memcmp(second, format5_golden, sizeof(second)) != 0) {
         fail("wire", "repeated save differed from the complete golden image");
         goto done;
     }
 
     (void)memset(api_output, 0xa5, sizeof(api_output));
     if (twx_machine_snapshot_size(machine, &snapshot_size) != TWX_OK ||
-        snapshot_size != TWX_SNAPSHOT_V4_SIZE ||
+        snapshot_size != TWX_SNAPSHOT_V5_SIZE ||
         twx_machine_save_snapshot(machine, api_output + 1u,
-                                  TWX_SNAPSHOT_V4_SIZE, &written) != TWX_OK ||
-        written != TWX_SNAPSHOT_V4_SIZE || api_output[0] != 0xa5u ||
+                                  TWX_SNAPSHOT_V5_SIZE, &written) != TWX_OK ||
+        written != TWX_SNAPSHOT_V5_SIZE || api_output[0] != 0xa5u ||
         api_output[sizeof(api_output) - 1u] != 0xa5u ||
-        memcmp(api_output + 1u, initial_golden,
-               TWX_SNAPSHOT_V4_SIZE) != 0) {
-        fail("wire", "public snapshot sizing or save did not report format 4");
+        memcmp(api_output + 1u, format5_golden,
+               TWX_SNAPSHOT_V5_SIZE) != 0) {
+        fail("wire", "public snapshot sizing or save did not report format 5");
         goto done;
     }
-    if (api_output[9] != 4u) {
-        fail("wire", "public snapshot save did not report wire version 4");
+    if (api_output[9] != 5u) {
+        fail("wire", "public snapshot save did not report wire version 5");
         goto done;
     }
 
     if (twx_snapshot_decode(machine, format1_golden, sizeof(format1_golden)) !=
             TWX_SNAPSHOT_RESULT_OK ||
         !twx_snapshot_encode(machine, after) ||
-        memcmp(after, initial_golden, sizeof(after)) != 0) {
-        fail("wire", "frozen format-1 snapshot did not restore and re-encode as v4");
+        memcmp(after, format5_golden, sizeof(after)) != 0) {
+        fail("wire", "frozen format-1 snapshot did not restore and re-encode as v5");
         goto done;
     }
 
@@ -237,8 +329,19 @@ static int case_wire(void)
     if (twx_snapshot_decode(machine, legacy_v2, sizeof(legacy_v2)) !=
             TWX_SNAPSHOT_RESULT_OK ||
         !twx_snapshot_encode(machine, after) ||
-        memcmp(after, initial_golden, sizeof(after)) != 0) {
-        fail("wire", "frozen format-1 plus latch bytes did not restore as v4");
+        memcmp(after, format5_golden, sizeof(after)) != 0) {
+        fail("wire", "frozen format-1 plus latch bytes did not restore as v5");
+        goto done;
+    }
+
+    if (!format5_only_reader(format5_golden, sizeof(format5_golden)) ||
+        format5_only_reader(format1_golden, sizeof(format1_golden)) ||
+        format5_only_reader(legacy_v2, sizeof(legacy_v2)) ||
+        format5_only_reader(format3_object_golden,
+                            sizeof(format3_object_golden)) ||
+        format5_only_reader(format4_full_golden,
+                            sizeof(format4_full_golden))) {
+        fail("wire", "format-5-only reader did not separate the five wires");
         goto done;
     }
 
@@ -246,7 +349,7 @@ static int case_wire(void)
         twx_snapshot_decode(machine, initial_golden,
                             sizeof(initial_golden)) != TWX_SNAPSHOT_RESULT_OK ||
         !twx_snapshot_encode(machine, after) ||
-        memcmp(after, initial_golden, sizeof(after)) != 0) {
+        memcmp(after, format5_golden, sizeof(after)) != 0) {
         fail("wire", "golden state did not restore into the stepped machine");
         goto done;
     }
@@ -255,7 +358,7 @@ static int case_wire(void)
         fail("wire", "could not encode pre-refusal target");
         goto done;
     }
-    (void)memcpy(refused, initial_golden, sizeof(refused));
+    (void)memcpy(refused, format5_golden, sizeof(refused));
     refused[12] = 1u;
     if (twx_snapshot_decode(machine, refused, sizeof(refused)) !=
             TWX_SNAPSHOT_RESULT_INVALID ||
@@ -266,11 +369,49 @@ static int case_wire(void)
         goto done;
     }
 
-    /* Format 4 serializes the collision latches: a Color machine latches a
-     * P0-M0 collision, encodes to the 393-byte wire, and a decode into a
+    /* Nonzero Group A/B fixed point: a Color machine loaded with the same zero
+     * 4 KiB image carries the golden's digest prefix, and hand-assigned
+     * appended state must be reproduced byte for byte. */
+    if (twx_machine_create(TWX_PROFILE_NTSC_COLOR, &state_machine) != TWX_OK ||
+        state_machine == NULL ||
+        twx_machine_load_cartridge(state_machine, TWX_CART_UNBANKED_4K,
+                                   image, sizeof(image)) != TWX_OK) {
+        fail("wire", "could not create the nonzero format-5 state machine");
+        goto done;
+    }
+    state_machine->tia_audio_channels[0].divider_count = 0x1fu;
+    state_machine->tia_audio_channels[0].noise_register = 0x15u;
+    state_machine->tia_audio_channels[0].pulse_register = 0x0bu;
+    state_machine->tia_audio_channels[0].divider_preres = 1u;
+    state_machine->tia_audio_channels[0].divider_res = 0u;
+    state_machine->tia_audio_channels[0].audc_latch = 1u;
+    state_machine->tia_audio_channels[1].divider_count = 0u;
+    state_machine->tia_audio_channels[1].noise_register = 0x1fu;
+    state_machine->tia_audio_channels[1].pulse_register = 0x0fu;
+    state_machine->tia_audio_channels[1].divider_preres = 0u;
+    state_machine->tia_audio_channels[1].divider_res = 1u;
+    state_machine->tia_audio_channels[1].audc_latch = 0u;
+    state_machine->audio_output.resample_phase = 39374999u;
+    state_machine->audio_output.filter_history[0] = 1;
+    state_machine->audio_output.filter_history[15] = -1;
+    state_machine->audio_output.dc_previous_input =
+        -INT64_C(70368744177664); /* -2^46, the inclusive Group B bound */
+    state_machine->audio_output.dc_previous_output =
+        INT64_C(0x0102030405060708);
+    state_machine->audio_output.preclamp_peak = 0x01020304u;
+    state_machine->audio_output.preclamp_clip_count = 0xffffffffu;
+    if (!twx_snapshot_encode(state_machine, state_wire) ||
+        memcmp(state_wire, format5_state_golden, sizeof(state_wire)) != 0) {
+        fail("wire",
+             "nonzero appended state did not encode the format-5 state golden");
+        goto done;
+    }
+
+    /* Format 5 serializes the collision latches: a Color machine latches a
+     * P0-M0 collision, encodes to the 561-byte wire, and a decode into a
      * fresh Color machine restores the same nonzero CX reads. */
     {
-        const size_t wire_size = TWX_SNAPSHOT_V4_SIZE;
+        const size_t wire_size = TWX_SNAPSHOT_V5_SIZE;
         uint8_t source_cx[8];
         park_image(color_image);
         if (twx_machine_create(TWX_PROFILE_NTSC_COLOR, &color) != TWX_OK ||
@@ -302,16 +443,16 @@ static int case_wire(void)
         for (ci = 0u; ci < 8u; ++ci) {
             source_cx[ci] = twx_tia_read(color, (uint8_t)(0x30u + ci));
         }
-        if (wire_size != 393u ||
+        if (wire_size != 561u ||
             !twx_snapshot_encode(color, collision_wire) ||
-            collision_wire[8] != 4u ||
+            collision_wire[8] != 5u ||
             collision_wire[390] == 0u || collision_wire[391] != 0u) {
-            fail("wire", "latched machine did not encode a format-4 mask");
+            fail("wire", "latched machine did not encode a format-5 mask");
             goto done;
         }
         if (twx_snapshot_decode(restored, collision_wire, wire_size) !=
             TWX_SNAPSHOT_RESULT_OK) {
-            fail("wire", "format-4 collision record did not decode");
+            fail("wire", "format-5 collision record did not decode");
             goto done;
         }
         for (ci = 0u; ci < 8u; ++ci) {
@@ -328,6 +469,7 @@ static int case_wire(void)
     ok = 1;
 
 done:
+    twx_machine_destroy(state_machine);
     twx_machine_destroy(restored);
     twx_machine_destroy(color);
     twx_machine_destroy(machine);
@@ -434,7 +576,26 @@ static const invalid_case invalid_snapshot_cases[] = {
     ONE("collision mask bit fifteen", 391, 0x80),
     ONE("hblank comb below range", 392, 67),
     ONE("hblank comb above range", 392, 69),
-    ONE("format four payload extent", 28, 0x48),
+    ONE("format five payload extent", 28, 0x48),
+    ONE("v5 channel 0 divider count range", 393, 32),
+    ONE("v5 channel 0 noise register range", 394, 32),
+    ONE("v5 channel 0 pulse register range", 395, 16),
+    ONE("v5 channel 0 divider preres boolean", 396, 2),
+    ONE("v5 channel 0 divider res boolean", 397, 2),
+    ONE("v5 channel 0 audc latch boolean", 398, 2),
+    ONE("v5 channel 1 divider count range", 399, 32),
+    ONE("v5 channel 1 noise register range", 400, 32),
+    ONE("v5 channel 1 pulse register range", 401, 16),
+    ONE("v5 channel 1 divider preres boolean", 402, 2),
+    ONE("v5 channel 1 divider res boolean", 403, 2),
+    ONE("v5 channel 1 audc latch boolean", 404, 2),
+    {"v5 resample phase at denominator",
+     {{405, 0x98}, {406, 0xd0}, {407, 0x58}, {408, 0x02}}, 4u,
+     TWX_SNAPSHOT_RESULT_INVALID},
+    {"v5 channel 0 reset latch with nonzero count",
+     {{393, 1}, {397, 1}}, 2u, TWX_SNAPSHOT_RESULT_INVALID},
+    {"v5 channel 1 reset latch with nonzero count",
+     {{399, 1}, {403, 1}}, 2u, TWX_SNAPSHOT_RESULT_INVALID},
     ONE("diagnostic collision latches clear", 390, 1),
     ONE("diagnostic comb at rest", 392, 76),
     ONE("diagnostic player zero new graphics clear", 386, 1),
@@ -460,7 +621,7 @@ static int create_loaded_machine(twx_profile_id profile,
 
 static int encode_snapshot(const char *name,
                            const twx_machine *machine,
-                           uint8_t bytes[TWX_SNAPSHOT_V4_SIZE])
+                           uint8_t bytes[TWX_SNAPSHOT_V5_SIZE])
 {
     if (!twx_snapshot_encode(machine, bytes)) {
         (void)printf("# ORACLE_MISMATCH: %s: snapshot encode failed\n", name);
@@ -492,8 +653,8 @@ static int expect_decode_result_unchanged(
     size_t size,
     twx_snapshot_result expected)
 {
-    uint8_t before[TWX_SNAPSHOT_V4_SIZE];
-    uint8_t after[TWX_SNAPSHOT_V4_SIZE];
+    uint8_t before[TWX_SNAPSHOT_V5_SIZE];
+    uint8_t after[TWX_SNAPSHOT_V5_SIZE];
     twx_snapshot_result actual;
     const twx_input input = {0};
     twx_advance_result advance_result;
@@ -528,10 +689,10 @@ static int expect_decode_result_unchanged(
 
 static int expect_valid_restore(const char *name,
                                 twx_machine *target,
-                                const uint8_t bytes[TWX_SNAPSHOT_V4_SIZE])
+                                const uint8_t bytes[TWX_SNAPSHOT_V5_SIZE])
 {
-    uint8_t after[TWX_SNAPSHOT_V4_SIZE];
-    if (twx_snapshot_decode(target, bytes, TWX_SNAPSHOT_V4_SIZE) !=
+    uint8_t after[TWX_SNAPSHOT_V5_SIZE];
+    if (twx_snapshot_decode(target, bytes, TWX_SNAPSHOT_V5_SIZE) !=
             TWX_SNAPSHOT_RESULT_OK ||
         !encode_snapshot(name, target, after) ||
         memcmp(bytes, after, sizeof(after)) != 0) {
@@ -550,6 +711,36 @@ static int advance_one_with_input(twx_machine *machine,
     return twx_machine_advance(machine, input, 1u, &output, result) == TWX_OK;
 }
 
+/* A refused decode must leave the caller's record untouched as well as the
+ * live machine: the snapshot bytes are caller-owned input. */
+static int expect_refusal_preserves_record(const char *name,
+                                           twx_machine *target,
+                                           const uint8_t *bytes,
+                                           size_t size)
+{
+    uint8_t offered[TWX_SNAPSHOT_V5_SIZE];
+    size_t index;
+
+    if (size != TWX_SNAPSHOT_V5_SIZE) {
+        (void)printf("# ORACLE_MISMATCH: %s: refusal helper needs one full record\n",
+                     name);
+        return 0;
+    }
+    (void)memcpy(offered, bytes, size);
+    if (!expect_decode_result_unchanged(name, target, offered, size,
+                                        TWX_SNAPSHOT_RESULT_INVALID)) {
+        return 0;
+    }
+    for (index = 0u; index < size; ++index) {
+        if (offered[index] != bytes[index]) {
+            (void)printf("# ORACLE_MISMATCH: %s: refusal changed caller byte %zu\n",
+                         name, index);
+            return 0;
+        }
+    }
+    return 1;
+}
+
 static void set_vector(uint8_t *image, uint16_t address)
 {
     image[0x0ffcu] = (uint8_t)address;
@@ -563,7 +754,7 @@ static void build_boundary_guest(uint8_t image[TWX_ROM_SIZE])
      * its reset vector and boundary address are literal below. */
     static const uint8_t setup[] = {
         0xa9, 0x04, 0x85, 0x15,       /* valid audio mode 4 */
-        0xa9, 0x1f, 0x85, 0x17,       /* pending frequency 31 */
+        0xa9, 0x05, 0x85, 0x17,       /* pending frequency 5 */
         0xa9, 0x0f, 0x85, 0x19,       /* pending volume 15 */
         0xa9, 0x01, 0x8d, 0x94, 0x02, /* RIOT timer reload 1 */
         0xa9, 0xf0, 0x85, 0x20, 0x85, 0x2a, /* HMP0 and HMOVE */
@@ -604,14 +795,17 @@ static void build_boundary_guest(uint8_t image[TWX_ROM_SIZE])
 static int case_producer_boundaries(void)
 {
     uint8_t image[TWX_ROM_SIZE];
-    uint8_t offered[TWX_SNAPSHOT_V4_SIZE];
-    uint8_t actual[TWX_SNAPSHOT_V4_SIZE];
+    uint8_t offered[TWX_SNAPSHOT_V5_SIZE];
+    uint8_t actual[TWX_SNAPSHOT_V5_SIZE];
     twx_machine *source = NULL;
     twx_machine *target = NULL;
     unsigned int tick;
     int saw_timer_underflow = 0;
     int saw_audio_edge = 0;
     int saw_pending_audio = 0;
+    int saw_group_a_populated = 0;
+    int saw_aufd_decrease = 0;
+    int aufd_decrease_applied = 0;
     int saw_cpu_divider[3] = {0, 0, 0};
     int saw_indexed_page_cross = 0;
     int saw_branch_edge = 0;
@@ -694,6 +888,25 @@ static int case_producer_boundaries(void)
             source->tia_audio_channels[0].pending_volume !=
                 source->tia_audio_channels[0].effective_volume;
         saw_audio_edge |= source->tia_audio_channels[0].effective_control == 4u;
+        saw_group_a_populated |=
+            source->tia_audio_channels[0].divider_res != 0u &&
+            source->tia_audio_channels[0].divider_count == 0u &&
+            (source->tia_audio_channels[0].pulse_register != 0u ||
+             source->tia_audio_channels[0].noise_register != 0u);
+        /* Once Group A is observably populated, author a mid-run AUDF
+         * decrease. The next A latches frequency 1 while the counter is above
+         * it, a clock-reachable state that the omitted counter-versus-
+         * frequency relation would wrongly refuse. */
+        if (saw_group_a_populated && !aufd_decrease_applied &&
+            source->tia_audio_channels[0].divider_count >= 2u &&
+            source->tia_audio_channels[0].divider_count <= 4u &&
+            source->tia_audio_channels[0].effective_frequency == 5u) {
+            twx_tia_write(source, 0x17u, 1u);
+            aufd_decrease_applied = 1;
+        }
+        saw_aufd_decrease |=
+            source->tia_audio_channels[0].effective_frequency == 1u &&
+            source->tia_audio_channels[0].divider_count > 1u;
         if (source->cpu_divider_phase < 3u) {
             saw_cpu_divider[source->cpu_divider_phase] = 1;
         }
@@ -711,6 +924,7 @@ static int case_producer_boundaries(void)
     }
 
     if (!saw_timer_underflow || !saw_audio_edge || !saw_pending_audio ||
+        !saw_group_a_populated || !saw_aufd_decrease ||
         !saw_indexed_page_cross || !saw_branch_edge ||
         !checked_indexed_invariant || !checked_branch_invariant ||
         !saw_cpu_divider[0] || !saw_cpu_divider[1] || !saw_cpu_divider[2] ||
@@ -727,13 +941,13 @@ done:
     return ok;
 }
 
-static void build_audio_stop_guest(uint8_t image[TWX_ROM_SIZE],
-                                   size_t leading_nops)
+static void build_audio_stop_retired_guest(uint8_t image[TWX_ROM_SIZE],
+                                           size_t leading_nops)
 {
     static const uint8_t setup[] = {
-        0xa9, 0x02, 0x85, 0x15,       /* unsupported Color AUDC0 mode 2 */
-        0xa9, 0x01, 0x85, 0x19,       /* nonzero volume arms the stop */
-        0x4c, 0x00, 0xf0              /* bounded loop if no stop occurs */
+        0xa9, 0x02, 0x85, 0x15,       /* legal Color AUDC0 mode 2 */
+        0xa9, 0x01, 0x85, 0x19,       /* nonzero volume */
+        0x4c, 0x00, 0xf0              /* bounded loop */
     };
     size_t i;
 
@@ -745,76 +959,44 @@ static void build_audio_stop_guest(uint8_t image[TWX_ROM_SIZE],
     set_vector(image, 0xf000u);
 }
 
-static int case_audio_stop(size_t leading_nops,
-                           uint64_t minimum_delay,
-                           uint64_t maximum_delay,
-                           const char *name)
+static int case_audio_stop_retired(size_t leading_nops, const char *name)
 {
     uint8_t image[TWX_ROM_SIZE];
-    uint8_t offered[TWX_SNAPSHOT_V4_SIZE];
-    uint8_t malformed[TWX_SNAPSHOT_V4_SIZE];
+    uint8_t offered[TWX_SNAPSHOT_V5_SIZE];
     twx_machine *source = NULL;
     twx_machine *target = NULL;
-    uint64_t pending_clock = 0u;
-    uint64_t stop_clock = 0u;
     unsigned int tick;
     int ok = 0;
 
-    build_audio_stop_guest(image, leading_nops);
+    build_audio_stop_retired_guest(image, leading_nops);
     if (!create_loaded_machine(TWX_PROFILE_NTSC_COLOR,
                                TWX_CART_UNBANKED_4K,
                                image, sizeof(image), &source) ||
         !create_loaded_machine(TWX_PROFILE_NTSC_COLOR,
                                TWX_CART_UNBANKED_4K,
                                image, sizeof(image), &target)) {
-        fail(name, "could not create independent audio-stop instances");
+        fail(name, "could not create independent audio-retired instances");
         goto done;
     }
+    /* Advance past the retired 114-clock edge. A legal AUDC value must run to
+     * the budget with no unsupported execution. */
     for (tick = 0u; tick < 228u; ++tick) {
         const twx_input input = {0};
         twx_advance_result result;
         if (!advance_one_with_input(source, &input, &result) ||
-            result.consumed_color_clocks != 1u) {
-            fail(name, "audio-stop guest failed to consume a color clock");
+            result.consumed_color_clocks != 1u ||
+            result.stop_reason != TWX_STOP_BUDGET_EXHAUSTED ||
+            source->unsupported_execution) {
+            fail(name, "legal AUDC=2 latched an unsupported stop");
             goto done;
         }
-        if (pending_clock == 0u && !source->unsupported_execution &&
-            source->tia_registers[0x15u] == 2u &&
-            source->tia_registers[0x19u] == 1u) {
-            pending_clock = source->guest_color_clock;
-        }
-        if (source->unsupported_execution) {
-            if (result.stop_reason != TWX_STOP_UNSUPPORTED_EXECUTION) {
-                fail(name, "audio refusal did not report unsupported execution");
-                goto done;
-            }
-            stop_clock = source->guest_color_clock;
-            break;
-        }
     }
-    if (pending_clock == 0u || stop_clock == 0u || stop_clock <= pending_clock ||
-        stop_clock - pending_clock < minimum_delay ||
-        stop_clock - pending_clock > maximum_delay) {
-        (void)printf("# ORACLE_MISMATCH: %s: invalid edge timing pending=%llu stop=%llu\n",
-                     name, (unsigned long long)pending_clock,
-                     (unsigned long long)stop_clock);
+    if (source->tia_audio_channels[0].effective_control != 2u ||
+        !encode_snapshot(name, source, offered) ||
+        !expect_valid_restore(name, target, offered)) {
+        fail(name, "retired audio stop record did not round-trip");
         goto done;
     }
-    if (!encode_snapshot(name, source, offered)) goto done;
-
-    /* The stop state is produced by the two-stage TIA audio latch and must
-     * round-trip with its pending/effective values synchronized at the edge. */
-    (void)memcpy(malformed, offered, sizeof(malformed));
-    malformed[342] = (uint8_t)(source->cpu_divider_phase == 2u ? 1u : 0u);
-    if (!expect_decode_result_unchanged("audio stop divider cross-field",
-                                        target, malformed, sizeof(malformed),
-                                        TWX_SNAPSHOT_RESULT_INVALID)) goto done;
-    (void)memcpy(malformed, offered, sizeof(malformed));
-    malformed[363] = 0u;
-    if (!expect_decode_result_unchanged("audio stop latch cross-field",
-                                        target, malformed, sizeof(malformed),
-                                        TWX_SNAPSHOT_RESULT_INVALID)) goto done;
-    if (!expect_valid_restore(name, target, offered)) goto done;
     ok = 1;
 
 done:
@@ -826,8 +1008,8 @@ done:
 static int case_cpu_stop(void)
 {
     uint8_t image[TWX_ROM_SIZE];
-    uint8_t offered[TWX_SNAPSHOT_V4_SIZE];
-    uint8_t malformed[TWX_SNAPSHOT_V4_SIZE];
+    uint8_t offered[TWX_SNAPSHOT_V5_SIZE];
+    uint8_t malformed[TWX_SNAPSHOT_V5_SIZE];
     twx_machine *source = NULL;
     twx_machine *target = NULL;
     unsigned int tick;
@@ -881,7 +1063,7 @@ done:
 static int case_wsync_at_h_zero(void)
 {
     uint8_t image[TWX_ROM_SIZE];
-    uint8_t offered[TWX_SNAPSHOT_V4_SIZE];
+    uint8_t offered[TWX_SNAPSHOT_V5_SIZE];
     twx_machine *source = NULL;
     twx_machine *target = NULL;
     unsigned int i;
@@ -933,8 +1115,11 @@ done:
 static int case_color_scalar_domains(void)
 {
     uint8_t image[TWX_ROM_SIZE] = {0};
-    uint8_t base[TWX_SNAPSHOT_V4_SIZE];
-    uint8_t offered[TWX_SNAPSHOT_V4_SIZE];
+    uint8_t base[TWX_SNAPSHOT_V5_SIZE];
+    uint8_t offered[TWX_SNAPSHOT_V5_SIZE];
+    /* Legacy mirror controls decode the 393-byte format-4 golden; they must
+     * not pass sizeof(offered) or the 561-byte extent gate rejects the record. */
+    uint8_t legacy[TWX_SNAPSHOT_V4_SIZE];
     twx_machine *source = NULL;
     twx_machine *target = NULL;
     static const invalid_case color_invalid[] = {
@@ -955,8 +1140,6 @@ static int case_color_scalar_domains(void)
         {"color poly9 exceeds width", {{289, 0}, {290, 2}}, 2u,
          TWX_SNAPSHOT_RESULT_INVALID},
         {"color observer inactive counter", {{354, 1}}, 1u,
-         TWX_SNAPSHOT_RESULT_INVALID},
-        {"color effective unsupported audio", {{271, 2}, {273, 1}}, 2u,
          TWX_SNAPSHOT_RESULT_INVALID},
         {"color missile phase range", {{374, 160}}, 1u,
          TWX_SNAPSHOT_RESULT_INVALID},
@@ -989,7 +1172,6 @@ static int case_color_scalar_domains(void)
         {"color hblank comb above range", {{392, 69}}, 1u,
          TWX_SNAPSHOT_RESULT_INVALID}
     };
-    static const uint8_t supported_modes[] = {1u, 8u};
     size_t i;
     int ok = 0;
 
@@ -1025,46 +1207,46 @@ static int case_color_scalar_domains(void)
      * latches and registers agree after the Phase 27 update. The register-side
      * edits prove the equality is symmetric, and the player-one control covers
      * the second player. */
-    (void)memcpy(offered, format4_full_golden, sizeof(offered));
-    offered[386] = 0x5bu; /* differs from GRP0 0x5a */
+    (void)memcpy(legacy, format4_full_golden, sizeof(legacy));
+    legacy[386] = 0x5bu; /* differs from GRP0 0x5a */
     if (!expect_decode_result_unchanged("color new graphics mirrors GRP0",
-                                        target, offered, sizeof(offered),
+                                        target, legacy, sizeof(format4_full_golden),
                                         TWX_SNAPSHOT_RESULT_INVALID)) {
         goto done;
     }
-    (void)memcpy(offered, format4_full_golden, sizeof(offered));
-    offered[387] = 0x00u; /* differs from GRP1 0x0f */
+    (void)memcpy(legacy, format4_full_golden, sizeof(legacy));
+    legacy[387] = 0x00u; /* differs from GRP1 0x0f */
     if (!expect_decode_result_unchanged(
-            "color player one new graphics mirrors GRP1", target, offered,
-            sizeof(offered), TWX_SNAPSHOT_RESULT_INVALID)) {
+            "color player one new graphics mirrors GRP1", target, legacy,
+            sizeof(format4_full_golden), TWX_SNAPSHOT_RESULT_INVALID)) {
         goto done;
     }
-    (void)memcpy(offered, format4_full_golden, sizeof(offered));
-    offered[388] = 0x03u; /* differs from ENABL 0x02 */
+    (void)memcpy(legacy, format4_full_golden, sizeof(legacy));
+    legacy[388] = 0x03u; /* differs from ENABL 0x02 */
     if (!expect_decode_result_unchanged("color ball new enable mirrors ENABL",
-                                        target, offered, sizeof(offered),
+                                        target, legacy, sizeof(format4_full_golden),
                                         TWX_SNAPSHOT_RESULT_INVALID)) {
         goto done;
     }
-    (void)memcpy(offered, format4_full_golden, sizeof(offered));
-    offered[231] = 0x00u; /* GRP0 no longer equals latch 0x5a */
+    (void)memcpy(legacy, format4_full_golden, sizeof(legacy));
+    legacy[231] = 0x00u; /* GRP0 no longer equals latch 0x5a */
     if (!expect_decode_result_unchanged(
-            "color GRP0 register mirrors new graphics", target, offered,
-            sizeof(offered), TWX_SNAPSHOT_RESULT_INVALID)) {
+            "color GRP0 register mirrors new graphics", target, legacy,
+            sizeof(format4_full_golden), TWX_SNAPSHOT_RESULT_INVALID)) {
         goto done;
     }
-    (void)memcpy(offered, format4_full_golden, sizeof(offered));
-    offered[232] = 0x00u; /* GRP1 no longer equals latch 0x0f */
+    (void)memcpy(legacy, format4_full_golden, sizeof(legacy));
+    legacy[232] = 0x00u; /* GRP1 no longer equals latch 0x0f */
     if (!expect_decode_result_unchanged(
-            "color GRP1 register mirrors new graphics", target, offered,
-            sizeof(offered), TWX_SNAPSHOT_RESULT_INVALID)) {
+            "color GRP1 register mirrors new graphics", target, legacy,
+            sizeof(format4_full_golden), TWX_SNAPSHOT_RESULT_INVALID)) {
         goto done;
     }
-    (void)memcpy(offered, format4_full_golden, sizeof(offered));
-    offered[235] = 0x00u; /* ENABL no longer equals latch 0x02 */
+    (void)memcpy(legacy, format4_full_golden, sizeof(legacy));
+    legacy[235] = 0x00u; /* ENABL no longer equals latch 0x02 */
     if (!expect_decode_result_unchanged(
-            "color ENABL register mirrors new enable", target, offered,
-            sizeof(offered), TWX_SNAPSHOT_RESULT_INVALID)) {
+            "color ENABL register mirrors new enable", target, legacy,
+            sizeof(format4_full_golden), TWX_SNAPSHOT_RESULT_INVALID)) {
         goto done;
     }
 
@@ -1078,8 +1260,10 @@ static int case_color_scalar_domains(void)
     if (!expect_valid_restore("Color player upper state boundary", target,
                               offered)) goto done;
 
-    for (i = 0u; i < sizeof(supported_modes) / sizeof(supported_modes[0]); ++i) {
-        const uint8_t control = supported_modes[i];
+    /* Every legal AUDC value 0-15 is accepted with a nonzero volume: the
+     * audio-domain mode gate is retired. */
+    for (i = 0u; i < 16u; ++i) {
+        const uint8_t control = (uint8_t)i;
         (void)memcpy(offered, base, sizeof(offered));
         offered[204u + 0x15u] = control;
         offered[204u + 0x19u] = 1u;
@@ -1087,19 +1271,17 @@ static int case_color_scalar_domains(void)
         offered[270] = 1u;
         offered[271] = control;
         offered[273] = 1u;
-        if (!expect_valid_restore("Color supported audio mode", target,
+        if (!expect_valid_restore("Color legal audio mode", target,
                                   offered)) goto done;
     }
 
-    /* Pending unsupported controls are retained until their next audio edge;
-     * only an unsupported effective mode without the corresponding stop latch
-     * is malformed. */
+    /* A pending legal control is retained until its next phase A. */
     (void)memcpy(offered, base, sizeof(offered));
     offered[204u + 0x15u] = 2u;
     offered[204u + 0x19u] = 1u;
     offered[268] = 2u;
     offered[270] = 1u;
-    if (!expect_valid_restore("pending unsupported audio before reference edge",
+    if (!expect_valid_restore("pending legal audio before next A",
                               target, offered)) goto done;
     ok = 1;
 
@@ -1122,7 +1304,7 @@ static int case_board_identities(void)
         {TWX_CART_BANKED_F4_32K, TWX_ROM_SIZE * 8u, 4u}
     };
     uint8_t image[TWX_MAX_CARTRIDGE_ROM] = {0};
-    uint8_t bytes[TWX_SNAPSHOT_V4_SIZE];
+    uint8_t bytes[TWX_SNAPSHOT_V5_SIZE];
     size_t i;
 
     for (i = 0u; i < sizeof(cases) / sizeof(cases[0]); ++i) {
@@ -1177,13 +1359,44 @@ static int shared_format3_prefix_matches(const uint8_t *v4,
     size_t i;
 
     /* The retained format-3 golden is a legacy input; re-encoding it now
-     * emits format 4. The version at 8-9 and the payload extent at 28-31 are
+     * emits format 5. The version at 8-9 and the payload extent at 28-31 are
      * the only header fields that legitimately differ. */
     for (i = 0u; i < TWX_SNAPSHOT_V3_SIZE; ++i) {
         if (i == 8u || i == 9u || (i >= 28u && i <= 31u)) {
             continue;
         }
         if (v4[i] != v3[i]) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* Compare a format-5 re-encode against a legacy record's bytes, skipping the
+ * wire version and payload extent that legitimately change. */
+static int legacy_prefix_matches(const uint8_t *v5,
+                                 const uint8_t *legacy,
+                                 size_t legacy_size)
+{
+    size_t i;
+
+    for (i = 0u; i < legacy_size; ++i) {
+        if (i == 8u || i == 9u || (i >= 28u && i <= 31u)) {
+            continue;
+        }
+        if (v5[i] != legacy[i]) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int appended_bytes_zero(const uint8_t *bytes, size_t begin, size_t end)
+{
+    size_t i;
+
+    for (i = begin; i < end; ++i) {
+        if (bytes[i] != 0u) {
             return 0;
         }
     }
@@ -1197,7 +1410,7 @@ static int case_missile_ball_continuation(void)
     uint8_t copy_a[TWX_SNAPSHOT_V3_SIZE];
     uint8_t copy_b[TWX_SNAPSHOT_V3_SIZE];
     uint8_t copy_zero[TWX_SNAPSHOT_V3_SIZE];
-    uint8_t reencoded[TWX_SNAPSHOT_V4_SIZE];
+    uint8_t reencoded[TWX_SNAPSHOT_V5_SIZE];
     twx_av_sample av_a[CONTINUATION_CLOCKS];
     twx_av_sample av_b[CONTINUATION_CLOCKS];
     twx_av_sample av_zero[CONTINUATION_CLOCKS];
@@ -1324,10 +1537,10 @@ done:
 static int case_grp_vdel_seed(void)
 {
     uint8_t image[TWX_ROM_SIZE] = {0};
-    uint8_t base[TWX_SNAPSHOT_V4_SIZE];
+    uint8_t base[TWX_SNAPSHOT_V5_SIZE];
     uint8_t v1[TWX_SNAPSHOT_V1_SIZE];
     uint8_t v3[TWX_SNAPSHOT_V3_SIZE];
-    uint8_t after[TWX_SNAPSHOT_V4_SIZE];
+    uint8_t after[TWX_SNAPSHOT_V5_SIZE];
     twx_machine *source = NULL;
     twx_machine *target = NULL;
     int ok = 0;
@@ -1389,9 +1602,9 @@ done:
 static int case_format1_diagnostic_grp(void)
 {
     uint8_t image[TWX_ROM_SIZE] = {0};
-    uint8_t base[TWX_SNAPSHOT_V4_SIZE];
+    uint8_t base[TWX_SNAPSHOT_V5_SIZE];
     uint8_t v1[TWX_SNAPSHOT_V1_SIZE];
-    uint8_t after[TWX_SNAPSHOT_V4_SIZE];
+    uint8_t after[TWX_SNAPSHOT_V5_SIZE];
     twx_machine *source = NULL;
     twx_machine *target = NULL;
     int ok = 0;
@@ -1439,7 +1652,7 @@ done:
 static int case_format4_full_golden(void)
 {
     uint8_t image[TWX_ROM_SIZE] = {0};
-    uint8_t reencoded[TWX_SNAPSHOT_V4_SIZE];
+    uint8_t reencoded[TWX_SNAPSHOT_V5_SIZE];
     twx_machine *target = NULL;
     static const uint8_t expected_cx[8] = {
         0xc0u, 0xc0u, 0xc0u, 0xc0u, 0xc0u, 0xc0u, 0x80u, 0xc0u
@@ -1456,8 +1669,13 @@ static int case_format4_full_golden(void)
                             sizeof(format4_full_golden)) !=
             TWX_SNAPSHOT_RESULT_OK ||
         !twx_snapshot_encode(target, reencoded) ||
-        memcmp(reencoded, format4_full_golden, sizeof(reencoded)) != 0) {
-        fail("format4 golden", "nonzero format-4 golden was not a fixed point");
+        reencoded[8] != 5u || reencoded[28] != 0xf1u ||
+        reencoded[29] != 0x01u ||
+        !legacy_prefix_matches(reencoded, format4_full_golden,
+                               sizeof(format4_full_golden)) ||
+        !appended_bytes_zero(reencoded, 393u, TWX_SNAPSHOT_V5_SIZE)) {
+        fail("format4 golden",
+             "nonzero format-4 golden did not re-encode as a format-5 fixed point");
         goto done;
     }
     for (i = 0u; i < 8u; ++i) {
@@ -1482,7 +1700,7 @@ static int case_legacy_seed_observable(void)
     uint8_t v1[TWX_SNAPSHOT_V1_SIZE];
     uint8_t v2[TWX_SNAPSHOT_V2_SIZE];
     uint8_t v3[TWX_SNAPSHOT_V3_SIZE];
-    uint8_t after[TWX_SNAPSHOT_V4_SIZE];
+    uint8_t after[TWX_SNAPSHOT_V5_SIZE];
     twx_machine *target = NULL;
     int ok = 0;
 
@@ -1508,8 +1726,9 @@ static int case_legacy_seed_observable(void)
         after[386] != 0x11u || after[387] != 0x22u ||
         after[372] != 0x11u || after[373] != 0x22u ||
         after[388] != 0x03u || after[389] != 0x03u ||
-        after[390] != 0u || after[391] != 0u || after[392] != 68u) {
-        fail("legacy seed", "format-1 seeds were not observable in a v4 encode");
+        after[390] != 0u || after[391] != 0u || after[392] != 68u ||
+        !appended_bytes_zero(after, 393u, TWX_SNAPSHOT_V5_SIZE)) {
+        fail("legacy seed", "format-1 seeds were not observable in a v5 encode");
         goto done;
     }
 
@@ -1529,8 +1748,9 @@ static int case_legacy_seed_observable(void)
         after[386] != 0x11u || after[387] != 0x22u ||
         after[372] != 0x3cu || after[373] != 0x66u ||
         after[388] != 0x03u || after[389] != 0x03u ||
-        after[390] != 0u || after[391] != 0u || after[392] != 68u) {
-        fail("legacy seed", "format-2 seeds were not observable in a v4 encode");
+        after[390] != 0u || after[391] != 0u || after[392] != 68u ||
+        !appended_bytes_zero(after, 393u, TWX_SNAPSHOT_V5_SIZE)) {
+        fail("legacy seed", "format-2 seeds were not observable in a v5 encode");
         goto done;
     }
 
@@ -1548,8 +1768,9 @@ static int case_legacy_seed_observable(void)
         after[386] != 0x11u || after[387] != 0x22u ||
         after[372] != 0x3cu || after[373] != 0x66u ||
         after[388] != 0x03u || after[389] != 0x03u ||
-        after[390] != 0u || after[391] != 0u || after[392] != 68u) {
-        fail("legacy seed", "format-3 seeds were not observable in a v4 encode");
+        after[390] != 0u || after[391] != 0u || after[392] != 68u ||
+        !appended_bytes_zero(after, 393u, TWX_SNAPSHOT_V5_SIZE)) {
+        fail("legacy seed", "format-3 seeds were not observable in a v5 encode");
         goto done;
     }
     (void)puts("SNAPSHOT_LEGACY_SEED_PASS");
@@ -1563,9 +1784,9 @@ done:
 static int case_stale_latch_control(void)
 {
     uint8_t image[TWX_ROM_SIZE];
-    uint8_t wire[TWX_SNAPSHOT_V4_SIZE];
+    uint8_t wire[TWX_SNAPSHOT_V5_SIZE];
     uint8_t v3[TWX_SNAPSHOT_V3_SIZE];
-    uint8_t after[TWX_SNAPSHOT_V4_SIZE];
+    uint8_t after[TWX_SNAPSHOT_V5_SIZE];
     twx_machine *source = NULL;
     twx_machine *target = NULL;
     size_t i;
@@ -1619,8 +1840,10 @@ static int case_stale_latch_control(void)
             goto done;
         }
     }
-    if (!twx_snapshot_encode(target, after) || after[392] != 68u) {
-        fail("stale latch", "a v3 restore did not reset the HBLANK comb");
+    if (!twx_snapshot_encode(target, after) || after[392] != 68u ||
+        !appended_bytes_zero(after, 393u, TWX_SNAPSHOT_V5_SIZE)) {
+        fail("stale latch",
+             "a v3 restore did not reset the comb or legacy-seed the appended groups");
         goto done;
     }
     (void)puts("SNAPSHOT_STALE_LATCH_PASS");
@@ -1650,26 +1873,37 @@ static int compare_continuation(const char *name,
     return 1;
 }
 
-static int case_format4_continuation(void)
+static int case_format5_continuation(void)
 {
-    enum { MID_LATCH_CLOCKS = 160, MID_OBJECT_CLOCKS = 456 };
+    enum {
+        MID_LATCH_CLOCKS = 160,
+        MID_OBJECT_CLOCKS = 456,
+        MID_WAVEFORM_CLOCKS = 1092,
+        MID_WAVEFORM_TAIL = 160
+    };
     uint8_t image[TWX_ROM_SIZE];
-    uint8_t wire[TWX_SNAPSHOT_V4_SIZE];
-    uint8_t reencoded[TWX_SNAPSHOT_V4_SIZE];
+    uint8_t wire[TWX_SNAPSHOT_V5_SIZE];
+    uint8_t reencoded[TWX_SNAPSHOT_V5_SIZE];
     uint8_t v3[TWX_SNAPSHOT_V3_SIZE];
     twx_av_sample av_a[MID_LATCH_CLOCKS];
     twx_av_sample av_b[MID_LATCH_CLOCKS];
     twx_av_sample av_obj_a[MID_OBJECT_CLOCKS];
     twx_av_sample av_obj_b[MID_OBJECT_CLOCKS];
     twx_av_sample av_obj_v3[MID_OBJECT_CLOCKS];
+    twx_av_sample av_wave_a[MID_WAVEFORM_TAIL];
+    twx_av_sample av_wave_b[MID_WAVEFORM_TAIL];
     twx_machine *source = NULL;
     twx_machine *restored = NULL;
     twx_machine *object_source = NULL;
     twx_machine *object_restored = NULL;
     twx_machine *object_v3 = NULL;
+    twx_machine *wave_source = NULL;
+    twx_machine *wave_restored = NULL;
     const uint8_t ball_color = (uint8_t)(0x1eu >> 1u);
     size_t i;
     int saw_lit_ball = 0;
+    int saw_wave_high = 0;
+    int saw_wave_low = 0;
     int ok = 0;
 
     park_image(image);
@@ -1680,7 +1914,7 @@ static int case_format4_continuation(void)
                                image, sizeof(image), &source) ||
         !create_loaded_machine(TWX_PROFILE_NTSC_COLOR, TWX_CART_UNBANKED_4K,
                                image, sizeof(image), &restored)) {
-        fail("format4 continuation", "could not create mid-latch instances");
+        fail("format5 continuation", "could not create mid-latch instances");
         goto done;
     }
     twx_tia_write(source, 0x06u, 0x1Eu); /* COLUP0 */
@@ -1688,37 +1922,37 @@ static int case_format4_continuation(void)
     twx_tia_write(source, 0x1Du, 0x02u); /* ENAM0 */
     for (i = 0u; i < 69u; ++i) {
         if (!clock_once(source)) {
-            fail("format4 continuation", "mid-latch machine failed to advance");
+            fail("format5 continuation", "mid-latch machine failed to advance");
             goto done;
         }
     }
     if ((source->tia_collisions & 0x0002u) == 0u) {
-        fail("format4 continuation", "authored P0-M0 collision did not latch");
+        fail("format5 continuation", "authored P0-M0 collision did not latch");
         goto done;
     }
     twx_tia_write(source, 0x2Au, 0x00u); /* early HMOVE arms the comb */
     if (source->tia_hblank_clocks != 76u ||
         !twx_snapshot_encode(source, wire) ||
         (wire[390] == 0u && wire[391] == 0u) || wire[392] != 76u) {
-        fail("format4 continuation", "mid-latch wire lost the mask or comb");
+        fail("format5 continuation", "mid-latch wire lost the mask or comb");
         goto done;
     }
     if (twx_snapshot_decode(restored, wire, sizeof(wire)) !=
             TWX_SNAPSHOT_RESULT_OK ||
         restored->tia_collisions != source->tia_collisions) {
-        fail("format4 continuation", "mid-latch decode did not restore the mask");
+        fail("format5 continuation", "mid-latch decode did not restore the mask");
         goto done;
     }
     for (i = 0u; i < 8u; ++i) {
         if (twx_tia_read(restored, (uint8_t)(0x30u + i)) !=
             twx_tia_read(source, (uint8_t)(0x30u + i))) {
-            fail("format4 continuation", "mid-latch CX reads diverged");
+            fail("format5 continuation", "mid-latch CX reads diverged");
             goto done;
         }
     }
     if (!twx_snapshot_encode(restored, reencoded) ||
         memcmp(reencoded, wire, sizeof(wire)) != 0) {
-        fail("format4 continuation", "mid-latch restore did not re-encode");
+        fail("format5 continuation", "mid-latch restore did not re-encode");
         goto done;
     }
     {
@@ -1744,7 +1978,7 @@ static int case_format4_continuation(void)
                 result_b.observed_frame_boundaries ||
             !compare_continuation("mid-latch tail", source, restored,
                                   MID_LATCH_CLOCKS, av_a, av_b)) {
-            fail("format4 continuation", "mid-latch tail diverged");
+            fail("format5 continuation", "mid-latch tail diverged");
             goto done;
         }
     }
@@ -1758,7 +1992,7 @@ static int case_format4_continuation(void)
                                image, sizeof(image), &object_restored) ||
         !create_loaded_machine(TWX_PROFILE_NTSC_COLOR, TWX_CART_UNBANKED_4K,
                                image, sizeof(image), &object_v3)) {
-        fail("format4 continuation", "could not create mid-object instances");
+        fail("format5 continuation", "could not create mid-object instances");
         goto done;
     }
     twx_tia_write(object_source, 0x1Fu, 0x02u); /* ENABL 2, VDELBL clear */
@@ -1768,26 +2002,26 @@ static int case_format4_continuation(void)
     if (object_source->tia_ball.new_enable != 0u ||
         object_source->tia_ball.old_enable != 2u ||
         object_source->tia_registers[0x1Fu] != 0u) {
-        fail("format4 continuation", "VDELBL sequence did not split the latches");
+        fail("format5 continuation", "VDELBL sequence did not split the latches");
         goto done;
     }
     for (i = 0u; i < 69u; ++i) {
         if (!clock_once(object_source)) {
-            fail("format4 continuation", "mid-object machine failed to advance");
+            fail("format5 continuation", "mid-object machine failed to advance");
             goto done;
         }
     }
     if (!twx_snapshot_encode(object_source, wire) ||
         wire[388] != 0u || wire[389] != 2u ||
         wire[204u + 0x1Fu] != 0u) {
-        fail("format4 continuation", "mid-object wire lost the old enable");
+        fail("format5 continuation", "mid-object wire lost the old enable");
         goto done;
     }
     if (twx_snapshot_decode(object_restored, wire, sizeof(wire)) !=
             TWX_SNAPSHOT_RESULT_OK ||
         object_restored->tia_ball.new_enable != 0u ||
         object_restored->tia_ball.old_enable != 2u) {
-        fail("format4 continuation", "format-4 restore reseeded the ball enable");
+        fail("format5 continuation", "format-4 restore reseeded the ball enable");
         goto done;
     }
 
@@ -1798,7 +2032,7 @@ static int case_format4_continuation(void)
     if (twx_snapshot_decode(object_v3, v3, sizeof(v3)) !=
             TWX_SNAPSHOT_RESULT_OK ||
         object_v3->tia_ball.old_enable != 0u) {
-        fail("format4 continuation", "format-3 restore did not reseed from ENABL");
+        fail("format5 continuation", "format-3 restore did not reseed from ENABL");
         goto done;
     }
 
@@ -1834,12 +2068,12 @@ static int case_format4_continuation(void)
             !compare_continuation("mid-object tail", object_source,
                                   object_restored, MID_OBJECT_CLOCKS,
                                   av_obj_a, av_obj_b)) {
-            fail("format4 continuation", "mid-object tail diverged");
+            fail("format5 continuation", "mid-object tail diverged");
             goto done;
         }
         if (memcmp(av_obj_a, av_obj_v3,
                    MID_OBJECT_CLOCKS * sizeof(twx_av_sample)) == 0) {
-            fail("format4 continuation",
+            fail("format5 continuation",
                  "format-3 restore did not differ from format 4");
             goto done;
         }
@@ -1850,14 +2084,149 @@ static int case_format4_continuation(void)
             }
         }
         if (!saw_lit_ball) {
-            fail("format4 continuation", "restored tail never showed the ball color");
+            fail("format5 continuation", "restored tail never showed the ball color");
             goto done;
         }
     }
-    (void)puts("SNAPSHOT_FORMAT4_CONTINUATION_PASS");
+
+    /* Mid-waveform: AUDC0 mode 4 at divider 1, saved after 1092 clocks. Under
+     * the documented schedule the first high half-period is [944, 1172), so the
+     * save sits inside it with a populated Group A state (a nonzero pulse
+     * register and divider_count <= 1). The appended audio-generator carrier
+     * and output-stage state must restore exactly, the record must be a
+     * 561-byte fixed point immediately after restore, and the 160-clock tail
+     * crosses the falling edge at 1172. */
+    if (!create_loaded_machine(TWX_PROFILE_NTSC_COLOR, TWX_CART_UNBANKED_4K,
+                               image, sizeof(image), &wave_source) ||
+        !create_loaded_machine(TWX_PROFILE_NTSC_COLOR, TWX_CART_UNBANKED_4K,
+                               image, sizeof(image), &wave_restored)) {
+        fail("format5 continuation", "could not create mid-waveform instances");
+        goto done;
+    }
+    twx_tia_write(wave_source, 0x15u, 0x04u); /* AUDC0 pure tone */
+    twx_tia_write(wave_source, 0x19u, 0x05u); /* AUDV0 volume 5 */
+    twx_tia_write(wave_source, 0x17u, 0x01u); /* AUDF0 divider 1 */
+    for (i = 0u; i < MID_WAVEFORM_CLOCKS; ++i) {
+        if (!clock_once(wave_source)) {
+            fail("format5 continuation", "mid-waveform machine failed to advance");
+            goto done;
+        }
+    }
+    {
+        const twx_tia_audio_channel *wave_channel =
+            &wave_source->tia_audio_channels[0];
+        if (wave_channel->effective_control != 4u ||
+            wave_channel->effective_volume != 5u ||
+            wave_channel->effective_frequency != 1u ||
+            wave_channel->pulse_register == 0u ||
+            wave_channel->divider_count > 1u) {
+            (void)printf("# ORACLE_MISMATCH: format5 continuation: "
+                         "mid-waveform state control=%u volume=%u "
+                         "frequency=%u pulse=%u divider_count=%u\n",
+                         (unsigned int)wave_channel->effective_control,
+                         (unsigned int)wave_channel->effective_volume,
+                         (unsigned int)wave_channel->effective_frequency,
+                         (unsigned int)wave_channel->pulse_register,
+                         (unsigned int)wave_channel->divider_count);
+            fail("format5 continuation", "1092 clocks were not mid-waveform");
+            goto done;
+        }
+    }
+    if (!encode_snapshot("mid-waveform", wave_source, wire) ||
+        twx_snapshot_decode(wave_restored, wire, sizeof(wire)) !=
+            TWX_SNAPSHOT_RESULT_OK) {
+        fail("format5 continuation", "mid-waveform save/restore failed");
+        goto done;
+    }
+    {
+        const twx_tia_audio_channel *source_channel =
+            &wave_source->tia_audio_channels[0];
+        const twx_tia_audio_channel *restored_channel =
+            &wave_restored->tia_audio_channels[0];
+        const twx_audio_output_state *source_stage =
+            &wave_source->audio_output;
+        const twx_audio_output_state *restored_stage =
+            &wave_restored->audio_output;
+        int stage_equal =
+            source_stage->resample_phase == restored_stage->resample_phase &&
+            source_stage->dc_previous_input ==
+                restored_stage->dc_previous_input &&
+            source_stage->dc_previous_output ==
+                restored_stage->dc_previous_output &&
+            source_stage->preclamp_peak == restored_stage->preclamp_peak &&
+            source_stage->preclamp_clip_count ==
+                restored_stage->preclamp_clip_count;
+
+        for (i = 0u; stage_equal && i < 16u; ++i) {
+            stage_equal = source_stage->filter_history[i] ==
+                          restored_stage->filter_history[i];
+        }
+        if (restored_channel->waveform != source_channel->waveform ||
+            restored_channel->divider != source_channel->divider ||
+            restored_channel->poly4_state != source_channel->poly4_state ||
+            restored_channel->poly9_state != source_channel->poly9_state ||
+            restored_channel->divider_count != source_channel->divider_count ||
+            restored_channel->noise_register != source_channel->noise_register ||
+            restored_channel->pulse_register != source_channel->pulse_register ||
+            restored_channel->divider_preres != source_channel->divider_preres ||
+            restored_channel->divider_res != source_channel->divider_res ||
+            restored_channel->audc_latch != source_channel->audc_latch ||
+            !stage_equal) {
+            fail("format5 continuation",
+                 "mid-waveform restore did not preserve the audio state");
+            goto done;
+        }
+    }
+    if (!encode_snapshot("mid-waveform fixed point", wave_restored,
+                         reencoded) ||
+        memcmp(reencoded, wire, sizeof(wire)) != 0) {
+        fail("format5 continuation",
+             "mid-waveform restore was not an immediate 561-byte fixed point");
+        goto done;
+    }
+    {
+        const twx_input input = {0};
+        twx_advance_result result_a;
+        twx_advance_result result_b;
+        twx_output_buffers output_a = {
+            av_wave_a, MID_WAVEFORM_TAIL, TWX_CAPTURE_VIDEO | TWX_CAPTURE_AUDIO
+        };
+        twx_output_buffers output_b = {
+            av_wave_b, MID_WAVEFORM_TAIL, TWX_CAPTURE_VIDEO | TWX_CAPTURE_AUDIO
+        };
+        if (twx_machine_advance(wave_source, &input, MID_WAVEFORM_TAIL,
+                                &output_a, &result_a) != TWX_OK ||
+            twx_machine_advance(wave_restored, &input, MID_WAVEFORM_TAIL,
+                                &output_b, &result_b) != TWX_OK ||
+            result_a.requested_color_clocks != MID_WAVEFORM_TAIL ||
+            result_a.consumed_color_clocks != MID_WAVEFORM_TAIL ||
+            result_b.consumed_color_clocks != MID_WAVEFORM_TAIL ||
+            result_a.stop_reason != result_b.stop_reason ||
+            result_a.samples_written != result_b.samples_written ||
+            result_a.observed_frame_boundaries !=
+                result_b.observed_frame_boundaries ||
+            !compare_continuation("mid-waveform tail", wave_source,
+                                  wave_restored, MID_WAVEFORM_TAIL,
+                                  av_wave_a, av_wave_b)) {
+            fail("format5 continuation", "mid-waveform tail diverged");
+            goto done;
+        }
+        for (i = 0u; i < MID_WAVEFORM_TAIL; ++i) {
+            if (av_wave_a[i].audio_channel_0 == 5u) saw_wave_high = 1;
+            if (av_wave_a[i].audio_channel_0 == 0u) saw_wave_low = 1;
+        }
+        if (!saw_wave_high || !saw_wave_low) {
+            fail("format5 continuation",
+                 "mid-waveform tail did not cross a waveform toggle");
+            goto done;
+        }
+    }
+    (void)puts("SNAPSHOT_FORMAT5_CONTINUATION_PASS");
     ok = 1;
 
 done:
+    twx_machine_destroy(wave_restored);
+    twx_machine_destroy(wave_source);
     twx_machine_destroy(object_v3);
     twx_machine_destroy(object_restored);
     twx_machine_destroy(object_source);
@@ -1866,15 +2235,385 @@ done:
     return ok;
 }
 
+/* One mutant per appended format-5 field. A valid base record is copied and
+ * exactly one field is overwritten with a different in-domain value. The
+ * mutated record must decode, apply and re-encode byte-identically, must differ
+ * from the base record, and its first differing byte must lie inside the
+ * mutated field's span. That combination proves the decoder neither ignores nor
+ * normalizes the field. An out-of-domain mutant must be refused and leave the
+ * target machine byte-identical. */
+typedef struct format5_mutant {
+    const char *name;
+    size_t offset;
+    size_t width;
+    uint64_t value;
+} format5_mutant;
+
+static void store_le_value(uint8_t *out, size_t width, uint64_t value)
+{
+    size_t i;
+
+    for (i = 0u; i < width; ++i) {
+        out[i] = (uint8_t)(value >> (8u * i));
+    }
+}
+
+static uint64_t load_le_value(const uint8_t *in, size_t width)
+{
+    uint64_t value = 0u;
+    size_t i;
+
+    for (i = 0u; i < width; ++i) {
+        value |= (uint64_t)in[i] << (8u * i);
+    }
+    return value;
+}
+
+static int run_format5_mutant(const char *name,
+                              const uint8_t *image,
+                              size_t image_size,
+                              const uint8_t base[TWX_SNAPSHOT_V5_SIZE],
+                              const format5_mutant *mutant)
+{
+    uint8_t mutated[TWX_SNAPSHOT_V5_SIZE];
+    uint8_t reencoded[TWX_SNAPSHOT_V5_SIZE];
+    twx_machine *target = NULL;
+    size_t first_diff = TWX_SNAPSHOT_V5_SIZE;
+    size_t i;
+    int ok = 0;
+
+    (void)memcpy(mutated, base, sizeof(mutated));
+    store_le_value(mutated + mutant->offset, mutant->width, mutant->value);
+    if (!create_loaded_machine(TWX_PROFILE_NTSC_COLOR, TWX_CART_UNBANKED_4K,
+                               image, image_size, &target)) {
+        fail(name, "could not create a fresh mutant target");
+        goto done;
+    }
+    if (twx_snapshot_decode(target, mutated, sizeof(mutated)) !=
+        TWX_SNAPSHOT_RESULT_OK) {
+        fail(name, "in-domain mutant was refused");
+        goto done;
+    }
+    if (!encode_snapshot(name, target, reencoded)) goto done;
+    if (memcmp(reencoded, mutated, sizeof(reencoded)) != 0) {
+        for (i = 0u; i < TWX_SNAPSHOT_V5_SIZE; ++i) {
+            if (reencoded[i] != mutated[i]) {
+                (void)printf("# ORACLE_MISMATCH: %s: re-encode byte %zu "
+                             "expected=%02x actual=%02x\n",
+                             name, i, mutated[i], reencoded[i]);
+                break;
+            }
+        }
+        fail(name, "in-domain mutant did not re-encode byte-identically");
+        goto done;
+    }
+    if (memcmp(reencoded, base, sizeof(reencoded)) == 0) {
+        fail(name, "mutant did not change the record");
+        goto done;
+    }
+    for (i = 0u; i < TWX_SNAPSHOT_V5_SIZE; ++i) {
+        if (reencoded[i] != base[i]) {
+            first_diff = i;
+            break;
+        }
+    }
+    if (first_diff < mutant->offset ||
+        first_diff >= mutant->offset + mutant->width) {
+        fail(name, "first difference was outside the mutated field span");
+        goto done;
+    }
+    ok = 1;
+
+done:
+    twx_machine_destroy(target);
+    return ok;
+}
+
+static int case_format5_mutants(void)
+{
+    uint8_t image[TWX_ROM_SIZE];
+    uint8_t base[TWX_SNAPSHOT_V5_SIZE];
+    uint8_t offered[TWX_SNAPSHOT_V5_SIZE];
+    twx_machine *source = NULL;
+    twx_machine *target = NULL;
+    format5_mutant mutants[40];
+    size_t mutant_count = 0u;
+    size_t i;
+    int ok = 0;
+
+    /* Out-of-domain values: one step outside each bounded field's domain, the
+     * resample-phase denominator itself, the exact Group B bound edges plus
+     * one, and the full-width precision edges. Each must be refused. */
+    static const format5_mutant out_of_domain[] = {
+        {"v5 mutant ch0 divider count out of domain", 393u, 1u, 32u},
+        {"v5 mutant ch0 noise register out of domain", 394u, 1u, 32u},
+        {"v5 mutant ch0 pulse register out of domain", 395u, 1u, 16u},
+        {"v5 mutant ch0 divider preres out of domain", 396u, 1u, 2u},
+        {"v5 mutant ch0 divider res out of domain", 397u, 1u, 2u},
+        {"v5 mutant ch0 audc latch out of domain", 398u, 1u, 2u},
+        {"v5 mutant ch1 divider preres out of domain", 402u, 1u, 2u},
+        {"v5 mutant ch1 divider res out of domain", 403u, 1u, 2u},
+        {"v5 mutant ch1 audc latch out of domain", 404u, 1u, 2u},
+        {"v5 mutant resample phase at denominator", 405u, 4u, 39375000u},
+        {"v5 mutant filter history above 2^40", 409u, 8u,
+         UINT64_C(0x0000010000000001)},
+        {"v5 mutant filter history INT64_MIN", 409u, 8u,
+         UINT64_C(0x8000000000000000)},
+        {"v5 mutant filter history INT64_MAX", 409u, 8u,
+         UINT64_C(0x7fffffffffffffff)},
+        {"v5 mutant dc previous input above 2^46", 537u, 8u,
+         UINT64_C(0x0000400000000001)},
+        {"v5 mutant dc previous input INT64_MAX", 537u, 8u,
+         UINT64_C(0x7fffffffffffffff)},
+        {"v5 mutant dc previous output above 2^48", 545u, 8u,
+         UINT64_C(0x0001000000000001)},
+        {"v5 mutant dc previous output INT64_MAX", 545u, 8u,
+         UINT64_C(0x7fffffffffffffff)}
+    };
+
+    park_image(image);
+    if (!create_loaded_machine(TWX_PROFILE_NTSC_COLOR, TWX_CART_UNBANKED_4K,
+                               image, sizeof(image), &source)) {
+        fail("format5 mutants", "could not create the mutant source");
+        goto done;
+    }
+    twx_tia_write(source, 0x15u, 0x04u); /* AUDC0 pure tone */
+    twx_tia_write(source, 0x19u, 0x05u); /* AUDV0 volume 5 */
+    twx_tia_write(source, 0x17u, 0x01u); /* AUDF0 divider 1 */
+    /* Keep Group A at its canonical reset pair (count 0, reset latch 0) so
+     * each divider field has a single-field in-domain mutant under the new
+     * reachability invariant. The nonzero-field proof is the state golden. */
+    if (!clock_once(source)) {
+        fail("format5 mutants", "mutant source failed to advance");
+        goto done;
+    }
+    if (!encode_snapshot("format5 mutants", source, base)) goto done;
+
+#define ADD_MUTANT(name_, offset_, width_, value_)                            \
+    do {                                                                      \
+        mutants[mutant_count].name = (name_);                                 \
+        mutants[mutant_count].offset = (offset_);                             \
+        mutants[mutant_count].width = (width_);                               \
+        mutants[mutant_count].value = (value_);                               \
+        mutant_count++;                                                       \
+    } while (0)
+
+    /* Group A: six named whole-byte fields per channel, offsets 393-404. */
+    ADD_MUTANT("v5 mutant ch0 divider count", 393u, 1u, 17u);
+    ADD_MUTANT("v5 mutant ch0 noise register", 394u, 1u, 9u);
+    ADD_MUTANT("v5 mutant ch0 pulse register", 395u, 1u, 5u);
+    ADD_MUTANT("v5 mutant ch0 divider preres", 396u, 1u, 1u);
+    ADD_MUTANT("v5 mutant ch0 divider res", 397u, 1u, 1u);
+    ADD_MUTANT("v5 mutant ch0 audc latch", 398u, 1u, 1u);
+    ADD_MUTANT("v5 mutant ch1 divider count", 399u, 1u, 17u);
+    ADD_MUTANT("v5 mutant ch1 noise register", 400u, 1u, 9u);
+    ADD_MUTANT("v5 mutant ch1 pulse register", 401u, 1u, 5u);
+    ADD_MUTANT("v5 mutant ch1 divider preres", 402u, 1u, 1u);
+    ADD_MUTANT("v5 mutant ch1 divider res", 403u, 1u, 1u);
+    ADD_MUTANT("v5 mutant ch1 audc latch", 404u, 1u, 1u);
+    /* Group B: resample phase, sixteen filter-history slots, both DC words and
+     * both pre-clamp counters. The ring identity couples filter_history and
+     * dc_previous_input, so their in-domain mutants change exactly one reachable
+     * level step (612 * Q23 in the ring, or 128 * 612 * Q23 in the input) and
+     * stay consistent; the resample phase, output word and counters are
+     * independent. */
+    ADD_MUTANT("v5 mutant resample phase", 405u, 4u, 12345678u);
+    for (i = 0u; i < 16u; ++i) {
+        mutants[mutant_count].name = "v5 mutant filter history slot";
+        mutants[mutant_count].offset = 409u + 8u * i;
+        mutants[mutant_count].width = 8u;
+        mutants[mutant_count].value =
+            load_le_value(base + 409u + 8u * i, 8u) +
+            UINT64_C(612) * UINT64_C(8388608);
+        mutant_count++;
+    }
+    ADD_MUTANT("v5 mutant dc previous input", 537u, 8u,
+               UINT64_C(128) * UINT64_C(612) * UINT64_C(8388608));
+    ADD_MUTANT("v5 mutant dc previous output", 545u, 8u,
+               UINT64_C(0xffff000000000000)); /* -2^48, the inclusive bound */
+    ADD_MUTANT("v5 mutant preclamp peak", 553u, 4u, 0x01020304u);
+    /* The DC output bound is independent of the ring identity, so its exact
+     * limit is accepted while one step outside is refused by the table above. */
+    ADD_MUTANT("v5 mutant dc previous output upper bound", 545u, 8u,
+               UINT64_C(0x0001000000000000));
+
+#undef ADD_MUTANT
+
+    for (i = 0u; i < mutant_count; ++i) {
+        if (!run_format5_mutant(mutants[i].name, image, sizeof(image), base,
+                                &mutants[i])) {
+            goto done;
+        }
+    }
+
+    if (!create_loaded_machine(TWX_PROFILE_NTSC_COLOR, TWX_CART_UNBANKED_4K,
+                               image, sizeof(image), &target)) {
+        fail("format5 mutants", "could not create the refusal target");
+        goto done;
+    }
+    for (i = 0u; i < sizeof(out_of_domain) / sizeof(out_of_domain[0]); ++i) {
+        (void)memcpy(offered, base, sizeof(offered));
+        store_le_value(offered + out_of_domain[i].offset,
+                       out_of_domain[i].width, out_of_domain[i].value);
+        if (!expect_decode_result_unchanged(out_of_domain[i].name, target,
+                                            offered, sizeof(offered),
+                                            TWX_SNAPSHOT_RESULT_INVALID)) {
+            goto done;
+        }
+    }
+    /* The clip counter is reachable only with a peak above INT16_MAX, so a
+     * lone count mutation is the encoder-impossible peak/clip relation. */
+    (void)memcpy(offered, base, sizeof(offered));
+    store_le_value(offered + 557u, 4u, 1u);
+    if (!expect_decode_result_unchanged(
+            "v5 mutant clip count without a clipped peak", target, offered,
+            sizeof(offered), TWX_SNAPSHOT_RESULT_INVALID)) {
+        goto done;
+    }
+
+    (void)puts("SNAPSHOT_FORMAT5_MUTANTS_PASS");
+    ok = 1;
+
+done:
+    twx_machine_destroy(target);
+    twx_machine_destroy(source);
+    return ok;
+}
+
+/* Drive the real advance path with both TIA channels at their maximum reachable
+ * level (volume 15, fastest pure tone, level 30), then prove every Group B word
+ * stays inside its decode bound, the ring identity holds, the encoder-produced
+ * save round-trips exactly, and the restored machine emits byte-identical PCM
+ * on the next advance. This is the worst-case schedule the documented reachable
+ * maxima describe. */
+static int case_audio_level30_roundtrip(void)
+{
+    uint8_t image[TWX_ROM_SIZE];
+    twx_machine *source = NULL;
+    twx_machine *target = NULL;
+    uint8_t wire[TWX_SNAPSHOT_V5_SIZE];
+    const twx_input input = {0};
+    twx_output_buffers output = {NULL, 0u, 0u};
+    twx_advance_result result;
+    int16_t source_pcm[TWX_AUDIO_PCM_CAPACITY];
+    int16_t target_pcm[TWX_AUDIO_PCM_CAPACITY];
+    size_t source_count = 0u;
+    size_t target_count = 0u;
+    int64_t ring_sum = 0;
+    int64_t level_q23;
+    unsigned round;
+    size_t i;
+    int ok = 0;
+
+    park_image(image);
+    if (!create_loaded_machine(TWX_PROFILE_NTSC_COLOR, TWX_CART_UNBANKED_4K,
+                               image, sizeof(image), &source) ||
+        !create_loaded_machine(TWX_PROFILE_NTSC_COLOR, TWX_CART_UNBANKED_4K,
+                               image, sizeof(image), &target)) {
+        fail("audio-level30", "could not create the round-trip pair");
+        goto done;
+    }
+    /* Both channels at volume 15 on the fastest pure tone: the reachable
+     * maximum level is 30. */
+    twx_tia_write(source, 0x15u, 0x04u); /* AUDC0 pure tone */
+    twx_tia_write(source, 0x17u, 0x00u); /* AUDF0 fastest */
+    twx_tia_write(source, 0x19u, 0x0fu); /* AUDV0 volume 15 */
+    twx_tia_write(source, 0x16u, 0x04u); /* AUDC1 pure tone */
+    twx_tia_write(source, 0x18u, 0x00u); /* AUDF1 fastest */
+    twx_tia_write(source, 0x1au, 0x0fu); /* AUDV1 volume 15 */
+
+    /* Eight maximum advances (~18 DC-blocker time constants) settle the stage
+     * at the worst-case schedule. */
+    for (round = 0u; round < 8u; ++round) {
+        if (twx_machine_advance(source, &input,
+                                TWX_MAX_ADVANCE_COLOR_CLOCKS, &output,
+                                &result) != TWX_OK) {
+            fail("audio-level30", "the maximum-level advance failed");
+            goto done;
+        }
+    }
+
+    for (i = 0u; i < 16u; ++i) {
+        const int64_t slot = source->audio_output.filter_history[i];
+
+        ring_sum += slot;
+        if (slot < -(INT64_C(1) << 40) || slot > (INT64_C(1) << 40)) {
+            fail("audio-level30", "a filter-history slot left its bound");
+            goto done;
+        }
+    }
+    if (source->audio_output.dc_previous_input < -(INT64_C(1) << 46) ||
+        source->audio_output.dc_previous_input > (INT64_C(1) << 46) ||
+        source->audio_output.dc_previous_output < -(INT64_C(1) << 48) ||
+        source->audio_output.dc_previous_output > (INT64_C(1) << 48)) {
+        fail("audio-level30", "a DC word left its bound");
+        goto done;
+    }
+    level_q23 = source->audio_output.dc_previous_input / 128 + ring_sum;
+    if (level_q23 < 0 || level_q23 % (int64_t)TWX_AUDIO_Q23 != 0 ||
+        level_q23 / (int64_t)TWX_AUDIO_Q23 >
+            (int64_t)TWX_AUDIO_LEVEL_MAX * (int64_t)TWX_AUDIO_LEVEL_GAIN) {
+        fail("audio-level30", "the reachable ring identity did not hold");
+        goto done;
+    }
+    /* Both channels are written identically, so the schedule toggles between
+     * silence and the two-channel maximum (level 30). */
+    {
+        const int64_t level = level_q23 / (int64_t)TWX_AUDIO_Q23;
+
+        if (level != 0 &&
+            level != (int64_t)30 * (int64_t)TWX_AUDIO_LEVEL_GAIN) {
+            fail("audio-level30",
+                 "the schedule did not drive the two-channel maximum");
+            goto done;
+        }
+    }
+
+    if (!encode_snapshot("audio-level30", source, wire) ||
+        !expect_valid_restore("audio-level30", target, wire)) {
+        goto done;
+    }
+
+    /* After restore, the same subsequent advance must emit byte-identical
+     * PCM. */
+    if (twx_machine_advance(source, &input, 1024u, &output, &result) !=
+            TWX_OK ||
+        twx_machine_advance(target, &input, 1024u, &output, &result) !=
+            TWX_OK) {
+        fail("audio-level30", "the post-restore advance failed");
+        goto done;
+    }
+    if (twx_machine_audio_read(source, source_pcm, TWX_AUDIO_PCM_CAPACITY,
+                               &source_count, NULL) != TWX_OK ||
+        twx_machine_audio_read(target, target_pcm, TWX_AUDIO_PCM_CAPACITY,
+                               &target_count, NULL) != TWX_OK ||
+        source_count != target_count ||
+        memcmp(source_pcm, target_pcm,
+               source_count * sizeof(int16_t)) != 0) {
+        fail("audio-level30", "restored PCM diverged from the source");
+        goto done;
+    }
+
+    (void)printf("SNAPSHOT_AUDIO_LEVEL30_PASS: samples=%zu\n", source_count);
+    ok = 1;
+
+done:
+    twx_machine_destroy(source);
+    twx_machine_destroy(target);
+    return ok;
+}
+
 static int case_domains(void)
 {
     uint8_t image[TWX_ROM_SIZE] = {0};
-    uint8_t base[TWX_SNAPSHOT_V4_SIZE];
-    uint8_t offered[TWX_SNAPSHOT_V4_SIZE];
-    uint8_t oversized[TWX_SNAPSHOT_V4_SIZE + 1u];
+    uint8_t base[TWX_SNAPSHOT_V5_SIZE];
+    uint8_t offered[TWX_SNAPSHOT_V5_SIZE];
+    uint8_t oversized[TWX_SNAPSHOT_V5_SIZE + 1u];
     uint8_t banked_image[TWX_ROM_SIZE * 2u] = {0};
     twx_machine *source = NULL;
     twx_machine *target = NULL;
+    twx_machine *wave_source = NULL;
+    twx_machine *wave_target = NULL;
     size_t i;
     int ok = 0;
 
@@ -1900,7 +2639,35 @@ static int case_domains(void)
         {"version 4 extent 386", 4u, 386u},
         {"version 1 extent 393", 1u, 393u},
         {"version 2 extent 393", 2u, 393u},
-        {"version 3 extent 393", 3u, 393u}
+        {"version 3 extent 393", 3u, 393u},
+        {"version 5 extent 372", 5u, 372u},
+        {"version 5 extent 374", 5u, 374u},
+        {"version 5 extent 386", 5u, 386u},
+        {"version 5 extent 393", 5u, 393u}
+    };
+
+    /* Each accepted boundary sits exactly one step inside its documented
+     * domain. expect_valid_restore also proves the machine re-encodes the
+     * mutated field, so a decoder that silently normalized it would fail. */
+    static const struct boundary_case {
+        const char *name;
+        byte_edit edits[4];
+        size_t edit_count;
+    } valid_boundary_cases[] = {
+        {"v5 channel 0 divider count upper bound", {{393, 31}}, 1u},
+        {"v5 channel 0 noise register upper bound", {{394, 31}}, 1u},
+        {"v5 channel 0 pulse register upper bound", {{395, 15}}, 1u},
+        {"v5 channel 0 divider preres set", {{396, 1}}, 1u},
+        {"v5 channel 0 divider res set", {{397, 1}}, 1u},
+        {"v5 channel 0 audc latch set", {{398, 1}}, 1u},
+        {"v5 channel 1 divider count upper bound", {{399, 31}}, 1u},
+        {"v5 channel 1 noise register upper bound", {{400, 31}}, 1u},
+        {"v5 channel 1 pulse register upper bound", {{401, 15}}, 1u},
+        {"v5 channel 1 divider preres set", {{402, 1}}, 1u},
+        {"v5 channel 1 divider res set", {{403, 1}}, 1u},
+        {"v5 channel 1 audc latch set", {{404, 1}}, 1u},
+        {"v5 resample phase upper bound",
+         {{405, 0x97}, {406, 0xd0}, {407, 0x58}, {408, 0x02}}, 4u}
     };
 
     if (!create_loaded_machine(TWX_PROFILE_NTSC_DIAGNOSTIC,
@@ -1936,6 +2703,130 @@ static int case_domains(void)
         }
     }
 
+    for (i = 0u; i < sizeof(valid_boundary_cases) /
+                        sizeof(valid_boundary_cases[0]); ++i) {
+        const struct boundary_case *test = &valid_boundary_cases[i];
+        size_t edit;
+        (void)memcpy(offered, base, sizeof(offered));
+        for (edit = 0u; edit < test->edit_count; ++edit) {
+            offered[test->edits[edit].offset] = test->edits[edit].value;
+        }
+        if (!expect_valid_restore(test->name, target, offered)) {
+            goto done;
+        }
+    }
+
+    /* Group B overflow-safety domains (T-39-04): one refusal per new bound at
+     * exactly one step outside its inclusive range, plus the
+     * encoder-impossible peak/clip relation. Each refusal must preserve the
+     * live machine and the caller's record. */
+    {
+        static const struct group_b_refusal {
+            const char *name;
+            size_t offset;
+            size_t width;
+            uint64_t value;
+        } group_b_refusals[] = {
+            {"v5 filter history above 2^40", 409u, 8u,
+             UINT64_C(0x0000010000000001)},
+            {"v5 dc previous input above 2^46", 537u, 8u,
+             UINT64_C(0x0000400000000001)},
+            {"v5 dc previous output above 2^48", 545u, 8u,
+             UINT64_C(0x0001000000000001)}
+        };
+        size_t refusal;
+
+        for (refusal = 0u;
+             refusal < sizeof(group_b_refusals) / sizeof(group_b_refusals[0]);
+             ++refusal) {
+            (void)memcpy(offered, base, sizeof(offered));
+            store_le_value(offered + group_b_refusals[refusal].offset,
+                           group_b_refusals[refusal].width,
+                           group_b_refusals[refusal].value);
+            if (!expect_refusal_preserves_record(
+                    group_b_refusals[refusal].name, target, offered,
+                    sizeof(offered))) {
+                goto done;
+            }
+        }
+    }
+
+    /* WR-07: an in-bound but identity-inconsistent crafted ring must be refused
+     * so the accepted and re-encodable state sets cannot diverge. All sixteen
+     * slots at 2^40 with a 2^46 input reconstruct a level near 2.16e6; without
+     * the identity check the next push would move a slot to about -1.47e13,
+     * outside the 2^40 bound. */
+    (void)memcpy(offered, base, sizeof(offered));
+    for (i = 0u; i < 16u; ++i) {
+        store_le_value(offered + 409u + 8u * i, 8u,
+                       UINT64_C(0x0000010000000000));
+    }
+    store_le_value(offered + 537u, 8u, UINT64_C(0x0000400000000000));
+    if (!expect_refusal_preserves_record("v5 inconsistent ring identity",
+                                         target, offered, sizeof(offered))) {
+        goto done;
+    }
+
+    (void)memcpy(offered, base, sizeof(offered));
+    store_le_value(offered + 557u, 4u, 1u);
+    if (!expect_refusal_preserves_record("v5 clip count with unclipped peak",
+                                         target, offered, sizeof(offered))) {
+        goto done;
+    }
+
+    /* The relation accepts a nonzero count once the peak proves a clip, so the
+     * new bound does not refuse an encoder-produced clipped run. */
+    (void)memcpy(offered, base, sizeof(offered));
+    store_le_value(offered + 553u, 4u, 40000u);
+    store_le_value(offered + 557u, 4u, 7u);
+    if (!expect_valid_restore("v5 clip count with a clipped peak", target,
+                              offered)) {
+        goto done;
+    }
+
+    /* Positive sibling: a stage transient produced by real advances lies
+     * inside every new bound and round-trips through the decoder. */
+    {
+        uint8_t wave_image[TWX_ROM_SIZE];
+        size_t clock;
+
+        park_image(wave_image);
+        if (!create_loaded_machine(TWX_PROFILE_NTSC_COLOR,
+                                   TWX_CART_UNBANKED_4K, wave_image,
+                                   sizeof(wave_image), &wave_source) ||
+            !create_loaded_machine(TWX_PROFILE_NTSC_COLOR,
+                                   TWX_CART_UNBANKED_4K, wave_image,
+                                   sizeof(wave_image), &wave_target)) {
+            fail("domains", "could not create the encoder-produced stage pair");
+            goto done;
+        }
+        twx_tia_write(wave_source, 0x15u, 0x04u); /* AUDC0 pure tone */
+        twx_tia_write(wave_source, 0x19u, 0x05u); /* AUDV0 volume 5 */
+        twx_tia_write(wave_source, 0x17u, 0x01u); /* AUDF0 divider 1 */
+        for (clock = 0u; clock < 1200u; ++clock) {
+            if (!clock_once(wave_source)) {
+                fail("domains", "encoder-produced stage failed to advance");
+                goto done;
+            }
+        }
+        if (wave_source->audio_output.dc_previous_input == 0 &&
+            wave_source->audio_output.dc_previous_output == 0) {
+            fail("domains", "encoder-produced stage transient was empty");
+            goto done;
+        }
+        if (!encode_snapshot("encoder-produced stage", wave_source, offered) ||
+            !expect_valid_restore("encoder-produced stage", wave_target,
+                                  offered)) {
+            goto done;
+        }
+    }
+
+    /* The maximum reachable two-channel schedule (level 30) is the case most
+     * worth pinning inside the Group B bounds. */
+    if (!case_audio_level30_roundtrip()) {
+        goto done;
+    }
+
     for (i = 0u; i < 128u; ++i) {
         size_t bit;
         (void)memcpy(offered, base, sizeof(offered));
@@ -1962,7 +2853,7 @@ static int case_domains(void)
 
     /* Header, identity, exact extent and framing have stable reason classes. */
     (void)memcpy(offered, base, sizeof(offered));
-    offered[8] = 5u;
+    offered[8] = 6u;
     if (!expect_decode_result_unchanged("unsupported snapshot version", target,
                                         offered, sizeof(offered),
                                         TWX_SNAPSHOT_RESULT_UNSUPPORTED_VERSION))
@@ -2018,7 +2909,7 @@ static int case_domains(void)
     if (!expect_decode_result_unchanged("digest identity", target, offered,
                                         sizeof(offered),
                                         TWX_SNAPSHOT_RESULT_MISMATCH)) goto done;
-    if (!expect_decode_result_unchanged("truncated format 4", target, base,
+    if (!expect_decode_result_unchanged("truncated format 5", target, base,
                                         sizeof(base) - 1u,
                                         TWX_SNAPSHOT_RESULT_INVALID) ||
         !expect_decode_result_unchanged("null snapshot", target, NULL,
@@ -2026,7 +2917,7 @@ static int case_domains(void)
                                         TWX_SNAPSHOT_RESULT_INVALID)) goto done;
     (void)memcpy(oversized, base, sizeof(base));
     oversized[sizeof(base)] = 0u;
-    if (!expect_decode_result_unchanged("oversized format 4", target,
+    if (!expect_decode_result_unchanged("oversized format 5", target,
                                         oversized, sizeof(oversized),
                                         TWX_SNAPSHOT_RESULT_INVALID)) goto done;
 
@@ -2067,13 +2958,15 @@ static int case_domains(void)
         !case_missile_ball_continuation() || !case_grp_vdel_seed() ||
         !case_format1_diagnostic_grp() ||
         !case_format4_full_golden() || !case_legacy_seed_observable() ||
-        !case_stale_latch_control() || !case_format4_continuation() ||
-        !case_audio_stop(0u, 58u, 113u, "early audio stop") ||
-        !case_audio_stop(9u, 1u, 57u, "late audio stop") ||
-        !case_producer_boundaries()) goto done;
+        !case_stale_latch_control() || !case_format5_continuation() ||
+        !case_audio_stop_retired(0u, "early audio stop retired") ||
+        !case_audio_stop_retired(9u, "late audio stop retired") ||
+        !case_producer_boundaries() || !case_format5_mutants()) goto done;
     ok = 1;
 
 done:
+    twx_machine_destroy(wave_target);
+    twx_machine_destroy(wave_source);
     twx_machine_destroy(target);
     twx_machine_destroy(source);
     if (ok) (void)puts("SNAPSHOT_DOMAINS_PASS");

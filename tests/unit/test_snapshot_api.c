@@ -7,7 +7,7 @@
 enum {
     UNBANKED_ROM_SIZE = 4096,
     F8_ROM_SIZE = 8192,
-    SNAPSHOT_SIZE = 393,
+    SNAPSHOT_SIZE = 561,
     SNAPSHOT_ACTIVE_BANK_OFFSET = 371,
     FOLLOWUP_CLOCKS = 96
 };
@@ -20,7 +20,9 @@ enum {
     SNAPSHOT_OFF_PAYLOAD_SIZE = 28,
     SNAPSHOT_OFF_CPU_DIVIDER = 342,
     SNAPSHOT_OFF_UNSUPPORTED_EXECUTION = 363,
-    SNAPSHOT_OFF_ACTIVE_BANK = 371
+    SNAPSHOT_OFF_ACTIVE_BANK = 371,
+    SNAPSHOT_OFF_V5_NOISE_REGISTER = 394,
+    SNAPSHOT_OFF_V5_RESAMPLE_PHASE = 405
 };
 
 /* Project-authored diagnostic guests. Their bytes are assembled here from
@@ -523,6 +525,7 @@ static bool refused_restore_preserves(twx_profile_id profile,
 {
     uint8_t before[SNAPSHOT_SIZE];
     uint8_t after[SNAPSHOT_SIZE];
+    uint8_t candidate_before[SNAPSHOT_SIZE + 1u];
     uint8_t subject_ram[TWX_RIOT_RAM_SIZE];
     uint8_t control_ram[TWX_RIOT_RAM_SIZE];
     twx_av_sample subject_samples[FOLLOWUP_CLOCKS + 2];
@@ -532,8 +535,15 @@ static bool refused_restore_preserves(twx_profile_id profile,
     twx_machine *subject = NULL;
     twx_machine *control = NULL;
     const twx_input input = {true, false, true, false, true, false, true};
+    const bool check_candidate =
+        candidate != NULL && candidate_size <= sizeof(candidate_before);
     bool ok = false;
 
+    /* A refusal must leave the caller's buffer byte-identical as well as the
+     * live machine. Keep a private copy of exactly the offered span. */
+    if (check_candidate) {
+        memcpy(candidate_before, candidate, candidate_size);
+    }
     if (!begin_machine(&subject, profile, board, image, image_size) ||
         !begin_machine(&control, profile, board, image, image_size) ||
         !advance_plain(subject, 65u, 65u) ||
@@ -541,6 +551,8 @@ static bool refused_restore_preserves(twx_profile_id profile,
         !save_snapshot(subject, before) ||
         twx_machine_restore_snapshot(subject, candidate, candidate_size) !=
             expected_status ||
+        (check_candidate &&
+         memcmp(candidate_before, candidate, candidate_size) != 0) ||
         !save_snapshot(subject, after) ||
         memcmp(before, after, sizeof(before)) != 0 ||
         !advance_capture(subject, &input, subject_samples, &subject_result) ||
@@ -634,7 +646,7 @@ static bool test_save_refusal_and_span_contract(void)
             TWX_OK ||
         written != SNAPSHOT_SIZE || !save_snapshot(loaded, expected) ||
         memcmp(exact, expected, sizeof(exact)) != 0 ||
-        exact[8] != 4u || exact[392] != 68u) {
+        exact[8] != 5u || exact[392] != 68u) {
         goto cleanup;
     }
 
@@ -647,8 +659,11 @@ static bool test_save_refusal_and_span_contract(void)
         goto cleanup;
     }
     written = 0xfeedu;
-    if (twx_machine_save_snapshot(loaded, guarded, SNAPSHOT_SIZE - 1u,
-                                  &written) != TWX_OUTPUT_TOO_SMALL ||
+    /* A 560-byte capacity is one byte short of the format-5 extent: it must
+     * report TWX_OUTPUT_TOO_SMALL with written 0 and leave both the destination
+     * prefix and the canary tail untouched. */
+    if (twx_machine_save_snapshot(loaded, guarded, 560u, &written) !=
+            TWX_OUTPUT_TOO_SMALL ||
         written != 0u || memcmp(guarded, original, sizeof(guarded)) != 0) {
         goto cleanup;
     }
@@ -695,13 +710,18 @@ static bool test_restore_refusal_matrix(void)
     memcpy(malformed, offered, sizeof(offered));
     malformed[SNAPSHOT_SIZE] = 0xa5u;
     malformed[SNAPSHOT_OFF_HEADER_SIZE] = 63u;
+    /* Named control: wrong extent. A valid 561-byte record is offered one byte
+     * short (559), at the exact-but-zero capacity boundary (560), and one byte
+     * long (562); every span is refused before any field is inspected. */
     if (!refused_restore_preserves(TWX_PROFILE_NTSC_DIAGNOSTIC,
                                    TWX_CART_UNBANKED_4K, image, sizeof(image),
                                    offered, 0u, TWX_INVALID_SNAPSHOT) ||
         !refused_restore_preserves(TWX_PROFILE_NTSC_DIAGNOSTIC,
                                    TWX_CART_UNBANKED_4K, image, sizeof(image),
-                                   offered, SNAPSHOT_SIZE - 1u,
-                                   TWX_INVALID_SNAPSHOT) ||
+                                   offered, 559u, TWX_INVALID_SNAPSHOT) ||
+        !refused_restore_preserves(TWX_PROFILE_NTSC_DIAGNOSTIC,
+                                   TWX_CART_UNBANKED_4K, image, sizeof(image),
+                                   offered, 560u, TWX_INVALID_SNAPSHOT) ||
         !refused_restore_preserves(TWX_PROFILE_NTSC_DIAGNOSTIC,
                                    TWX_CART_UNBANKED_4K, image, sizeof(image),
                                    malformed, SNAPSHOT_SIZE + 1u,
@@ -742,11 +762,35 @@ static bool test_restore_refusal_matrix(void)
         return false;
     }
     memcpy(malformed, offered, sizeof(offered));
-    malformed[8] = 5u;
+    malformed[8] = 6u;
     if (!refused_restore_preserves(TWX_PROFILE_NTSC_DIAGNOSTIC,
                                    TWX_CART_UNBANKED_4K, image, sizeof(image),
                                    malformed, SNAPSHOT_SIZE,
                                    TWX_UNSUPPORTED_SNAPSHOT_VERSION)) {
+        return false;
+    }
+
+    /* Named control: encoder-impossible appended fields. resample_phase at
+     * 39,375,000 (0x0258d098) is the resampler denominator, one step outside
+     * the domain; noise_register 32 is one step above its five-bit maximum.
+     * Both are refused as invalid before the commit boundary. */
+    memcpy(malformed, offered, sizeof(offered));
+    malformed[SNAPSHOT_OFF_V5_RESAMPLE_PHASE] = 0x98u;
+    malformed[SNAPSHOT_OFF_V5_RESAMPLE_PHASE + 1u] = 0xd0u;
+    malformed[SNAPSHOT_OFF_V5_RESAMPLE_PHASE + 2u] = 0x58u;
+    malformed[SNAPSHOT_OFF_V5_RESAMPLE_PHASE + 3u] = 0x02u;
+    if (!refused_restore_preserves(TWX_PROFILE_NTSC_DIAGNOSTIC,
+                                   TWX_CART_UNBANKED_4K, image, sizeof(image),
+                                   malformed, SNAPSHOT_SIZE,
+                                   TWX_INVALID_SNAPSHOT)) {
+        return false;
+    }
+    memcpy(malformed, offered, sizeof(offered));
+    malformed[SNAPSHOT_OFF_V5_NOISE_REGISTER] = 32u;
+    if (!refused_restore_preserves(TWX_PROFILE_NTSC_DIAGNOSTIC,
+                                   TWX_CART_UNBANKED_4K, image, sizeof(image),
+                                   malformed, SNAPSHOT_SIZE,
+                                   TWX_INVALID_SNAPSHOT)) {
         return false;
     }
 
@@ -786,6 +830,16 @@ static bool test_restore_refusal_matrix(void)
         return false;
     }
 
+    /* Named control: wrong cartridge identity. A single flipped digest byte
+     * and a different known board both refuse as identity mismatches. */
+    memcpy(malformed, offered, sizeof(offered));
+    malformed[32] ^= 0x01u;
+    if (!refused_restore_preserves(TWX_PROFILE_NTSC_DIAGNOSTIC,
+                                   TWX_CART_UNBANKED_4K, image, sizeof(image),
+                                   malformed, SNAPSHOT_SIZE,
+                                   TWX_SNAPSHOT_MISMATCH)) {
+        return false;
+    }
     if (!refused_restore_preserves(TWX_PROFILE_NTSC_COLOR,
                                    TWX_CART_UNBANKED_4K, image, sizeof(image),
                                    offered, SNAPSHOT_SIZE,
@@ -936,8 +990,8 @@ cleanup:
 
 static int run_contract(void)
 {
-    if (TWX_SNAPSHOT_FORMAT_VERSION != 4u) {
-        (void)printf("# SNAPSHOT_API_MISMATCH: public_format_version expected=4 actual=%u\n",
+    if (TWX_SNAPSHOT_FORMAT_VERSION != 5u) {
+        (void)printf("# SNAPSHOT_API_MISMATCH: public_format_version expected=5 actual=%u\n",
                      (unsigned)TWX_SNAPSHOT_FORMAT_VERSION);
         return 1;
     }
@@ -954,7 +1008,7 @@ static int run_contract(void)
         (void)printf("# SNAPSHOT_API_MISMATCH: contract field=stopped_state\n");
     }
     if (partial && active_bank && stopped) {
-        (void)printf("SNAPSHOT_API_CONTRACT_PASS size=393 partial_clock=1 f8_bank=1 stopped=1\n");
+        (void)printf("SNAPSHOT_API_CONTRACT_PASS size=561 partial_clock=1 f8_bank=1 stopped=1\n");
         return 0;
     }
     return 1;

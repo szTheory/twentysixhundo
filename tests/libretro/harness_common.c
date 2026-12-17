@@ -19,6 +19,8 @@ twx_harness_recorder twx_harness_rec;
 int twx_harness_pixel_format_accept = RETRO_PIXEL_FORMAT_XRGB8888;
 const char *twx_harness_option_mapper = NULL;
 bool twx_harness_option_update = false;
+bool twx_harness_savestate_context_present = false;
+unsigned twx_harness_savestate_context = 0u;
 
 static void callback_after_unload(const char *name)
 {
@@ -223,6 +225,14 @@ static bool record_environment(unsigned cmd, void *data)
             variable->value = twx_harness_option_mapper;
             return true;
         }
+        /* A real frontend that registered the palette option returns its
+         * default value. Reporting it unset would make every load emit the
+         * adapter's bounded unset fallback message, which is not what the
+         * registered default represents. */
+        if (strcmp(variable->key, "twx_palette") == 0) {
+            variable->value = "ntsc";
+            return true;
+        }
         variable->value = NULL;
         return true;
     }
@@ -230,6 +240,10 @@ static bool record_environment(unsigned cmd, void *data)
         if (data)
             *(bool *)data = twx_harness_option_update;
         return true;
+    case RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT:
+        if (data)
+            *(unsigned *)data = twx_harness_savestate_context;
+        return twx_harness_savestate_context_present;
     default:
         return false;
     }

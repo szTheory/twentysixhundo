@@ -5,31 +5,27 @@
  * bounded retro_run cadence. It asserts the exact 48 kHz av_info declaration,
  * one interleaved int16 stereo batch per publishing call and none on a call
  * that publishes no frame, the exact per-call sample count derived from a live
- * lockstep reference, exact int16 parity with the SDL3 presentation
- * conversion, exact agreement with an independent model derived only from
- * audio_probe_expectations.h, the exact v*32767 scale literals, mono
- * duplication into both channels, the carried DC blocker/resampler state and
- * the nominal 801.031314 samples-per-262-line-frame long-run production.
- *
- * The independent model integrates each output sample's 39,375,000-unit
- * interval against the authored mode-4 waveform (channel sum 15 while high, 0
- * while low, first high sample at index 114, 3,648-clock half period), then
- * applies the documented 0.995 DC blocker, the 0.5 gain and the same libm-free
- * round-to-nearest v*32767 conversion the adapter uses. The model starts at
- * sample zero so its blocker state matches the presentation's carried state;
- * only the window beginning at the dropped anchor prefix is compared with the
- * captured stream.
+ * lockstep reference, exact sample parity with the native int16 accessor,
+ * mono duplication into both channels and the nominal 801.031314
+ * samples-per-262-line-frame long-run production.
  *
  * A live lockstep reference runs the same machine, fixture, all-zero input and
- * 4096-by-32 chunk loop through its own twx_presentation_consume, accumulating
- * exactly pcm[0..pcm_count) per call the way the adapter does. No captured
- * emulator PCM is stored as the expected audio: both the reference and the
- * model are computed live. */
+ * 228-by-352 chunk loop through its own presentation (for the frame and
+ * boundary counters that end a call) and captures each chunk's PCM through
+ * twx_machine_audio_read, accumulating exactly the accessor's samples the way
+ * the adapter does. No captured emulator PCM is stored as the expected audio:
+ * the reference is computed live and compared sample-exact.
+ *
+ * Five named controls replay the lane and require a plausible wrong model to
+ * be rejected: a duplicated-channel swap, a doubled sample scale, a dropped
+ * chunk-boundary sample, a duplicated chunk-boundary sample, and a per-call
+ * reset of the reference machine's persistent output-stage state. */
 
 #include "harness_common.h"
 #include "libretro.h"
+#include "audio.h"
 #include "diagnostic_recipe_internal.h"
-#include "audio_probe_expectations.h"
+#include "internal/twx_internal.h"
 #include "presentation.h"
 #include "video.h"
 
@@ -48,14 +44,11 @@
 #define TWX_AUDIO_PUBLICATIONS 64u
 #define TWX_AUDIO_MAX_CALLS 256u
 
-/* The documented presentation constants. The model is derived from the
- * authored registers and these values only; no emulator output contributes. */
-#define TWX_MODEL_BLOCKER 0.995
-#define TWX_MODEL_GAIN 0.5
-#define TWX_MODEL_NOMINAL_MEAN 801.031314
-#define TWX_MODEL_MEAN_BAND 1.5
-#define TWX_MODEL_MIN_CALL 768u
-#define TWX_MODEL_MAX_CALL 824u
+/* The documented long-run production and per-call bounds. */
+#define TWX_AUDIO_NOMINAL_MEAN 801.031314
+#define TWX_AUDIO_MEAN_BAND 1.5
+#define TWX_AUDIO_MIN_CALL 768u
+#define TWX_AUDIO_MAX_CALL 824u
 
 /* ------------------------------------------------------------------------- */
 /* Live lockstep reference                                                   */
@@ -63,6 +56,8 @@
 
 typedef struct twx_audio_reference {
     twx_machine *machine;
+    /* The presentation supplies only the frame and boundary counters that end
+     * a call; its retired float PCM is never read. */
     twx_presentation presentation;
     uint64_t native_boundaries;
     uint64_t published_frames;
@@ -74,31 +69,33 @@ typedef struct twx_audio_reference {
     size_t chunk_counts[TWX_MAX_CHUNKS];
     unsigned chunk_count;
     size_t last_chunk_pcm;
+    /* The caller-owned full int16 stream (every call, including the dropped
+     * anchor prefix) and its total. */
+    int16_t *capture;
+    size_t capture_capacity;
+    size_t *capture_count;
 } twx_audio_reference;
 
-/* The full reference float stream (every call, including the dropped anchor
- * prefix) and the concatenated submitted batches. Both are process-wide
- * because the named controls replay the lane and then inspect the captured
- * stream. */
-static float g_ref_pcm[TWX_AUDIO_CAPTURE_FRAMES];
+/* The full reference int16 stream and the concatenated submitted batches. Both
+ * are process-wide because the named controls replay the lane and then inspect
+ * the captured stream. */
+static int16_t g_ref_pcm[TWX_AUDIO_CAPTURE_FRAMES];
 static size_t g_ref_count;
 static int16_t g_captured[TWX_AUDIO_CAPTURE_FRAMES * 2u];
 static size_t g_captured_frames;
 static size_t g_dropped;
-
-/* The independent model for the captured window only, plus the per-call global
- * start indices the state-reset control needs. */
-static int16_t g_model_int16[TWX_AUDIO_CAPTURE_FRAMES];
 static int16_t g_wrong[TWX_AUDIO_CAPTURE_FRAMES + 1u];
-static size_t g_model_frames;
-static size_t g_call_starts[TWX_AUDIO_MAX_CALLS];
-static size_t g_call_count;
 static size_t g_first_boundary_offset;
 
 static void reference_create(twx_audio_reference *ref, const uint8_t *image,
-                             size_t size)
+                             size_t size, int16_t *capture,
+                             size_t capture_capacity, size_t *capture_count)
 {
     memset(ref, 0, sizeof *ref);
+    ref->capture = capture;
+    ref->capture_capacity = capture_capacity;
+    ref->capture_count = capture_count;
+    *capture_count = 0u;
     twx_harness_require(
         twx_machine_create(TWX_PROFILE_NTSC_COLOR, &ref->machine) == TWX_OK,
         "reference machine creation failed");
@@ -114,8 +111,9 @@ static void reference_destroy(twx_audio_reference *ref)
     ref->machine = NULL;
 }
 
-/* Advance the reference by one 4096-clock chunk, feed the raw span to its own
- * presentation and append exactly the floats that consume wrote. */
+/* Advance the reference by one 228-clock chunk, feed the raw span to its own
+ * presentation and append exactly the int16 samples the core accessor
+ * produced for that chunk. */
 static void reference_chunk(twx_audio_reference *ref)
 {
     twx_av_sample samples[TWX_CHUNK];
@@ -136,20 +134,24 @@ static void reference_chunk(twx_audio_reference *ref)
     ref->native_boundaries += result.observed_frame_boundaries;
     ref->last_chunk_pcm = 0u;
     if (result.samples_written != 0u) {
-        size_t count;
+        int16_t pcm[TWX_LIBRETRO_AUDIO_SCRATCH_MAX];
+        size_t count = 0u;
 
         twx_harness_require(
             twx_presentation_consume(&ref->presentation, samples,
                 result.samples_written),
             "reference presentation refused a span");
-        count = ref->presentation.pcm_count;
         twx_harness_require(
-            count <= TWX_AUDIO_CAPTURE_FRAMES - g_ref_count,
+            twx_machine_audio_read(ref->machine, pcm,
+                TWX_LIBRETRO_AUDIO_SCRATCH_MAX, &count, NULL) == TWX_OK,
+            "reference accessor refused a span");
+        twx_harness_require(
+            count <= ref->capture_capacity - *ref->capture_count,
             "reference PCM capture overflow");
         if (count != 0u)
-            memcpy(g_ref_pcm + g_ref_count, ref->presentation.pcm,
-                count * sizeof(float));
-        g_ref_count += count;
+            memcpy(ref->capture + *ref->capture_count, pcm,
+                count * sizeof(int16_t));
+        *ref->capture_count += count;
         ref->call_pcm_count += count;
         ref->last_chunk_pcm = count;
     }
@@ -157,8 +159,10 @@ static void reference_chunk(twx_audio_reference *ref)
 
 /* One module-equivalent call: advance in bounded chunks, stop on the first
  * increase of the reference frames, presentation boundaries or native
- * boundaries, and reset the per-call PCM accumulator first. */
-static void reference_run(twx_audio_reference *ref)
+ * boundaries, and reset the per-call PCM accumulator first. When reset_state
+ * is set the persistent output-stage state is cleared at the call start, the
+ * plausible wrong model the state-reset control must reject. */
+static void reference_run(twx_audio_reference *ref, bool reset_state)
 {
     const uint64_t frames_before = ref->presentation.frames;
     const uint64_t bounds_before = ref->presentation.boundaries;
@@ -167,6 +171,8 @@ static void reference_run(twx_audio_reference *ref)
 
     ref->call_pcm_count = 0u;
     ref->chunk_count = 0u;
+    if (reset_state)
+        ref->machine->audio_output = (twx_audio_output_state){0};
     for (chunk = 0; chunk < TWX_MAX_CHUNKS; ++chunk) {
         reference_chunk(ref);
         if (ref->chunk_count < TWX_MAX_CHUNKS)
@@ -178,125 +184,6 @@ static void reference_run(twx_audio_reference *ref)
     }
     if (ref->presentation.frames != frames_before)
         ref->published_frames += ref->presentation.frames - frames_before;
-}
-
-/* ------------------------------------------------------------------------- */
-/* Independent model                                                         */
-/* ------------------------------------------------------------------------- */
-
-/* Independent model inputs, all taken from audio_probe_expectations.h: the
- * 114-clock reference edge, the 3648-clock half period, 528000 units per
- * color clock, 39375000 units per output sample, the 0.995 blocker and the
- * 0.5 gain. No value here is captured from emulator output.
- *
- * The authored mode-4 waveform: the channel sum is 15 while high and 0 while
- * low. The first high sample is index 114; the output toggles every 3648
- * clocks. */
-static unsigned model_level(uint64_t clock)
-{
-    uint64_t relative;
-
-    if (clock < TWX_AUDIO_PROBE_FIRST_EDGE)
-        return 0u;
-    relative = clock - TWX_AUDIO_PROBE_FIRST_EDGE;
-    return ((relative / TWX_AUDIO_PROBE_HALF_PERIOD) % 2u == 0u)
-               ? TWX_AUDIO_PROBE_AUDV0
-               : 0u;
-}
-
-/* The exact output-domain overlap integral for global output sample j. Each
- * color clock contributes 528,000 units of level; one output sample spans
- * 39,375,000 units. */
-static double model_x(uint64_t sample)
-{
-    const uint64_t clock_units = TWX_AUDIO_PROBE_RESAMPLER_CLOCK_UNITS;
-    const uint64_t begin =
-        sample * TWX_AUDIO_PROBE_RESAMPLER_SAMPLE_UNITS;
-    const uint64_t end = begin + TWX_AUDIO_PROBE_RESAMPLER_SAMPLE_UNITS;
-    uint64_t area = 0u;
-    uint64_t clock;
-
-    for (clock = begin / clock_units;
-         clock < (end + clock_units - 1u) / clock_units; ++clock) {
-        const uint64_t cell_begin = clock * clock_units;
-        const uint64_t cell_end = cell_begin + clock_units;
-        const uint64_t lo = cell_begin > begin ? cell_begin : begin;
-        const uint64_t hi = cell_end < end ? cell_end : end;
-
-        area += (hi - lo) * model_level(clock);
-    }
-    return (double)area /
-           (30.0 * (double)TWX_AUDIO_PROBE_RESAMPLER_SAMPLE_UNITS);
-}
-
-/* The same libm-free round-to-nearest conversion the adapter uses, so the
- * model, the reference and the module share one scale. */
-static int16_t lane_int16_scaled(float value, float scale)
-{
-    int32_t rounded;
-
-    /* The presentation emits 0.5*z with z clamped to [-1,1], so value is in
-     * [-0.5, 0.5]. The negated comparisons also replace a non-finite value
-     * before the integer cast, which would otherwise be undefined behavior. */
-    if (!(value > -0.5f))
-        value = -0.5f;
-    if (!(value < 0.5f))
-        value = 0.5f;
-    rounded = (int32_t)(value * scale + (value >= 0.0f ? 0.5f : -0.5f));
-    if (rounded < -32768)
-        rounded = -32768;
-    if (rounded > 32767)
-        rounded = 32767;
-    return (int16_t)rounded;
-}
-
-static int16_t lane_int16(float value)
-{
-    return lane_int16_scaled(value, 32767.0f);
-}
-
-/* Build the model for the captured window. The blocker carries from sample
- * zero; when reset_per_call is set the state is cleared at every call start,
- * which is the plausible wrong model the state-reset control must reject. */
-static void build_model(bool reset_per_call, float scale)
-{
-    double xprev = 0.0;
-    double zprev = 0.0;
-    size_t call_index = 0u;
-    size_t j;
-
-    g_model_frames = 0u;
-    for (j = 0; j < g_ref_count; ++j) {
-        double x;
-        double z;
-        float value;
-
-        if (reset_per_call) {
-            while (call_index < g_call_count &&
-                   g_call_starts[call_index] < j)
-                ++call_index;
-            if (j != 0u && call_index < g_call_count &&
-                g_call_starts[call_index] == j) {
-                xprev = 0.0;
-                zprev = 0.0;
-            }
-        }
-        x = model_x((uint64_t)j);
-        z = x - xprev + TWX_MODEL_BLOCKER * zprev;
-        xprev = x;
-        zprev = z;
-        if (z < -1.0)
-            z = -1.0;
-        if (z > 1.0)
-            z = 1.0;
-        value = (float)(TWX_MODEL_GAIN * z);
-        if (j < g_dropped)
-            continue;
-        twx_harness_require(g_model_frames < TWX_AUDIO_CAPTURE_FRAMES,
-            "model window overflow");
-        g_model_int16[g_model_frames] = lane_int16_scaled(value, scale);
-        ++g_model_frames;
-    }
 }
 
 /* ------------------------------------------------------------------------- */
@@ -345,60 +232,26 @@ static void assert_one_batch(unsigned before_audio, unsigned before_batch,
     append_captured(expected_frames);
 }
 
-/* Every reference float is finite and inside the SDL3 host's [-0.5, 0.5]
- * contract; the range check also rejects NaN and infinities. The reference
- * floats converted with the shared helper must equal the submitted stream
- * exactly, with no tolerance. */
+/* Every submitted sample must equal the live native accessor's int16 for the
+ * same call, with no tolerance, and each mono sample must appear in both
+ * interleaved channels. The reference's dropped prefix is the samples from
+ * calls that published no frame. */
 static void assert_reference_parity(void)
 {
-    size_t j;
+    size_t k;
 
     twx_harness_require(g_ref_count >= g_dropped,
         "the dropped prefix exceeds the reference total");
     twx_harness_require(g_ref_count - g_dropped == g_captured_frames,
         "submitted total plus dropped prefix differs from the reference total");
-    for (j = 0; j < g_ref_count; ++j) {
-        twx_harness_require(g_ref_pcm[j] >= -0.5f && g_ref_pcm[j] <= 0.5f,
-            "a reference PCM sample is outside the SDL3 [-0.5, 0.5] contract");
-        if (j < g_dropped)
-            continue;
-        {
-            const size_t k = j - g_dropped;
-            const int16_t ref_sample = lane_int16(g_ref_pcm[j]);
+    for (k = 0; k < g_captured_frames; ++k) {
+        const int16_t ref_sample = g_ref_pcm[g_dropped + k];
 
-            twx_harness_require(ref_sample == g_captured[2u * k],
-                "a submitted sample differs from the SDL3 conversion of the "
-                "same reference float");
-            twx_harness_require(g_captured[2u * k] == g_captured[2u * k + 1u],
-                "an audio frame left value differs from its right value");
-        }
+        twx_harness_require(ref_sample == g_captured[2u * k],
+            "a submitted sample differs from the live native accessor stream");
+        twx_harness_require(g_captured[2u * k] == g_captured[2u * k + 1u],
+            "an audio frame left value differs from its right value");
     }
-}
-
-/* The independent model converted with the same helper must equal the
- * submitted stream exactly, with no tolerance. */
-static void assert_model_matches(void)
-{
-    size_t k;
-
-    twx_harness_require(g_model_frames == g_captured_frames,
-        "the model window length differs from the submitted stream");
-    for (k = 0; k < g_model_frames; ++k) {
-        twx_harness_require(g_model_int16[k] == g_captured[2u * k],
-            "a submitted left sample differs from the independent model");
-        twx_harness_require(g_model_int16[k] == g_captured[2u * k + 1u],
-            "a submitted right sample differs from the independent model");
-    }
-}
-
-static void assert_scale_literals(void)
-{
-    twx_harness_require(lane_int16(0.5f) == 16384,
-        "a native peak of 0.5 did not map to 16384");
-    twx_harness_require(lane_int16(-0.5f) == -16384,
-        "a native peak of -0.5 did not map to -16384");
-    twx_harness_require(lane_int16(0.0f) == 0,
-        "a native value of 0 did not map to 0");
 }
 
 /* ------------------------------------------------------------------------- */
@@ -431,8 +284,6 @@ static int run_lane(const char *path, twx_audio_capture *cap, bool announce)
     g_ref_count = 0u;
     g_captured_frames = 0u;
     g_dropped = 0u;
-    g_model_frames = 0u;
-    g_call_count = 0u;
     g_first_boundary_offset = 0u;
 
     if (twx_harness_open(path, &api) != 0)
@@ -450,7 +301,8 @@ static int run_lane(const char *path, twx_audio_capture *cap, bool announce)
     twx_harness_require(
         twx_fixture_build_audio_probe(image, sizeof image) == sizeof image,
         "audio-probe fixture build failed");
-    reference_create(&ref, image, sizeof image);
+    reference_create(&ref, image, sizeof image, g_ref_pcm,
+        TWX_AUDIO_CAPTURE_FRAMES, &g_ref_count);
 
     memset(&game, 0, sizeof game);
     game.data = image;
@@ -464,9 +316,8 @@ static int run_lane(const char *path, twx_audio_capture *cap, bool announce)
     frames_before = ref.presentation.frames;
     before_audio = twx_harness_rec.audio_calls;
     before_batch = twx_harness_rec.audio_batch_calls;
-    g_call_starts[g_call_count++] = g_ref_count;
     api.run();
-    reference_run(&ref);
+    reference_run(&ref, false);
     assert_no_audio(before_audio, before_batch);
     twx_harness_require(ref.presentation.frames == frames_before,
         "the anchor call published a frame");
@@ -479,14 +330,11 @@ static int run_lane(const char *path, twx_audio_capture *cap, bool announce)
     while (cap->publications < TWX_AUDIO_PUBLICATIONS) {
         unsigned frames;
 
-        twx_harness_require(g_call_count < TWX_AUDIO_MAX_CALLS,
-            "too many retro_run calls before 64 publications");
         frames_before = ref.presentation.frames;
         before_audio = twx_harness_rec.audio_calls;
         before_batch = twx_harness_rec.audio_batch_calls;
-        g_call_starts[g_call_count++] = g_ref_count;
         api.run();
-        reference_run(&ref);
+        reference_run(&ref, false);
 
         if (ref.presentation.frames == frames_before) {
             twx_harness_require(cap->publications == 0u,
@@ -503,8 +351,8 @@ static int run_lane(const char *path, twx_audio_capture *cap, bool announce)
         assert_one_batch(before_audio, before_batch, ref.call_pcm_count);
 
         frames = (unsigned)ref.call_pcm_count;
-        twx_harness_require(frames >= TWX_MODEL_MIN_CALL &&
-                            frames <= TWX_MODEL_MAX_CALL,
+        twx_harness_require(frames >= TWX_AUDIO_MIN_CALL &&
+                            frames <= TWX_AUDIO_MAX_CALL,
             "a per-call sample count fell outside 768-824");
         if (cap->publications == 0u) {
             cap->first_frames = frames;
@@ -529,18 +377,15 @@ static int run_lane(const char *path, twx_audio_capture *cap, bool announce)
         "the single-sample audio callback was used");
 
     mean_diff = (double)cap->submitted / (double)cap->publications -
-                TWX_MODEL_NOMINAL_MEAN;
+                TWX_AUDIO_NOMINAL_MEAN;
     if (mean_diff < 0.0)
         mean_diff = -mean_diff;
-    twx_harness_require(mean_diff <= TWX_MODEL_MEAN_BAND,
+    twx_harness_require(mean_diff <= TWX_AUDIO_MEAN_BAND,
         "the mean per-call count is not within 1.5 of 801.031314");
     cap->mean = (double)cap->submitted / (double)cap->publications;
     cap->dropped = g_dropped;
 
-    assert_scale_literals();
     assert_reference_parity();
-    build_model(false, 32767.0f);
-    assert_model_matches();
     {
         size_t k;
         bool nonzero = false;
@@ -610,7 +455,7 @@ static int run_control_duplicated_swap(const char *path)
      * zero to the right. That stream must differ from the captured L == R
      * stream. */
     for (k = 0; k < g_captured_frames; ++k) {
-        if (g_model_int16[k] != g_captured[2u * k] ||
+        if (g_ref_pcm[g_dropped + k] != g_captured[2u * k] ||
             0 != g_captured[2u * k + 1u]) {
             differs = true;
             break;
@@ -625,24 +470,31 @@ static int run_control_duplicated_swap(const char *path)
     return 0;
 }
 
+/* The plausible wrong adapter doubles each int16 sample (the old 65535 versus
+ * 32767 scale mistake) with saturation. */
+static int16_t doubled_sample(int16_t sample)
+{
+    const int32_t scaled = 2 * (int32_t)sample;
+
+    if (scaled > INT16_MAX)
+        return INT16_MAX;
+    if (scaled < INT16_MIN)
+        return INT16_MIN;
+    return (int16_t)scaled;
+}
+
 static int run_control_wrong_scale(const char *path)
 {
     twx_audio_capture cap;
     size_t k;
-    bool differs = false;
 
     if (run_lane(path, &cap, false) != 0)
         return 1;
-    /* Recompute the model with value*65535, the doubled-scale mistake. It must
-     * differ from the captured v*32767 stream. */
-    build_model(false, 65535.0f);
-    for (k = 0; k < g_captured_frames; ++k) {
-        if (g_model_int16[k] != g_captured[2u * k]) {
-            differs = true;
-            break;
-        }
-    }
-    if (!differs) {
+    /* A doubled sample scale must differ from the captured native int16
+     * stream. */
+    for (k = 0; k < g_captured_frames; ++k)
+        g_wrong[k] = doubled_sample(g_ref_pcm[g_dropped + k]);
+    if (mono_matches_captured(g_wrong, g_captured_frames)) {
         (void)fprintf(stderr,
             "LIBRETRO_HARNESS_MISMATCH: a doubled scale was accepted\n");
         return 1;
@@ -660,17 +512,17 @@ static int run_control_dropped_sample(const char *path)
     if (run_lane(path, &cap, false) != 0)
         return 1;
     boundary = g_first_boundary_offset;
-    twx_harness_require(boundary < g_model_frames,
-        "the first chunk boundary is outside the model window");
-    /* Drop the model sample at the first chunk boundary and shift the tail
+    twx_harness_require(boundary < g_captured_frames,
+        "the first chunk boundary is outside the reference stream");
+    /* Drop the reference sample at the first chunk boundary and shift the tail
      * left. The stream is one frame shorter and its tail is misaligned, so the
      * lane's length-and-value comparison must reject it. */
-    for (k = 0; k < g_model_frames - 1u; ++k) {
+    for (k = 0; k < g_captured_frames - 1u; ++k) {
         const size_t source = k < boundary ? k : k + 1u;
 
-        g_wrong[k] = g_model_int16[source];
+        g_wrong[k] = g_ref_pcm[g_dropped + source];
     }
-    if (mono_matches_captured(g_wrong, g_model_frames - 1u)) {
+    if (mono_matches_captured(g_wrong, g_captured_frames - 1u)) {
         (void)fprintf(stderr,
             "LIBRETRO_HARNESS_MISMATCH: a dropped chunk-boundary sample was accepted\n");
         return 1;
@@ -688,16 +540,18 @@ static int run_control_duplicated_sample(const char *path)
     if (run_lane(path, &cap, false) != 0)
         return 1;
     boundary = g_first_boundary_offset;
-    twx_harness_require(boundary < g_model_frames,
-        "the first chunk boundary is outside the model window");
-    /* Repeat the model sample at the first chunk boundary and shift the tail
-     * right. The stream is one frame longer and misaligned, so the lane must
-     * reject it. */
+    twx_harness_require(boundary < g_captured_frames,
+        "the first chunk boundary is outside the reference stream");
+    twx_harness_require(g_captured_frames < TWX_AUDIO_CAPTURE_FRAMES,
+        "the duplicated-sample stream exceeds the lane buffer");
+    /* Repeat the reference sample at the first chunk boundary and shift the
+     * tail right. The stream is one frame longer and misaligned, so the lane
+     * must reject it. */
     for (k = 0; k <= boundary; ++k)
-        g_wrong[k] = g_model_int16[k];
-    for (k = boundary + 1u; k <= g_model_frames; ++k)
-        g_wrong[k] = g_model_int16[k - 1u];
-    if (mono_matches_captured(g_wrong, g_model_frames + 1u)) {
+        g_wrong[k] = g_ref_pcm[g_dropped + k];
+    for (k = boundary + 1u; k <= g_captured_frames; ++k)
+        g_wrong[k] = g_ref_pcm[g_dropped + k - 1u];
+    if (mono_matches_captured(g_wrong, g_captured_frames + 1u)) {
         (void)fprintf(stderr,
             "LIBRETRO_HARNESS_MISMATCH: a duplicated chunk-boundary sample was accepted\n");
         return 1;
@@ -706,19 +560,69 @@ static int run_control_duplicated_sample(const char *path)
     return 0;
 }
 
+/* Replay the lane's exact call schedule on a fresh machine, clearing the
+ * persistent output-stage state before every call. This is the plausible wrong
+ * adapter model the state-reset control must reject: the real adapter carries
+ * the stage across calls. */
+static void capture_state_reset_stream(const uint8_t *image, size_t size,
+                                       int16_t *out, size_t capacity,
+                                       size_t *frames, size_t *dropped)
+{
+    twx_audio_reference ref;
+    unsigned publications = 0u;
+    unsigned calls = 0u;
+
+    reference_create(&ref, image, size, out, capacity, frames);
+    /* The anchor call publishes no frame; its samples are the dropped
+     * prefix. */
+    reference_run(&ref, true);
+    ++calls;
+    twx_harness_require(ref.presentation.frames == 0u,
+        "the state-reset anchor call published a frame");
+    *dropped = ref.call_pcm_count;
+
+    while (publications < TWX_AUDIO_PUBLICATIONS) {
+        const uint64_t frames_before = ref.presentation.frames;
+
+        twx_harness_require(calls < TWX_AUDIO_MAX_CALLS,
+            "too many state-reset reference calls");
+        reference_run(&ref, true);
+        ++calls;
+        if (ref.presentation.frames == frames_before) {
+            twx_harness_require(publications == 0u,
+                "a non-publishing state-reset call followed the first publication");
+            *dropped += ref.call_pcm_count;
+            continue;
+        }
+        twx_harness_require(ref.presentation.frames == frames_before + 1u,
+            "a state-reset reference call published more than one frame");
+        ++publications;
+    }
+    reference_destroy(&ref);
+}
+
 static int run_control_state_reset(const char *path)
 {
     twx_audio_capture cap;
+    static int16_t reset_stream[TWX_AUDIO_CAPTURE_FRAMES];
+    uint8_t image[TWX_FIXTURE_ROM_SIZE];
+    size_t frames = 0u;
+    size_t dropped = 0u;
 
     if (run_lane(path, &cap, false) != 0)
         return 1;
-    /* Recompute the model with the DC blocker cleared at every call boundary.
-     * A model that loses the carried filter state must differ from the
-     * captured stream. */
-    build_model(true, 32767.0f);
-    if (mono_matches_captured(g_model_int16, g_model_frames)) {
+    twx_harness_require(
+        twx_fixture_build_audio_probe(image, sizeof image) == sizeof image,
+        "audio-probe fixture build failed");
+    capture_state_reset_stream(image, sizeof image, reset_stream,
+        TWX_AUDIO_CAPTURE_FRAMES, &frames, &dropped);
+    twx_harness_require(frames >= dropped,
+        "the state-reset dropped prefix exceeds the reference total");
+    /* A model that loses the carried output-stage state at every call boundary
+     * must differ from the captured stream. */
+    if (mono_matches_captured(reset_stream + dropped, frames - dropped)) {
         (void)fprintf(stderr,
-            "LIBRETRO_HARNESS_MISMATCH: a per-call blocker reset was accepted\n");
+            "LIBRETRO_HARNESS_MISMATCH: a per-call output-stage reset was accepted\n");
         return 1;
     }
     (void)printf("LIBRETRO_AUDIO_FRAME_STATE_RESET_PASS\n");

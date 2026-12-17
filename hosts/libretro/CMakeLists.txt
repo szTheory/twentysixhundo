@@ -77,6 +77,34 @@ if(TWX_ENABLE_SANITIZERS)
     TWX_HARNESS_SANITIZED=1)
 endif()
 
+# The palette-option harness models a frontend's core-option callbacks and
+# dlopens the real module, so it links only ${CMAKE_DL_LIBS}. It builds the
+# authored frame-probe guest to prove the option changes no machine state.
+add_executable(twx_libretro_palette_option
+  ../../tests/libretro/palette_option.c
+  ../../tests/libretro/harness_common.c
+  ../../tests/fixtures/diagnostic_recipe.c)
+set_target_properties(twx_libretro_palette_option PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO)
+target_include_directories(twx_libretro_palette_option PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}"
+  "${PROJECT_SOURCE_DIR}/tests/libretro"
+  "${PROJECT_SOURCE_DIR}/tests/fixtures"
+  "${PROJECT_SOURCE_DIR}/include")
+target_link_libraries(twx_libretro_palette_option PRIVATE ${CMAKE_DL_LIBS})
+target_compile_definitions(twx_libretro_palette_option PRIVATE
+  TWX_FIXTURE_NO_MAIN=1)
+if(TWX_ENABLE_SANITIZERS)
+  target_compile_options(twx_libretro_palette_option PRIVATE
+    ${TWX_SANITIZER_COMPILE_OPTIONS})
+  target_link_options(twx_libretro_palette_option PRIVATE
+    ${TWX_SANITIZER_LINK_OPTIONS})
+  target_compile_definitions(twx_libretro_palette_option PRIVATE
+    TWX_HARNESS_SANITIZED=1)
+endif()
+
 # The video frame harness dlopens the real module and links the static core
 # plus the SDL-free presentation source as an independent reference. It copies
 # the submitted frame across the ABI boundary and drives the authored
@@ -137,6 +165,37 @@ if(TWX_ENABLE_SANITIZERS)
     ${TWX_SANITIZER_LINK_OPTIONS})
 endif()
 
+# The control-12 harness dlopens the real module and links the static core plus
+# the SDL-free presentation source as an independent reference. It drives the
+# authored control-12 guest (AUDC0 = $0C at volume 8) through one uncounted
+# anchor call and eight counted publishing calls, asserting one published frame
+# and one nonzero audio batch per counted call with no adapter diagnostic.
+add_executable(twx_libretro_title_control_12
+  ../../tests/libretro/title_control_12.c
+  ../../tests/libretro/harness_common.c
+  ../../tests/fixtures/diagnostic_recipe.c
+  ../../hosts/sdl3/presentation.c)
+set_target_properties(twx_libretro_title_control_12 PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO)
+target_include_directories(twx_libretro_title_control_12 PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}"
+  "${PROJECT_SOURCE_DIR}/tests/libretro"
+  "${PROJECT_SOURCE_DIR}/tests/fixtures"
+  "${PROJECT_SOURCE_DIR}/hosts/sdl3"
+  "${PROJECT_SOURCE_DIR}/include")
+target_link_libraries(twx_libretro_title_control_12 PRIVATE
+  ${CMAKE_DL_LIBS} twentysixhundo)
+target_compile_definitions(twx_libretro_title_control_12 PRIVATE
+  TWX_FIXTURE_NO_MAIN=1)
+if(TWX_ENABLE_SANITIZERS)
+  target_compile_options(twx_libretro_title_control_12 PRIVATE
+    ${TWX_SANITIZER_COMPILE_OPTIONS})
+  target_link_options(twx_libretro_title_control_12 PRIVATE
+    ${TWX_SANITIZER_LINK_OPTIONS})
+endif()
+
 # The audio frame harness dlopens the real module and links the static core
 # plus the SDL-free presentation source as an independent reference. It drives
 # the authored non-silent audio-probe guest and asserts the Phase 32 cadence: one
@@ -156,6 +215,7 @@ target_include_directories(twx_libretro_audio_frame PRIVATE
   "${PROJECT_SOURCE_DIR}/tests/libretro"
   "${PROJECT_SOURCE_DIR}/tests/fixtures"
   "${PROJECT_SOURCE_DIR}/hosts/sdl3"
+  "${PROJECT_SOURCE_DIR}/src"
   "${PROJECT_SOURCE_DIR}/include")
 target_link_libraries(twx_libretro_audio_frame PRIVATE
   ${CMAKE_DL_LIBS} twentysixhundo)
@@ -165,6 +225,109 @@ if(TWX_ENABLE_SANITIZERS)
   target_compile_options(twx_libretro_audio_frame PRIVATE
     ${TWX_SANITIZER_COMPILE_OPTIONS})
   target_link_options(twx_libretro_audio_frame PRIVATE
+    ${TWX_SANITIZER_LINK_OPTIONS})
+endif()
+
+# The savestate harness dlopens the real module and links the static core so
+# the reference save is the real native format-5 encoder. It drives the authored
+# frame-probe guest and proves the three callbacks delegate over the frozen
+# 561-byte wire: 0/false before load, 561/true after load, an untouched canary
+# past the prefix and a byte-identical re-save after restore.
+add_executable(twx_libretro_savestate
+  ../../tests/libretro/savestate.c
+  ../../tests/libretro/harness_common.c
+  ../../tests/fixtures/diagnostic_recipe.c
+  ../../hosts/sdl3/presentation.c)
+set_target_properties(twx_libretro_savestate PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO)
+target_include_directories(twx_libretro_savestate PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}"
+  "${PROJECT_SOURCE_DIR}/tests/libretro"
+  "${PROJECT_SOURCE_DIR}/tests/fixtures"
+  "${PROJECT_SOURCE_DIR}/hosts/sdl3"
+  "${PROJECT_SOURCE_DIR}/src"
+  "${PROJECT_SOURCE_DIR}/include")
+target_link_libraries(twx_libretro_savestate PRIVATE
+  ${CMAKE_DL_LIBS} twentysixhundo)
+target_compile_definitions(twx_libretro_savestate PRIVATE
+  TWX_FIXTURE_NO_MAIN=1)
+if(TWX_ENABLE_SANITIZERS)
+  target_compile_options(twx_libretro_savestate PRIVATE
+    ${TWX_SANITIZER_COMPILE_OPTIONS})
+  target_link_options(twx_libretro_savestate PRIVATE
+    ${TWX_SANITIZER_LINK_OPTIONS})
+endif()
+
+# The run-ahead harness dlopens the real module and links the static core plus
+# the SDL-free presentation source as an independent reference. It drives the
+# RetroArch single-instance model at depths 1-3: save the 561-byte snapshot, run
+# speculative frames whose output is discarded, restore, run the real frame, and
+# compare its pixels, audio batch and post-call state against an uninterrupted
+# reference call. A second rollback must reproduce the first result.
+add_executable(twx_libretro_runahead
+  ../../tests/libretro/runahead.c
+  ../../tests/libretro/harness_common.c
+  ../../tests/fixtures/diagnostic_recipe.c
+  ../../hosts/sdl3/presentation.c)
+set_target_properties(twx_libretro_runahead PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO)
+target_include_directories(twx_libretro_runahead PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}"
+  "${PROJECT_SOURCE_DIR}/tests/libretro"
+  "${PROJECT_SOURCE_DIR}/tests/fixtures"
+  "${PROJECT_SOURCE_DIR}/hosts/sdl3"
+  "${PROJECT_SOURCE_DIR}/include")
+target_link_libraries(twx_libretro_runahead PRIVATE
+  ${CMAKE_DL_LIBS} twentysixhundo)
+target_compile_definitions(twx_libretro_runahead PRIVATE
+  TWX_FIXTURE_NO_MAIN=1)
+if(TWX_ENABLE_SANITIZERS)
+  target_compile_options(twx_libretro_runahead PRIVATE
+    ${TWX_SANITIZER_COMPILE_OPTIONS})
+  target_link_options(twx_libretro_runahead PRIVATE
+    ${TWX_SANITIZER_LINK_OPTIONS})
+endif()
+
+# One combined SDL3/libretro int16 parity lane. It dlopens the real module and
+# also compiles the real SDL3 host sources (host.c, rom.c, state_file.c and
+# presentation.c) so the same lane drives both adapters and compares their int16
+# PCM sample-exact. The Linux lane image has no SDL3 development package, so a
+# minimal test-only shim supplies the three file-lifecycle declarations and the
+# scancode names host.c compiles; none is on the audio path. The shim is never
+# installed or linked into the SDL3 application.
+add_executable(twx_libretro_audio_parity
+  ../../tests/libretro/audio_parity.c
+  ../../tests/libretro/harness_common.c
+  ../../tests/libretro/sdl3_shim/sdl3_shim.c
+  ../../tests/fixtures/diagnostic_recipe.c
+  ../../hosts/sdl3/host.c
+  ../../hosts/sdl3/rom.c
+  ../../hosts/sdl3/state_file.c
+  ../../hosts/sdl3/presentation.c)
+set_target_properties(twx_libretro_audio_parity PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO)
+target_include_directories(twx_libretro_audio_parity PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}"
+  "${PROJECT_SOURCE_DIR}/tests/libretro"
+  "${PROJECT_SOURCE_DIR}/tests/libretro/sdl3_shim"
+  "${PROJECT_SOURCE_DIR}/tests/fixtures"
+  "${PROJECT_SOURCE_DIR}/hosts/sdl3"
+  "${PROJECT_SOURCE_DIR}/src"
+  "${PROJECT_SOURCE_DIR}/include")
+target_link_libraries(twx_libretro_audio_parity PRIVATE
+  ${CMAKE_DL_LIBS} twentysixhundo)
+target_compile_definitions(twx_libretro_audio_parity PRIVATE
+  TWX_FIXTURE_NO_MAIN=1)
+if(TWX_ENABLE_SANITIZERS)
+  target_compile_options(twx_libretro_audio_parity PRIVATE
+    ${TWX_SANITIZER_COMPILE_OPTIONS})
+  target_link_options(twx_libretro_audio_parity PRIVATE
     ${TWX_SANITIZER_LINK_OPTIONS})
 endif()
 
@@ -227,6 +390,37 @@ if(TWX_ENABLE_SANITIZERS)
   target_compile_options(twx_libretro_input_contract PRIVATE
     ${TWX_SANITIZER_COMPILE_OPTIONS})
   target_link_options(twx_libretro_input_contract PRIVATE
+    ${TWX_SANITIZER_LINK_OPTIONS})
+endif()
+
+# The latency harness dlopens the real module and links the static core plus the
+# SDL-free presentation source as an independent reference. It drives the
+# authored latency-probe guest, whose sample block executes on the raster line
+# after the VSYNC fall, and proves the first guest sample change and the first
+# changed output frame occur on the same retro_run call as the press.
+add_executable(twx_libretro_latency
+  ../../tests/libretro/latency.c
+  ../../tests/libretro/harness_common.c
+  ../../tests/fixtures/diagnostic_recipe.c
+  ../../hosts/sdl3/presentation.c)
+set_target_properties(twx_libretro_latency PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO)
+target_include_directories(twx_libretro_latency PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}"
+  "${PROJECT_SOURCE_DIR}/tests/libretro"
+  "${PROJECT_SOURCE_DIR}/tests/fixtures"
+  "${PROJECT_SOURCE_DIR}/hosts/sdl3"
+  "${PROJECT_SOURCE_DIR}/include")
+target_link_libraries(twx_libretro_latency PRIVATE
+  ${CMAKE_DL_LIBS} twentysixhundo)
+target_compile_definitions(twx_libretro_latency PRIVATE
+  TWX_FIXTURE_NO_MAIN=1)
+if(TWX_ENABLE_SANITIZERS)
+  target_compile_options(twx_libretro_latency PRIVATE
+    ${TWX_SANITIZER_COMPILE_OPTIONS})
+  target_link_options(twx_libretro_latency PRIVATE
     ${TWX_SANITIZER_LINK_OPTIONS})
 endif()
 
@@ -412,6 +606,34 @@ if(BUILD_TESTING)
       "LIBRETRO_MAPPER_CONTROL_APPLIED_LIVE_CHANGE_PASS"
     FAIL_REGULAR_EXPRESSION "LIBRETRO_MAPPER_MISMATCH|HARNESS_FAILURE")
 
+  # The palette option is presentation-only: the registration shapes, the
+  # unset/unknown fallback, the one-shot restart message and the no-machine-
+  # change comparison run in one lane; two named controls prove the one-value
+  # validator and the snapshot comparison are non-vacuous.
+  add_test(NAME libretro_palette_option
+    COMMAND twx_libretro_palette_option $<TARGET_FILE:twx_libretro>)
+  set_tests_properties(libretro_palette_option PROPERTIES
+    TIMEOUT 60
+    PASS_REGULAR_EXPRESSION "LIBRETRO_PALETTE_OPTION_PASS"
+    FAIL_REGULAR_EXPRESSION "LIBRETRO_PALETTE_MISMATCH|HARNESS_FAILURE")
+
+  add_test(NAME libretro_palette_option_pal_value
+    COMMAND twx_libretro_palette_option --control pal-value
+            $<TARGET_FILE:twx_libretro>)
+  set_tests_properties(libretro_palette_option_pal_value PROPERTIES
+    TIMEOUT 60
+    PASS_REGULAR_EXPRESSION "LIBRETRO_PALETTE_CONTROL_PAL_VALUE_PASS"
+    FAIL_REGULAR_EXPRESSION "LIBRETRO_PALETTE_MISMATCH|HARNESS_FAILURE")
+
+  add_test(NAME libretro_palette_option_machine_changed
+    COMMAND twx_libretro_palette_option --control machine-changed
+            $<TARGET_FILE:twx_libretro>)
+  set_tests_properties(libretro_palette_option_machine_changed PROPERTIES
+    TIMEOUT 60
+    PASS_REGULAR_EXPRESSION
+      "LIBRETRO_PALETTE_CONTROL_MACHINE_CHANGED_PASS"
+    FAIL_REGULAR_EXPRESSION "LIBRETRO_PALETTE_MISMATCH|HARNESS_FAILURE")
+
   add_test(NAME libretro_video_frame
     COMMAND twx_libretro_video_frame $<TARGET_FILE:twx_libretro>)
   set_tests_properties(libretro_video_frame PROPERTIES
@@ -477,6 +699,14 @@ if(BUILD_TESTING)
     FAIL_REGULAR_EXPRESSION
       "LIBRETRO_HARNESS_MISMATCH|CALLBACK_AFTER_UNLOAD|HARNESS_FAILURE")
 
+  add_test(NAME libretro_title_control_12
+    COMMAND twx_libretro_title_control_12 $<TARGET_FILE:twx_libretro>)
+  set_tests_properties(libretro_title_control_12 PROPERTIES
+    TIMEOUT 60
+    PASS_REGULAR_EXPRESSION "LIBRETRO_TITLE_CONTROL_12_PASS"
+    FAIL_REGULAR_EXPRESSION
+      "LIBRETRO_HARNESS_MISMATCH|CALLBACK_AFTER_UNLOAD|HARNESS_FAILURE")
+
   add_test(NAME libretro_audio_frame
     COMMAND twx_libretro_audio_frame $<TARGET_FILE:twx_libretro>)
   set_tests_properties(libretro_audio_frame PROPERTIES
@@ -530,6 +760,28 @@ if(BUILD_TESTING)
     FAIL_REGULAR_EXPRESSION
       "LIBRETRO_HARNESS_MISMATCH|CALLBACK_AFTER_UNLOAD|HARNESS_FAILURE")
 
+  # One combined lane drives the real SDL3 host adapter and the real dlopened
+  # module from the same frames and compares the int16 PCM sample-exact. A
+  # mismatch names the first differing sample index and both values; the
+  # wrong-sample control perturbs one expected sample and must be rejected.
+  add_test(NAME libretro_audio_parity
+    COMMAND twx_libretro_audio_parity $<TARGET_FILE:twx_libretro>)
+  set_tests_properties(libretro_audio_parity PROPERTIES
+    TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "LIBRETRO_AUDIO_PARITY_PASS"
+    FAIL_REGULAR_EXPRESSION
+      "LIBRETRO_HARNESS_MISMATCH|LIBRETRO_AUDIO_PARITY_MISMATCH|LIBRETRO_AUDIO_PARITY_FAIL|CALLBACK_AFTER_UNLOAD|HARNESS_FAILURE")
+
+  add_test(NAME libretro_audio_parity_wrong_sample
+    COMMAND twx_libretro_audio_parity --control wrong-sample
+            $<TARGET_FILE:twx_libretro>)
+  set_tests_properties(libretro_audio_parity_wrong_sample PROPERTIES
+    TIMEOUT 120
+    PASS_REGULAR_EXPRESSION
+      "LIBRETRO_AUDIO_PARITY_WRONG_SAMPLE_PASS: first differing sample index=[0-9]+ sdl3=-?[0-9]+ libretro=-?[0-9]+"
+    FAIL_REGULAR_EXPRESSION
+      "LIBRETRO_HARNESS_MISMATCH|LIBRETRO_AUDIO_PARITY_MISMATCH|LIBRETRO_AUDIO_PARITY_FAIL|CALLBACK_AFTER_UNLOAD|HARNESS_FAILURE")
+
   add_test(NAME libretro_audio_lifecycle
     COMMAND twx_libretro_audio_lifecycle $<TARGET_FILE:twx_libretro>)
   set_tests_properties(libretro_audio_lifecycle PROPERTIES
@@ -567,11 +819,157 @@ if(BUILD_TESTING)
     FAIL_REGULAR_EXPRESSION
       "LIBRETRO_HARNESS_MISMATCH|CALLBACK_AFTER_UNLOAD|HARNESS_FAILURE")
 
+  add_test(NAME libretro_savestate
+    COMMAND twx_libretro_savestate $<TARGET_FILE:twx_libretro>)
+  set_tests_properties(libretro_savestate PROPERTIES
+    TIMEOUT 60
+    PASS_REGULAR_EXPRESSION "LIBRETRO_SAVESTATE_PASS"
+    FAIL_REGULAR_EXPRESSION
+      "LIBRETRO_HARNESS_MISMATCH|CALLBACK_AFTER_UNLOAD|HARNESS_FAILURE")
+
+  add_test(NAME libretro_savestate_refusal
+    COMMAND twx_libretro_savestate --control refusal
+            $<TARGET_FILE:twx_libretro>)
+  set_tests_properties(libretro_savestate_refusal PROPERTIES
+    TIMEOUT 60
+    PASS_REGULAR_EXPRESSION "LIBRETRO_SAVESTATE_REFUSAL_PASS"
+    FAIL_REGULAR_EXPRESSION
+      "LIBRETRO_HARNESS_MISMATCH|CALLBACK_AFTER_UNLOAD|HARNESS_FAILURE")
+
+  add_test(NAME libretro_savestate_context
+    COMMAND twx_libretro_savestate --control context
+            $<TARGET_FILE:twx_libretro>)
+  set_tests_properties(libretro_savestate_context PROPERTIES
+    TIMEOUT 60
+    PASS_REGULAR_EXPRESSION "LIBRETRO_SAVESTATE_CONTEXT_PASS"
+    FAIL_REGULAR_EXPRESSION
+      "LIBRETRO_HARNESS_MISMATCH|CALLBACK_AFTER_UNLOAD|HARNESS_FAILURE")
+
+  add_test(NAME libretro_savestate_preservation
+    COMMAND twx_libretro_savestate --control preservation
+            $<TARGET_FILE:twx_libretro>)
+  set_tests_properties(libretro_savestate_preservation PROPERTIES
+    TIMEOUT 60
+    PASS_REGULAR_EXPRESSION "LIBRETRO_SAVESTATE_PRESERVATION_PASS"
+    FAIL_REGULAR_EXPRESSION
+      "LIBRETRO_HARNESS_MISMATCH|CALLBACK_AFTER_UNLOAD|HARNESS_FAILURE")
+
+  # The run-ahead lanes prove the RetroArch single-instance model at depths 1-3:
+  # a real call after N speculative calls and a restore publishes the same
+  # frame, audio and state as an uninterrupted reference call, and a second
+  # rollback reproduces the first result.
+  add_test(NAME libretro_runahead_depth1
+    COMMAND twx_libretro_runahead --depth 1 $<TARGET_FILE:twx_libretro>)
+  set_tests_properties(libretro_runahead_depth1 PROPERTIES
+    TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "LIBRETRO_RUNAHEAD_DEPTH1_PASS"
+    FAIL_REGULAR_EXPRESSION
+      "LIBRETRO_HARNESS_MISMATCH|CALLBACK_AFTER_UNLOAD|HARNESS_FAILURE")
+
+  add_test(NAME libretro_runahead_depth2
+    COMMAND twx_libretro_runahead --depth 2 $<TARGET_FILE:twx_libretro>)
+  set_tests_properties(libretro_runahead_depth2 PROPERTIES
+    TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "LIBRETRO_RUNAHEAD_DEPTH2_PASS"
+    FAIL_REGULAR_EXPRESSION
+      "LIBRETRO_HARNESS_MISMATCH|CALLBACK_AFTER_UNLOAD|HARNESS_FAILURE")
+
+  add_test(NAME libretro_runahead_depth3
+    COMMAND twx_libretro_runahead --depth 3 $<TARGET_FILE:twx_libretro>)
+  set_tests_properties(libretro_runahead_depth3 PROPERTIES
+    TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "LIBRETRO_RUNAHEAD_DEPTH3_PASS"
+    FAIL_REGULAR_EXPRESSION
+      "LIBRETRO_HARNESS_MISMATCH|CALLBACK_AFTER_UNLOAD|HARNESS_FAILURE")
+
+  # The omitted-load control skips the restore after the speculative frame, so
+  # the real call runs from the post-speculative state. The wrong frame and
+  # 561-byte state must differ from the reference, and the correct depth-1
+  # model at the same call must still match.
+  add_test(NAME libretro_runahead_omitted_load
+    COMMAND twx_libretro_runahead --control omitted-load
+            $<TARGET_FILE:twx_libretro>)
+  set_tests_properties(libretro_runahead_omitted_load PROPERTIES
+    TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "LIBRETRO_RUNAHEAD_OMITTED_LOAD_PASS"
+    FAIL_REGULAR_EXPRESSION
+      "LIBRETRO_HARNESS_MISMATCH|CALLBACK_AFTER_UNLOAD|HARNESS_FAILURE")
+
+  # The stale-load control restores the previous call's snapshot for the
+  # current real call; the wrong frame and state must differ, and the correct
+  # current-snapshot model must match.
+  add_test(NAME libretro_runahead_stale_load
+    COMMAND twx_libretro_runahead --control stale-load
+            $<TARGET_FILE:twx_libretro>)
+  set_tests_properties(libretro_runahead_stale_load PROPERTIES
+    TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "LIBRETRO_RUNAHEAD_STALE_LOAD_PASS"
+    FAIL_REGULAR_EXPRESSION
+      "LIBRETRO_HARNESS_MISMATCH|CALLBACK_AFTER_UNLOAD|HARNESS_FAILURE")
+
+  # The late-input control applies the previous call's released snapshot to the
+  # press call; the wrong frame and state must differ, and the on-time model
+  # must match.
+  add_test(NAME libretro_runahead_late_input
+    COMMAND twx_libretro_runahead --control late-input
+            $<TARGET_FILE:twx_libretro>)
+  set_tests_properties(libretro_runahead_late_input PROPERTIES
+    TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "LIBRETRO_RUNAHEAD_LATE_INPUT_PASS"
+    FAIL_REGULAR_EXPRESSION
+      "LIBRETRO_HARNESS_MISMATCH|CALLBACK_AFTER_UNLOAD|HARNESS_FAILURE")
+
+  # The leaked-audio control carries the anchor call's PCM into the next
+  # publishing batch; the batch count must differ, and the discarded model must
+  # match.
+  add_test(NAME libretro_runahead_leaked_audio
+    COMMAND twx_libretro_runahead --control leaked-audio
+            $<TARGET_FILE:twx_libretro>)
+  set_tests_properties(libretro_runahead_leaked_audio PROPERTIES
+    TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "LIBRETRO_RUNAHEAD_LEAKED_AUDIO_PASS"
+    FAIL_REGULAR_EXPRESSION
+      "LIBRETRO_HARNESS_MISMATCH|CALLBACK_AFTER_UNLOAD|HARNESS_FAILURE")
+
   add_test(NAME libretro_input_contract
     COMMAND twx_libretro_input_contract $<TARGET_FILE:twx_libretro>)
   set_tests_properties(libretro_input_contract PROPERTIES
     TIMEOUT 60
     PASS_REGULAR_EXPRESSION "LIBRETRO_INPUT_CONTRACT_PASS"
+    FAIL_REGULAR_EXPRESSION
+      "LIBRETRO_HARNESS_MISMATCH|CALLBACK_AFTER_UNLOAD|HARNESS_FAILURE")
+
+  # The latency lane proves the authored latency-probe guest samples the
+  # switches on the raster line after the VSYNC fall, inside the call that
+  # publishes the frame the sample paints, and measures the first-guest-read and
+  # first-changed-frame clocks.
+  add_test(NAME libretro_latency
+    COMMAND twx_libretro_latency $<TARGET_FILE:twx_libretro>)
+  set_tests_properties(libretro_latency PROPERTIES
+    TIMEOUT 60
+    PASS_REGULAR_EXPRESSION "LIBRETRO_LATENCY_PASS"
+    FAIL_REGULAR_EXPRESSION
+      "LIBRETRO_HARNESS_MISMATCH|CALLBACK_AFTER_UNLOAD|HARNESS_FAILURE")
+
+  # The neutral control proves the same-call change is caused by the press: with
+  # no scripted control the sampled byte and the published code never change.
+  add_test(NAME libretro_latency_neutral
+    COMMAND twx_libretro_latency --control neutral
+            $<TARGET_FILE:twx_libretro>)
+  set_tests_properties(libretro_latency_neutral PROPERTIES
+    TIMEOUT 60
+    PASS_REGULAR_EXPRESSION "LIBRETRO_LATENCY_NEUTRAL_PASS"
+    FAIL_REGULAR_EXPRESSION
+      "LIBRETRO_HARNESS_MISMATCH|CALLBACK_AFTER_UNLOAD|HARNESS_FAILURE")
+
+  # The one-frame-late control delays the press by one call: the first changed
+  # frame must move to C+1, so the lane is sensitive to a one-call delay.
+  add_test(NAME libretro_latency_one_frame_late
+    COMMAND twx_libretro_latency --control one-frame-late
+            $<TARGET_FILE:twx_libretro>)
+  set_tests_properties(libretro_latency_one_frame_late PROPERTIES
+    TIMEOUT 60
+    PASS_REGULAR_EXPRESSION "LIBRETRO_LATENCY_ONE_FRAME_LATE_PASS"
     FAIL_REGULAR_EXPRESSION
       "LIBRETRO_HARNESS_MISMATCH|CALLBACK_AFTER_UNLOAD|HARNESS_FAILURE")
 
@@ -728,6 +1126,8 @@ if(BUILD_TESTING)
       wrong_license
       wrong_core_options_version
       wrong_savestate
+      missing_savestate_features
+      wrong_savestate_features
       duplicate_key
       unquoted_value
       adapter_drift)
@@ -751,7 +1151,7 @@ if(BUILD_TESTING)
   # extent rows, the five explicit mapper strings and the adapter's refusal
   # format so the record cannot drift from the adapter and core. It also asserts
   # the section-scoped measured pacing literals against the harness and
-  # av_info. The six named controls mutate a temporary copy and must fail only
+  # av_info. The seven named controls mutate a temporary copy and must fail only
   # their own diagnostic.
   add_test(NAME libretro_triage_contract
     COMMAND sh "${PROJECT_SOURCE_DIR}/tests/libretro/triage_contract.sh"
@@ -770,6 +1170,7 @@ if(BUILD_TESTING)
   foreach(CONTROL IN ITEMS
       missing_field
       private_path
+      content_byte
       wrong_mapper
       missing_evidence_class
       missing_citation
@@ -903,7 +1304,7 @@ if(BUILD_TESTING)
       -P ${PROJECT_SOURCE_DIR}/tests/libretro/verify_libretro_inventory.cmake)
   set_tests_properties(libretro_inventory PROPERTIES
     TIMEOUT 30
-    DEPENDS "libretro_api_contract;libretro_dlopen_lifecycle;libretro_mapper_options;libretro_include_guard;libretro_audio_frame;libretro_audio_lifecycle;libretro_audio_lifecycle_null_callback;libretro_input_contract;libretro_input_contract_swapped_reset_select;libretro_input_contract_extra_descriptor;libretro_input_contract_missing_descriptor;libretro_input_contract_polled_twice;libretro_input_contract_mid_frame_change;libretro_input_contract_missing_callbacks;libretro_input_contract_none_device;libretro_input_reset;libretro_input_reset_start_reboots;libretro_beacon_f6_route;libretro_beacon_f4_route;libretro_beacon_wrong_mapper_f6;libretro_beacon_wrong_mapper_f4;libretro_beacon_missing_image;libretro_beacon_bad_input_mapping_f6;libretro_beacon_bad_input_mapping_f4;libretro_core_info_contract;libretro_core_info_contract_wrong_basename;libretro_core_info_contract_missing_field;libretro_core_info_contract_wrong_license;libretro_core_info_contract_wrong_core_options_version;libretro_core_info_contract_wrong_savestate;libretro_core_info_contract_duplicate_key;libretro_core_info_contract_unquoted_value;libretro_core_info_contract_adapter_drift;libretro_packaging_contract;libretro_packaging_contract_missing_version;libretro_packaging_contract_missing_commit;libretro_packaging_contract_bad_epoch;libretro_packaging_contract_bad_commit;libretro_packaging_contract_bad_version;libretro_packaging_contract_changed_epoch;libretro_packaging_contract_tampered_member;libretro_packaging_contract_extra_member;libretro_release_workflow;libretro_release_workflow_two_publishers;libretro_release_workflow_missing_needs;libretro_release_workflow_missing_tag_guard;libretro_release_workflow_missing_concurrency;libretro_release_workflow_missing_file_tool;libretro_release_workflow_missing_package_step;libretro_triage_contract;libretro_triage_contract_missing_field;libretro_triage_contract_private_path;libretro_triage_contract_wrong_mapper;libretro_triage_contract_missing_evidence_class;libretro_triage_contract_missing_citation;libretro_triage_contract_stale_pacing"
+    DEPENDS "libretro_api_contract;libretro_dlopen_lifecycle;libretro_mapper_options;libretro_palette_option;libretro_palette_option_pal_value;libretro_palette_option_machine_changed;libretro_include_guard;libretro_audio_frame;libretro_audio_parity;libretro_audio_parity_wrong_sample;libretro_audio_lifecycle;libretro_audio_lifecycle_null_callback;libretro_savestate;libretro_savestate_refusal;libretro_savestate_context;libretro_savestate_preservation;libretro_runahead_depth1;libretro_runahead_depth2;libretro_runahead_depth3;libretro_runahead_omitted_load;libretro_runahead_stale_load;libretro_runahead_late_input;libretro_runahead_leaked_audio;libretro_input_contract;libretro_input_contract_swapped_reset_select;libretro_input_contract_extra_descriptor;libretro_input_contract_missing_descriptor;libretro_input_contract_polled_twice;libretro_input_contract_mid_frame_change;libretro_input_contract_missing_callbacks;libretro_input_contract_none_device;libretro_input_reset;libretro_input_reset_start_reboots;libretro_latency;libretro_latency_neutral;libretro_latency_one_frame_late;libretro_beacon_f6_route;libretro_beacon_f4_route;libretro_beacon_wrong_mapper_f6;libretro_beacon_wrong_mapper_f4;libretro_beacon_missing_image;libretro_beacon_bad_input_mapping_f6;libretro_beacon_bad_input_mapping_f4;libretro_core_info_contract;libretro_core_info_contract_wrong_basename;libretro_core_info_contract_missing_field;libretro_core_info_contract_wrong_license;libretro_core_info_contract_wrong_core_options_version;libretro_core_info_contract_wrong_savestate;libretro_core_info_contract_missing_savestate_features;libretro_core_info_contract_wrong_savestate_features;libretro_core_info_contract_duplicate_key;libretro_core_info_contract_unquoted_value;libretro_core_info_contract_adapter_drift;libretro_packaging_contract;libretro_packaging_contract_missing_version;libretro_packaging_contract_missing_commit;libretro_packaging_contract_bad_epoch;libretro_packaging_contract_bad_commit;libretro_packaging_contract_bad_version;libretro_packaging_contract_changed_epoch;libretro_packaging_contract_tampered_member;libretro_packaging_contract_extra_member;libretro_release_workflow;libretro_release_workflow_two_publishers;libretro_release_workflow_missing_needs;libretro_release_workflow_missing_tag_guard;libretro_release_workflow_missing_concurrency;libretro_release_workflow_missing_file_tool;libretro_release_workflow_missing_package_step;libretro_triage_contract;libretro_triage_contract_missing_field;libretro_triage_contract_private_path;libretro_triage_contract_wrong_mapper;libretro_triage_contract_missing_evidence_class;libretro_triage_contract_missing_citation;libretro_triage_contract_stale_pacing;libretro_title_control_12;libretro_triage_contract_content_byte"
     PASS_REGULAR_EXPRESSION "LIBRETRO_INVENTORY_PASS"
     FAIL_REGULAR_EXPRESSION "INVENTORY_LIBRETRO_")
 endif()

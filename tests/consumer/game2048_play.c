@@ -2,6 +2,7 @@
 #include "../fixtures/game2048_play_oracle.h"
 #include "../fixtures/game2048_video_expectations.h"
 #include "../fixtures/game2048_scenario_expectations.h"
+#include "../fixtures/tia_audio_model.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -14,6 +15,105 @@ enum { CHUNK = 65536, CHANNELS = TWX_CAPTURE_VIDEO | TWX_CAPTURE_AUDIO };
 static const char *control;
 static twx_av_sample samples[CHUNK + 1];
 static uint64_t audio_checked, tile_checked, digit_checked, mask_checked;
+
+/* Independent-model replay for the 2048 audio oracles. The machine samples
+ * before the tick that advances the color clock, so a register write whose
+ * bus clock is c is visible in sample c: apply it before observing that
+ * sample, then tick the next horizontal clock. A backward clock resets the
+ * model so repeated lane replays from power-on stay independent. */
+static twx_audio_model_state natural_model;
+static uint64_t natural_model_clock;
+static twx_audio_model_state scenario_model;
+static uint64_t scenario_model_clock;
+
+static void natural_audio_write(uint64_t clock)
+{
+    unsigned turn;
+    if (clock == TWX_GAME2048_SHIFT_AUDC_CC) {
+        twx_audio_model_write(&natural_model, TWX_AUDIO_MODEL_AUDC, 1u);
+    } else if (clock == TWX_GAME2048_SHIFT_AUDC_CC + UINT64_C(15)) {
+        twx_audio_model_write(&natural_model, TWX_AUDIO_MODEL_AUDF, 26u);
+    } else if (clock == TWX_GAME2048_MERGE_AUDC_CC) {
+        twx_audio_model_write(&natural_model, TWX_AUDIO_MODEL_AUDC, 4u);
+    }
+    for (turn = 0; turn < 2u; ++turn) {
+        const unsigned first = turn == 0u ? 2u : 15u;
+        unsigned age;
+        for (age = 0; age < 11u; ++age) {
+            const uint64_t write = UINT64_C(16416) +
+                (uint64_t)(first + age) * UINT64_C(59736) - UINT64_C(8193);
+            if (clock == write) {
+                twx_audio_model_write(&natural_model, TWX_AUDIO_MODEL_AUDV,
+                                      (uint8_t)((11u - age) >> 2));
+            }
+        }
+    }
+}
+
+static uint8_t natural_audio_level(uint64_t clock)
+{
+    uint8_t level;
+    if (clock < natural_model_clock) {
+        twx_audio_model_reset(&natural_model);
+        natural_model_clock = 0u;
+    }
+    while (natural_model_clock < clock) {
+        natural_audio_write(natural_model_clock);
+        twx_audio_model_tick(&natural_model,
+                             (unsigned)((natural_model_clock + 1u) % 228u));
+        ++natural_model_clock;
+    }
+    natural_audio_write(clock);
+    level = twx_audio_model_level(&natural_model);
+    twx_audio_model_tick(&natural_model,
+                         (unsigned)((clock + 1u) % 228u));
+    natural_model_clock = clock + 1u;
+    return level;
+}
+
+static void scenario_audio_write(int attained, uint64_t clock)
+{
+    if (!attained) {
+        if (clock == SC_NOISE_AUDF_CC) {
+            twx_audio_model_write(&scenario_model, TWX_AUDIO_MODEL_AUDF, 127u);
+        } else if (clock == SC_NOISE_AUDC_CC) {
+            twx_audio_model_write(&scenario_model, TWX_AUDIO_MODEL_AUDC, 8u);
+        } else if (clock == SC_NOISE_AUDV_CC) {
+            twx_audio_model_write(&scenario_model, TWX_AUDIO_MODEL_AUDV, 15u);
+        } else if (clock == SC_NOISE_END_AUDV_CC) {
+            twx_audio_model_write(&scenario_model, TWX_AUDIO_MODEL_AUDV, 0u);
+        }
+    } else {
+        if (clock == SC_PARTY_CONTROL_CC) {
+            twx_audio_model_write(&scenario_model, TWX_AUDIO_MODEL_AUDC, 4u);
+        } else if (clock == SC_PARTY_FREQUENCY_CC) {
+            twx_audio_model_write(&scenario_model, TWX_AUDIO_MODEL_AUDF, 1u);
+        } else if (clock == SC_PARTY_AUDV_CC) {
+            twx_audio_model_write(&scenario_model, TWX_AUDIO_MODEL_AUDV, 10u);
+        }
+    }
+}
+
+static uint8_t scenario_audio_level(int attained, uint64_t clock)
+{
+    uint8_t level;
+    if (clock < scenario_model_clock) {
+        twx_audio_model_reset(&scenario_model);
+        scenario_model_clock = 0u;
+    }
+    while (scenario_model_clock < clock) {
+        scenario_audio_write(attained, scenario_model_clock);
+        twx_audio_model_tick(&scenario_model,
+                             (unsigned)((scenario_model_clock + 1u) % 228u));
+        ++scenario_model_clock;
+    }
+    scenario_audio_write(attained, clock);
+    level = twx_audio_model_level(&scenario_model);
+    twx_audio_model_tick(&scenario_model,
+                         (unsigned)((clock + 1u) % 228u));
+    scenario_model_clock = clock + 1u;
+    return level;
+}
 
 static int fail(const char *kind, const char *detail)
 {
@@ -40,29 +140,9 @@ static unsigned game2048_blank_end(unsigned line)
 static int check_samples(uint64_t start, size_t count)
 {
     if (selected("no-progress")) return 0;
-    const uint64_t first_edge = ((TWX_GAME2048_SHIFT_AUDC_CC + 15) / 114 + 1) * 114;
-    const uint64_t merge_edge = ((TWX_GAME2048_MERGE_AUDC_CC + 15) / 114 + 1) * 114;
-    const uint64_t mode4_first = first_edge +
-        ((merge_edge - first_edge + 3077) / 3078) * 3078;
     for (size_t i = 0; i < count; ++i) {
         const uint64_t clock = start + i;
-        uint8_t volume = 0, bit = 0;
-        for (unsigned turn = 0; turn < 2; ++turn) {
-            for (unsigned age = 0; age < 11; ++age) {
-                const unsigned frame = (turn == 0 ? 2 : 15) + age;
-                const uint64_t write = UINT64_C(16416) + frame * UINT64_C(59736) - 8187;
-                const uint64_t edge = (write / 114 + 1) * 114;
-                if (clock >= edge) volume = (uint8_t)((11 - age) >> 2);
-            }
-        }
-        if (clock >= first_edge && clock < mode4_first) {
-            bit = TWX_GAME2048_POLY4_BITS[((clock - first_edge) / 3078) % 15];
-        } else if (clock >= mode4_first) {
-            const uint64_t before = (mode4_first - first_edge) / 3078 - 1;
-            bit = (uint8_t)(TWX_GAME2048_POLY4_BITS[before % 15] ^
-                (1 ^ ((clock - mode4_first) / 3078 % 2)));
-        }
-        uint8_t level = bit ? volume : 0;
+        uint8_t level = natural_audio_level(clock);
         if (selected("wrong-audio") && clock == 127794) level ^= 1;
         if (samples[i].audio_channel_0 != level || samples[i].audio_channel_1 != 0) {
             (void)fprintf(stderr, "AUDIO_MISMATCH: CC=%llu actual=%u/%u expected=%u/0\n",
@@ -239,6 +319,8 @@ static int natural(twx_machine *m)
 {
     twx_game2048_source_state expected = {0};
     uint64_t now = 0;
+    twx_audio_model_reset(&natural_model);
+    natural_model_clock = 0u;
     twx_game2048_init_board(expected.cells);
     expected.random_number = 1;
     expected.game_state = TWX_GAME2048_ADDING_RANDOM_TILE;
@@ -286,22 +368,20 @@ static int scenario_samples(int attained, uint64_t start, size_t count)
     for(size_t i=0;i<count;++i) {
         const uint64_t clock=start+i,visible=scenario_visible(attained);
         const twx_av_sample *s=&samples[i];
+        const uint8_t model_level=scenario_audio_level(attained,clock);
         if(!attained) {
-            uint8_t level=0;
-            if(clock>=SC_NOISE_START_CC && clock<SC_NOISE_END_CC)
-                level=SC_POLY9[((clock-SC_NOISE_START_CC)/3648)%511]?15:0;
-            if(selected("scenario-audio") && clock==SC_NOISE_START_CC) level^=1;
-            if(s->audio_channel_0!=level || s->audio_channel_1!=0) {
-                (void)fprintf(stderr,"SCENARIO_AUDIO: mode8 CC=%llu actual%u expected%u\n",
-                    (unsigned long long)clock,s->audio_channel_0,level); return 1;
+            if(clock>=SC_NOISE_FIRST_CC && clock<SC_NOISE_END_AUDV_CC) {
+                uint8_t level=model_level;
+                if(selected("scenario-audio") && clock==SC_NOISE_FIRST_CC) level^=1;
+                if(s->audio_channel_0!=level || s->audio_channel_1!=0) {
+                    (void)fprintf(stderr,"SCENARIO_AUDIO: mode8 CC=%llu actual%u expected%u\n",
+                        (unsigned long long)clock,s->audio_channel_0,level); return 1;
+                }
             }
         } else if(clock>=SC_PARTY_FIRST_CC && clock<SC_ATTAINED_VISIBLE+13*SC_PERIOD-8382) {
-            /* Channel1 was silent/frozen until its first mode4 event. */
-            const unsigned phase=(unsigned)((clock-SC_PARTY_FREQUENCY_CC)/228)%2;
-            const uint8_t level=(phase^(SC_PARTY_CONTROL_CC<SC_PARTY_FREQUENCY_CC))?0:10;
-            if(s->audio_channel_1!=level) {
+            if(s->audio_channel_1!=model_level) {
                 (void)fprintf(stderr,"SCENARIO_AUDIO: party CC=%llu actual%u expected%u\n",
-                    (unsigned long long)clock,s->audio_channel_1,level); return 1;
+                    (unsigned long long)clock,s->audio_channel_1,model_level); return 1;
             }
         }
         if(clock<visible) continue;
@@ -364,6 +444,8 @@ static int scenario(twx_machine *m, int attained)
 {
     uint64_t now=0;
     twx_game2048_source_state expected={0};
+    twx_audio_model_reset(&scenario_model);
+    scenario_model_clock=0u;
     twx_game2048_init_board(expected.cells);
     expected.cells[5]=10; expected.cells[6]=10;
     expected.random_number=1; expected.game_state=TWX_GAME2048_WAITING_JOY_RELEASE;
@@ -481,7 +563,7 @@ static int capture_replay(const char *path,unsigned which)
                     /* Adjacent h0/reference edges and score/tile pixel changes
                      * are sampled once per frame; input edges in every case. */
                     const uint64_t visible=which?scenario_visible(which==1):UINT64_C(16416);
-                    const uint64_t cuts[]={114,228,SC_NOISE_START_CC,SC_PARTY_FIRST_CC,
+                    const uint64_t cuts[]={114,228,SC_NOISE_FIRST_CC,SC_PARTY_FIRST_CC,
                         visible+frame*SC_PERIOD,visible+frame*SC_PERIOD+45*228+121,
                         visible+frame*SC_PERIOD+62*228+117};
                     for(size_t c=0;c<sizeof(cuts)/sizeof(cuts[0]);++c)
@@ -684,14 +766,14 @@ static int native_lifecycle(const char *path,const char *diagnostic)
         in.joystick_fire=true;
         if(!bad && fixed_input(legacy,&legacy_now,SC_FIRE_END,in)) bad=1;
         memset(&in,0,sizeof(in));
-        const size_t budget=(size_t)(SC_NOISE_START_CC+1-SC_FIRE_END);
+        const size_t budget=(size_t)(SC_NOISE_FIRST_CC-SC_FIRE_END);
         twx_output_buffers unsupported={samples,CHUNK,CHANNELS};twx_advance_result r;
         memset(samples,0xa5,sizeof(samples));
         if(!bad && (twx_machine_advance(legacy,&in,budget,&unsupported,&r)!=TWX_OK ||
-           r.stop_reason!=TWX_STOP_UNSUPPORTED_EXECUTION ||
-           r.consumed_color_clocks!=budget-1 || r.samples_written!=budget-1 ||
-           r.guest_color_clock_after!=SC_NOISE_START_CC || r.valid_channels!=CHANNELS ||
-           ((unsigned char *)(samples+budget-1))[0]!=0xa5)) {
+           r.stop_reason!=TWX_STOP_BUDGET_EXHAUSTED ||
+           r.consumed_color_clocks!=budget || r.samples_written!=budget ||
+           r.guest_color_clock_after!=SC_NOISE_FIRST_CC || r.valid_channels!=CHANNELS ||
+           ((unsigned char *)(samples+budget))[0]!=0xa5)) {
             fail("LIFECYCLE_NATIVE_PROFILE","retained Color8 support and separate Diagnostic truthful prefix");bad=1;
         }
     }

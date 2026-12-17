@@ -39,7 +39,7 @@ static int run_cycle(const char *path, bool wrong)
     struct retro_system_av_info av;
     struct retro_game_info game;
     uint8_t rom[ROM_SIZE];
-    uint8_t buffer[32];
+    uint8_t buffer[561];
     unsigned polls_at_cycle_start;
     unsigned video_before_run;
     unsigned audio_before_run;
@@ -92,6 +92,15 @@ static int run_cycle(const char *path, bool wrong)
     twx_harness_require(av.timing.sample_rate == 48000.0,
         "av_info sample rate is not 48000 Hz");
 
+    /* Before content there is no machine: the size is 0 and both callbacks
+     * refuse without touching the caller buffer. */
+    twx_harness_require(api.serialize_size() == 0,
+        "retro_serialize_size is not 0 before load");
+    twx_harness_require(!api.serialize(buffer, sizeof buffer),
+        "retro_serialize did not return false before load");
+    twx_harness_require(!api.unserialize(buffer, sizeof buffer),
+        "retro_unserialize did not return false before load");
+
     /* Load a correctly sized buffer between init and run. */
     memset(&game, 0, sizeof game);
     game.data = rom;
@@ -117,13 +126,14 @@ static int run_cycle(const char *path, bool wrong)
          twx_harness_rec.audio_batch_calls == audio_batch_before_run + 1u),
         "retro_run did not publish exactly one video callback with at most one audio batch");
 
-    /* Stub coverage. */
-    twx_harness_require(api.serialize_size() == 0,
-        "retro_serialize_size is not 0");
-    twx_harness_require(!api.serialize(buffer, sizeof buffer),
-        "retro_serialize did not return false");
-    twx_harness_require(!api.unserialize(buffer, sizeof buffer),
-        "retro_unserialize did not return false");
+    /* Loaded savestate contract: the native format-5 extent, a successful
+     * save and a successful restore of the just-written bytes. */
+    twx_harness_require(api.serialize_size() == 561,
+        "retro_serialize_size is not 561 after load");
+    twx_harness_require(api.serialize(buffer, sizeof buffer),
+        "retro_serialize did not return true after load");
+    twx_harness_require(api.unserialize(buffer, sizeof buffer),
+        "retro_unserialize did not return true for a just-saved state");
     twx_harness_require(api.get_memory_data(0) == NULL,
         "retro_get_memory_data is not NULL");
     twx_harness_require(api.get_memory_size(0) == 0,
@@ -222,12 +232,16 @@ static int print_abi_values(const char *path)
     twx_harness_lib api;
     struct retro_system_info info;
     struct retro_system_av_info av;
-    uint8_t buffer[32];
+    struct retro_game_info game;
+    uint8_t rom[4096];
+    uint8_t buffer[561];
     bool serialize_ok;
     bool unserialize_ok;
 
     memset(&info, 0, sizeof info);
     memset(&av, 0, sizeof av);
+    memset(&game, 0, sizeof game);
+    memset(rom, 0, sizeof rom);
     memset(buffer, 0, sizeof buffer);
 
     if (twx_harness_open(path, &api) != 0)
@@ -239,6 +253,14 @@ static int print_abi_values(const char *path)
 
     api.get_system_info(&info);
     api.get_system_av_info(&av);
+
+    /* The loaded contract is the one a frontend sees: load the default 4 KiB
+     * image, then report the 561-byte extent and a successful round trip. */
+    game.data = rom;
+    game.size = sizeof rom;
+    twx_harness_phase = TWX_PHASE_LOADED;
+    twx_harness_require(api.load_game(&game),
+        "abi probe could not load a 4096-byte image");
 
     serialize_ok = api.serialize(buffer, sizeof buffer);
     unserialize_ok = api.unserialize(buffer, sizeof buffer);
@@ -264,6 +286,8 @@ static int print_abi_values(const char *path)
     (void)printf("fps=%.6f\n", av.timing.fps);
     (void)printf("sample_rate=%.6f\n", av.timing.sample_rate);
 
+    twx_harness_phase = TWX_PHASE_UNLOADING;
+    api.unload_game();
     twx_harness_phase = TWX_PHASE_DEINITING;
     api.deinit();
 

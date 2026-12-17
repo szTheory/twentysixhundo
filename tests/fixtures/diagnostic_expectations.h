@@ -151,8 +151,14 @@
 #define TWX_DIAG_WSYNC_FROZEN_TIMER_BASE_VALUE 0x8fu
 
 /* Audio expectations are source-derived from the authored bus schedule and
- * the model documented in docs/hardware-timing.md. These are raw model levels,
- * not analog output or a hardware capture. */
+ * the documented 456-tick A/B recurrence. Under the documented schedule all
+ * four channel first-high values converge: A at CC 72 latches AUDC0=4 with
+ * AUDF still 0 and B at CC 144 shifts the pulse register, then AUDF 31 latches
+ * at the next A (CC 228) for every channel. The first high sample is CC 11088.
+ * The retargeted mute/restore stores complete at guest clocks 18504 and 19503;
+ * under sample-before-tick a bus write is first visible in the sample with the
+ * same index, so those are also the first affected samples. These are raw model
+ * levels, not analog output or a hardware capture. */
 #define TWX_DIAG_AUDIO_CAPTURE_CLOCKS 15000u
 #define TWX_DIAG_AUDIO_START_ADDRESS 0xf000u
 #define TWX_DIAG_AUDIO_VARIANT_START_ADDRESS 0xf200u
@@ -172,14 +178,34 @@
 #define TWX_DIAG_AUDIO_VARIANT_FIRE_PRESSED_VALUE TWX_DIAG_INPUT_FIRE_PRESSED_BIT
 #define TWX_DIAG_AUDIO_RAW_COLOR 0x1fu
 #define TWX_DIAG_AUDIO_VARIANT_RAW_COLOR 0x37u
-#define TWX_DIAG_AUDIO_BASE_CHANNEL_0_FIRST_HIGH 114u
-#define TWX_DIAG_AUDIO_BASE_CHANNEL_1_FIRST_HIGH 228u
-#define TWX_DIAG_AUDIO_VARIANT_CHANNEL_0_FIRST_HIGH 228u
-#define TWX_DIAG_AUDIO_VARIANT_CHANNEL_1_FIRST_HIGH 342u
+#define TWX_DIAG_AUDIO_BASE_CHANNEL_0_FIRST_HIGH 11088u
+#define TWX_DIAG_AUDIO_BASE_CHANNEL_1_FIRST_HIGH 11088u
+#define TWX_DIAG_AUDIO_VARIANT_CHANNEL_0_FIRST_HIGH 11088u
+#define TWX_DIAG_AUDIO_VARIANT_CHANNEL_1_FIRST_HIGH 11088u
 #define TWX_DIAG_AUDIO_TRANSITION_SPACING 3648u
 #define TWX_DIAG_AUDIO_STEADY_PERIOD 7296u
-#define TWX_DIAG_AUDIO_VOLUME_MUTE_EFFECTIVE 16074u
-#define TWX_DIAG_AUDIO_VOLUME_RESTORE_EFFECTIVE 17100u
+#define TWX_DIAG_AUDIO_VOLUME_MUTE_EFFECTIVE 18504u
+#define TWX_DIAG_AUDIO_VOLUME_RESTORE_EFFECTIVE 19503u
+
+_Static_assert(TWX_DIAG_AUDIO_BASE_CHANNEL_0_FIRST_HIGH ==
+                       TWX_DIAG_AUDIO_BASE_CHANNEL_1_FIRST_HIGH &&
+                   TWX_DIAG_AUDIO_BASE_CHANNEL_1_FIRST_HIGH ==
+                       TWX_DIAG_AUDIO_VARIANT_CHANNEL_0_FIRST_HIGH &&
+                   TWX_DIAG_AUDIO_VARIANT_CHANNEL_0_FIRST_HIGH ==
+                       TWX_DIAG_AUDIO_VARIANT_CHANNEL_1_FIRST_HIGH,
+               "documented zero start converges all channel first-high values");
+_Static_assert(TWX_DIAG_AUDIO_VOLUME_MUTE_EFFECTIVE >=
+                       TWX_DIAG_AUDIO_BASE_CHANNEL_0_FIRST_HIGH +
+                           TWX_DIAG_AUDIO_TRANSITION_SPACING * 2u &&
+                   TWX_DIAG_AUDIO_VOLUME_MUTE_EFFECTIVE <
+                       TWX_DIAG_AUDIO_BASE_CHANNEL_0_FIRST_HIGH +
+                           TWX_DIAG_AUDIO_TRANSITION_SPACING * 3u &&
+                   TWX_DIAG_AUDIO_VOLUME_RESTORE_EFFECTIVE >
+                       TWX_DIAG_AUDIO_VOLUME_MUTE_EFFECTIVE &&
+                   TWX_DIAG_AUDIO_VOLUME_RESTORE_EFFECTIVE <
+                       TWX_DIAG_AUDIO_BASE_CHANNEL_0_FIRST_HIGH +
+                           TWX_DIAG_AUDIO_TRANSITION_SPACING * 3u,
+               "mute/restore samples sit inside the second high half-period");
 
 _Static_assert(TWX_DIAG_AUDIO_MARKER_OFFSET + 1u <=
                        TWX_DIAG_AUDIO_VARIANT_MARKER_OFFSET &&

@@ -27,6 +27,37 @@ static void trace_bus(twx_machine *machine,
 #endif
 }
 
+#ifdef TWX_ENABLE_PC_TRACE
+/* Append one access to the bounded PC ring. Mirrors the caller-owned
+ * diagnostics ring contract (src/diagnostics.c): the record is written at the
+ * head, the head advances modulo capacity, count saturates at capacity, and
+ * overwrites counts each eviction so a full tail is never mistaken for the
+ * whole run. The ring never enters the snapshot wire. */
+static void trace_pc_bus(twx_machine *machine,
+                         uint16_t address,
+                         uint8_t value,
+                         twx_bus_device device,
+                         bool write)
+{
+    twx_pc_trace_record *record =
+        &machine->pc_trace_records[machine->pc_trace_next];
+
+    record->guest_color_clock = machine->guest_color_clock;
+    record->pc = machine->program_counter;
+    record->address = address;
+    record->value = value;
+    record->device = device;
+    record->write = write;
+    machine->pc_trace_next =
+        (machine->pc_trace_next + 1u) % TWX_PC_TRACE_CAPACITY;
+    if (machine->pc_trace_count < TWX_PC_TRACE_CAPACITY) {
+        machine->pc_trace_count++;
+    } else {
+        machine->pc_trace_overwrites++;
+    }
+}
+#endif
+
 static twx_bus_device decode_device(uint16_t address)
 {
     if ((address & 0x1000u) != 0u) {
@@ -80,6 +111,9 @@ uint8_t twx_bus_read(twx_machine *machine, uint16_t address)
         break;
     }
     trace_bus(machine, physical_address, value, device, false);
+#ifdef TWX_ENABLE_PC_TRACE
+    trace_pc_bus(machine, physical_address, value, device, false);
+#endif
     return value;
 }
 
@@ -103,6 +137,9 @@ void twx_bus_write(twx_machine *machine, uint16_t address, uint8_t value)
         break;
     }
     trace_bus(machine, physical_address, value, device, true);
+#ifdef TWX_ENABLE_PC_TRACE
+    trace_pc_bus(machine, physical_address, value, device, true);
+#endif
 }
 
 #ifdef TWX_TEST_TRACE
@@ -125,6 +162,41 @@ bool twx_test_trace_get(const twx_machine *machine,
         return false;
     }
     *record = machine->test_trace_records[index];
+    return true;
+}
+#endif
+
+#ifdef TWX_ENABLE_PC_TRACE
+void twx_pc_trace_clear(twx_machine *machine)
+{
+    machine->pc_trace_next = 0u;
+    machine->pc_trace_count = 0u;
+    machine->pc_trace_overwrites = 0u;
+}
+
+size_t twx_pc_trace_count(const twx_machine *machine)
+{
+    return machine->pc_trace_count;
+}
+
+uint64_t twx_pc_trace_overwrites(const twx_machine *machine)
+{
+    return machine->pc_trace_overwrites;
+}
+
+bool twx_pc_trace_get(const twx_machine *machine,
+                      size_t index,
+                      twx_pc_trace_record *record)
+{
+    size_t physical;
+
+    if (record == NULL || index >= machine->pc_trace_count) {
+        return false;
+    }
+    physical = (machine->pc_trace_next + TWX_PC_TRACE_CAPACITY -
+                machine->pc_trace_count + index) %
+               TWX_PC_TRACE_CAPACITY;
+    *record = machine->pc_trace_records[physical];
     return true;
 }
 #endif

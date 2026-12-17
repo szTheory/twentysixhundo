@@ -70,14 +70,16 @@ F7 resumes only when the saved profile, board, image extent, and cartridge
 content identity match the currently loaded cartridge. The fixed window title
 reports a missing save or a refused resume without showing a path. A refusal
 leaves the current machine, pause state, and picture unchanged, so play can
-continue. New saves use the current 393-byte format-4 snapshot. The host reads
-valid exact format-1 (372-byte), format-2 (374-byte), format-3 (386-byte), and
-format-4 (393-byte) snapshots, with a bounded file read before the native
+continue. New saves use the current 561-byte format-5 snapshot. The host reads
+valid exact format-1 (372-byte), format-2 (374-byte), format-3 (386-byte),
+format-4 (393-byte), and format-5 (561-byte) snapshots, with a bounded file read
+before the native
 decoder checks identity and state fields. The format contracts are documented
 in the [native snapshot format](../../docs/snapshot-format.md),
 [format 2](../../docs/snapshot-format-v2.md),
-[format 3](../../docs/snapshot-format-v3.md), and
-[format 4](../../docs/snapshot-format-v4.md) references; incompatible state
+[format 3](../../docs/snapshot-format-v3.md),
+[format 4](../../docs/snapshot-format-v4.md), and
+[format 5](../../docs/snapshot-format-v5.md) references; incompatible state
 layout or meaning changes require a new format version. The checked file
 backend currently supports POSIX systems and refuses state file operations on
 other platforms.
@@ -125,14 +127,15 @@ integer nearest scaling, a centered 4:3 area and black bars. It adds no overlays
 This approximation is not measured composite/CRT color or original hardware.
 The admitted game's normal single-player source draws the inactive P1 score black-on-black; the host preserves those guest pixels.
 
-Audio is host-side 48 kHz mono native-endian F32. Each guest color clock adds
-528000 integration units; each output box spans39375000 units. Both raw0–15
-channels contribute equally, divided by30. Retained fractional area survives
-chunks. The authored DC filter is `z=x-previous_x+0.995*previous_z`, with output
-`0.5*clamp(z,-1,1)` and zero initial state. This is playback policy, not an
-analog TIA filter. A4096-clock chunk produces at most55 frames in64-frame
-scratch. Pause, focus loss, reboot, replacement and fatal stop clear partial
-audio/filter state and stale stream input; refused replacement retains it.
+Audio is the core-owned band-limited integer output stage: a 64-phase,
+16-tap Q23 resampler with an exact528000/39375000 rational accumulator, a Q30
+high-pass with pole1070934451 and an int16 clamp. The host copies the core
+accessor's int16 mono stream once per advance and scales it to 48 kHz mono
+native-endian F32 with `sample/32768.0f`; no host resampler, filter or second
+conversion path exists. A4096-clock chunk produces at most55 frames in the
+core's1024-sample scratch. Pause, focus loss, reboot, replacement and fatal stop
+clear only the per-call host buffer; the persistent core stage state survives
+them, and refused replacement retains it.
 
 Pacing uses exact nominal39375000/11 guest clocks per second, a retained integer
 remainder, at most four4096-clock advances per event turn and at most2ms requested

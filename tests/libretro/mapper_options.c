@@ -236,7 +236,12 @@ static bool validate_v0(const struct retro_variable *variables)
     if (strcmp(variables[0].value,
             "Cartridge Mapper; unbanked-4k|unbanked-2k|f8-8k|f6-16k|f4-32k") != 0)
         return false;
-    if (variables[1].key != NULL)
+    /* Phase 42 appends the presentation-only twx_palette option after the
+     * mapper. The mapper stays first (the v0 default contract) and the table
+     * terminates after the second entry. */
+    if (variables[1].key == NULL)
+        return false;
+    if (variables[2].key != NULL)
         return false;
     return true;
 }

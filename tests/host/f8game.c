@@ -105,9 +105,9 @@ static bool apply_input(twx_host *h,uint8_t *held,uint8_t next)
 static bool pcm_of(const twx_host *h,float *peak)
 {
     *peak=0;
-    for(size_t i=0;i<h->presentation.pcm_count;++i) {
-        const float v=h->presentation.pcm[i];
-        if(!isfinite(v) || v<-0.5f || v>0.5f) return false;
+    for(size_t i=0;i<h->audio_pcm_count;++i) {
+        const float v=h->audio_float[i];
+        if(!isfinite(v) || v<-1.0f || v>1.0f) return false;
         if(fabsf(v)>*peak) *peak=fabsf(v);
     }
     return true;

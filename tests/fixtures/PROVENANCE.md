@@ -39,8 +39,8 @@ interface is not installed or exported to package consumers.
 | Validation test [`test_fixture_layout_validation.c`](../unit/test_fixture_layout_validation.c) | `c61aac7c16a927b0158c06d89dded6c9c9f29b9e` | `4422a797bee238c51d49792001ba0db51101237f64a2cad01bb31f5f673b2563` |
 
 Phase 1 baseline recipe source revision: `c61aac7c16a927b0158c06d89dded6c9c9f29b9e`; baseline recipe source SHA-256: `df332e1d785b37a2d9b2b025fa2a6d8728712a593bdafa6042785e4d8170ae32`.
-header source revision: `949ddf4a9c2228368abcc8d11e821feec85c1d00`; header source SHA-256: `da29196b29de7ab2b83087f2895f69803d92b217f9428bd92cf2d11d9bef6eb4`.
-test source revision: `c61aac7c16a927b0158c06d89dded6c9c9f29b9e`; test source SHA-256: `d2b6b9010cc597e5ff94e41b9ec71f9d0e76ae1afc8149e074dc7fae5aaa40b4`.
+header source revision: `949ddf4a9c2228368abcc8d11e821feec85c1d00`; header source SHA-256: `ca16dc436f399af1001a82d5f5e716c5e92a75cd6e7de0dce9b8c7c0a2d80d89`.
+test source revision: `c61aac7c16a927b0158c06d89dded6c9c9f29b9e`; test source SHA-256: `c5a319df14161d83f5190019d305aebeb904a9e62a76b0f82807c5908f21d996`.
 
 The boot layout is program `[0,11)` and reset vector `[4092,4094)`; the
 boot-variant layout is program `[64,75)` and reset vector `[4092,4094)`. The
@@ -74,7 +74,7 @@ layout builder, and exposes only the finite variants returned by
 ordered list `boot`, `boot-variant`, `input`, `input-variant`, `console`,
 `console-variant`, `riot-ports`, `riot-ports-variant`, `riot-timer`,
 `riot-timer-variant`, `timed-wsync`, `timed-wsync-variant`, `audio`,
-`audio-variant`, `stack`, `edge`, `object-probe`, `frame-probe`, `audio-probe`, `frame-stall`, `input-probe`, `f8-reset-any`, `f8`, `f6-reset-any`, `f6`, `f4-reset-any`, and `f4`, generates each into a fresh isolated probe directory, checks
+`audio-variant`, `stack`, `edge`, `object-probe`, `frame-probe`, `audio-probe`, `frame-stall`, `input-probe`, `latency-probe`, `f8-reset-any`, `f8`, `f6-reset-any`, `f6`, `f4-reset-any`, and `f4`, generates each into a fresh isolated probe directory, checks
 exact lengths (4096 bytes for the original variants; 8192, 16384 and 32768 bytes
 for the F8, F6 and F4 variants) and recorded source and image identities, and supplies
 the selected paths explicitly to the relocated consumer. The two Phase 1 boot
@@ -149,57 +149,63 @@ alias, port pin and DDR expectations are independently listed in
 `diagnostic_expectations.h`. The recipes and generated images are
 project-authored for local diagnostics; no redistribution right is asserted.
 
-Current recipe source SHA-256: `f00671c1fffe1494f198a50a3f38ccb4bd261f5f8964cd548531f59d1b5f35cd`.
-Current expectation source SHA-256: `884f993b7932929c25521e3c921663e7e5b9c9bfb7dbf33a4d65c277d51f3d71`.
+Current recipe source SHA-256: `8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0`.
+Current expectation source SHA-256: `5b500f6115ef579e0f52af4b03f29d46a1e13b8b6a7828b9965fbd3a37d08dbd`.
 These source digests identify the exact current text and are checked by the
 documentation lane.
 
 | Variant | Recipe source SHA-256 | Generated image SHA-256 |
 |---|---|---|
-| boot | f00671c1fffe1494f198a50a3f38ccb4bd261f5f8964cd548531f59d1b5f35cd | 2da56629c20efecec88758f6dad0a5632f0eccb96d4e5b0852789a6803ac969b |
-| boot-variant | f00671c1fffe1494f198a50a3f38ccb4bd261f5f8964cd548531f59d1b5f35cd | 15bfebb95d36ba38baf5581525724a78dac03e43283c523e66bf3651fdfb1e10 |
-| input | f00671c1fffe1494f198a50a3f38ccb4bd261f5f8964cd548531f59d1b5f35cd | 98bde91e82e75eb77dbb09fee0e3eee0e68a0f8219f260171e1c307f67d66ed3 |
-| input-variant | f00671c1fffe1494f198a50a3f38ccb4bd261f5f8964cd548531f59d1b5f35cd | 3d0199985c15bd4b1a15479787ad89bd4d491608ea3df3f4bbcc0c9032f0e4d9 |
-| console | f00671c1fffe1494f198a50a3f38ccb4bd261f5f8964cd548531f59d1b5f35cd | 04cc237655b8c08e5e55269306e7cb019f35510cc0e4b1d60a1c2e50abc0c488 |
-| console-variant | f00671c1fffe1494f198a50a3f38ccb4bd261f5f8964cd548531f59d1b5f35cd | 8c2205c2c39cf9c676f99f58affd0234c7521dc8023d5b5e200f04ddd706c24e |
-| riot-ports | f00671c1fffe1494f198a50a3f38ccb4bd261f5f8964cd548531f59d1b5f35cd | b0cb7a2f0fc98aca6413306f053952b866f0a7904a5015658b708243f1fd8561 |
-| riot-ports-variant | f00671c1fffe1494f198a50a3f38ccb4bd261f5f8964cd548531f59d1b5f35cd | cd35366abcb75da57e03fb59d7540587a1dd23bd52a01fd5f6611de1977742b5 |
-| riot-timer | f00671c1fffe1494f198a50a3f38ccb4bd261f5f8964cd548531f59d1b5f35cd | 9ecef00d09e2330327e378ed784b40aa740a9b74a58469fdcde064d5937a729a |
-| riot-timer-variant | f00671c1fffe1494f198a50a3f38ccb4bd261f5f8964cd548531f59d1b5f35cd | 0676a7f30fdaa0f802d031b2d50998c32c43f0b2bce235a8506bae113a0ad516 |
-| timed-wsync | f00671c1fffe1494f198a50a3f38ccb4bd261f5f8964cd548531f59d1b5f35cd | ba3552a6ac7ed773625cc5c86cdfbb05e5254c4ad97b31912f5b30073b8d9976 |
-| timed-wsync-variant | f00671c1fffe1494f198a50a3f38ccb4bd261f5f8964cd548531f59d1b5f35cd | 1ddb76a52fb4d848cc667dbeb752be91fe7d655f65522228ae6585d3fef222bb |
-| audio | f00671c1fffe1494f198a50a3f38ccb4bd261f5f8964cd548531f59d1b5f35cd | 414e6e6017dc34a5cecb3ec8f0dc57fa3d6adaba13e729debedf3bacad3097dd |
-| audio-variant | f00671c1fffe1494f198a50a3f38ccb4bd261f5f8964cd548531f59d1b5f35cd | eef326e832ca7486b23d070954d1a5bafc2adb2ea9c220af34c455867cce7eb2 |
-| stack | f00671c1fffe1494f198a50a3f38ccb4bd261f5f8964cd548531f59d1b5f35cd | 73f9dc4b515ae84768259b939954c3fdbf4eacbae9168f1ba19480557b36c7a7 |
-| edge | f00671c1fffe1494f198a50a3f38ccb4bd261f5f8964cd548531f59d1b5f35cd | 5abdf719214b717fadbadfa5c16faf10a9e16c385ef877b562adbe08fcc2c335 |
-| object-probe | f00671c1fffe1494f198a50a3f38ccb4bd261f5f8964cd548531f59d1b5f35cd | d41163ee9288dc18537f2b79292dc9b2272e25a7d3b09c150a21e01bfed7a5c4 |
-| frame-probe | f00671c1fffe1494f198a50a3f38ccb4bd261f5f8964cd548531f59d1b5f35cd | a4d251a61ae679f4c90e57af08428f3b7421f8c621e7ced77053756b32c70ff4 |
-| audio-probe | f00671c1fffe1494f198a50a3f38ccb4bd261f5f8964cd548531f59d1b5f35cd | 9b6e195b56fa80490d16c9960d88c2ad0d3b29e748c656563622240664020f71 |
-| frame-stall | f00671c1fffe1494f198a50a3f38ccb4bd261f5f8964cd548531f59d1b5f35cd | 6bc0b1f292f6721be080c6a3b416c124ddeda632f082039d44004a5b19e34651 |
-| input-probe | f00671c1fffe1494f198a50a3f38ccb4bd261f5f8964cd548531f59d1b5f35cd | 8be1f5adf51f447f84e77a327dc68ae2e3422d9ceb63ff223a3dd19e0267a6ed |
-| f8-reset-any | f00671c1fffe1494f198a50a3f38ccb4bd261f5f8964cd548531f59d1b5f35cd | ea39881d0f1fcafbdf53e476c7e7074018ea2670c42d61b9be597f1f9281b270 |
-| f8 | f00671c1fffe1494f198a50a3f38ccb4bd261f5f8964cd548531f59d1b5f35cd | 896b6e185e9e7ecf5b1c81739ce12f7542922db3ceb4f153339761d953b49600 |
-| f6-reset-any | f00671c1fffe1494f198a50a3f38ccb4bd261f5f8964cd548531f59d1b5f35cd | fa3ba4b6ab3e53d393e77fc39c8a1f6626e6ae7a2ff92d6c1f0b9571f27f496c |
-| f6 | f00671c1fffe1494f198a50a3f38ccb4bd261f5f8964cd548531f59d1b5f35cd | 04123342a97ce0fe75ba997a7e35750beb652a19396ef576c10eb6148b3b06aa |
-| f4-reset-any | f00671c1fffe1494f198a50a3f38ccb4bd261f5f8964cd548531f59d1b5f35cd | d60073be632d018e0519947d8d10f44b3b483ed5711fe66ae1738ad2d7e269ce |
-| f4 | f00671c1fffe1494f198a50a3f38ccb4bd261f5f8964cd548531f59d1b5f35cd | 613b10eb08dbf25068fc295a05b1cfd7e6addbcd22e8b69ba53e70de2cb5080f |
+| boot | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | 2da56629c20efecec88758f6dad0a5632f0eccb96d4e5b0852789a6803ac969b |
+| boot-variant | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | 15bfebb95d36ba38baf5581525724a78dac03e43283c523e66bf3651fdfb1e10 |
+| input | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | 98bde91e82e75eb77dbb09fee0e3eee0e68a0f8219f260171e1c307f67d66ed3 |
+| input-variant | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | 3d0199985c15bd4b1a15479787ad89bd4d491608ea3df3f4bbcc0c9032f0e4d9 |
+| console | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | 04cc237655b8c08e5e55269306e7cb019f35510cc0e4b1d60a1c2e50abc0c488 |
+| console-variant | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | 8c2205c2c39cf9c676f99f58affd0234c7521dc8023d5b5e200f04ddd706c24e |
+| riot-ports | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | b0cb7a2f0fc98aca6413306f053952b866f0a7904a5015658b708243f1fd8561 |
+| riot-ports-variant | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | cd35366abcb75da57e03fb59d7540587a1dd23bd52a01fd5f6611de1977742b5 |
+| riot-timer | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | 9ecef00d09e2330327e378ed784b40aa740a9b74a58469fdcde064d5937a729a |
+| riot-timer-variant | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | 0676a7f30fdaa0f802d031b2d50998c32c43f0b2bce235a8506bae113a0ad516 |
+| timed-wsync | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | ba3552a6ac7ed773625cc5c86cdfbb05e5254c4ad97b31912f5b30073b8d9976 |
+| timed-wsync-variant | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | 1ddb76a52fb4d848cc667dbeb752be91fe7d655f65522228ae6585d3fef222bb |
+| audio | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | e56286f30b64a943619eab034c03972996ba810c41928ed8aebe5f310f821969 |
+| audio-variant | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | e8cff42e5f55b2cafc63ad3785dab6395c8fbfb3198868d13f2b9183a38d5ea3 |
+| stack | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | 73f9dc4b515ae84768259b939954c3fdbf4eacbae9168f1ba19480557b36c7a7 |
+| edge | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | 5abdf719214b717fadbadfa5c16faf10a9e16c385ef877b562adbe08fcc2c335 |
+| object-probe | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | d41163ee9288dc18537f2b79292dc9b2272e25a7d3b09c150a21e01bfed7a5c4 |
+| frame-probe | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | a4d251a61ae679f4c90e57af08428f3b7421f8c621e7ced77053756b32c70ff4 |
+| audio-probe | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | 9b6e195b56fa80490d16c9960d88c2ad0d3b29e748c656563622240664020f71 |
+| frame-stall | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | 6bc0b1f292f6721be080c6a3b416c124ddeda632f082039d44004a5b19e34651 |
+| input-probe | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | 8be1f5adf51f447f84e77a327dc68ae2e3422d9ceb63ff223a3dd19e0267a6ed |
+| latency-probe | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | 0deb2776f5de4895c61e726e2a6a4b067fe021bb729649f3d143395d0ed73bbb |
+| f8-reset-any | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | ea39881d0f1fcafbdf53e476c7e7074018ea2670c42d61b9be597f1f9281b270 |
+| f8 | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | 896b6e185e9e7ecf5b1c81739ce12f7542922db3ceb4f153339761d953b49600 |
+| f6-reset-any | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | fa3ba4b6ab3e53d393e77fc39c8a1f6626e6ae7a2ff92d6c1f0b9571f27f496c |
+| f6 | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | 04123342a97ce0fe75ba997a7e35750beb652a19396ef576c10eb6148b3b06aa |
+| f4-reset-any | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | d60073be632d018e0519947d8d10f44b3b483ed5711fe66ae1738ad2d7e269ce |
+| f4 | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | 613b10eb08dbf25068fc295a05b1cfd7e6addbcd22e8b69ba53e70de2cb5080f |
 
 The `audio` guest resets at `$F000`; `audio-variant` resets at `$F200` and
 uses a different marker, color, and delayed register-write layout. Both
 normally boot, write their marker to a distinct public RIOT RAM result slot,
 then program AUDC=4/AUDF=31/AUDV=15 on both channels. The source schedule and
-first sampled high levels (base: 114/228; variant: 228/342) are derived from
-the reset cycles, exact instruction lengths, each TIA bus-write clock and the
+the documented 456-tick schedule are derived from the reset cycles, exact
+instruction lengths, each TIA bus-write clock and the
 sample-before-TIA-tick-before-CPU-commit policy in `docs/hardware-timing.md`.
+Under the documented zero start all four base/variant channel values converge on
+the same first-high sample at CC 11088, and the enabled-B spacing is 3,648
+clocks at AUDF 31.
 After initial tone setup, each guest reads SWCHA `$0280` and INPT4 `$000C` into
 two more distinct public RAM slots. The expectation checks the full SWCHA byte
 (`$FF` released, `$AF` with up+left) and only the defined INPT4 bit 7
 (`$80` released, `$00` pressed). These fourteen CPU cycles precede the padding
-calculation, which keeps the guest mute write at clock 16002 without shifting
-initial tone edges.
-Channel 0 is muted by a guest AUDV0 write at clock 16002 and restored at 17007;
-the writes become effective at edges 16074 and 17100 while the mode-4 oscillator
-continues. This is the declared deterministic model, not captured hardware
+calculation, which places the later mute/restore stores on the documented
+schedule without shifting the initial tone edges.
+Channel 0 is muted by a guest AUDV0 store completing at guest clock 18504 and
+restored by a store completing at 19503, both inside the second high
+half-period of the AUDF=31 schedule. Under sample-before-tick ordering a store
+bus write is first visible in the sample with the same index, so the first
+affected samples are 18504 and 19503 while the mode-4 oscillator continues. This is the declared deterministic model, not captured hardware
 audio. Source and generated images are original project-authored local
 diagnostic material; redistribution is not granted.
 
@@ -302,10 +308,11 @@ bounded untrusted input to the public API in later lanes.
 
 ## Authored frame guests
 
-Variants `frame-probe`, `audio-probe`, `frame-stall` and `input-probe` are
-generated with `diagnostic_recipe <output-file> <variant>`; they are listed
+Variants `frame-probe`, `audio-probe`, `frame-stall`, `input-probe` and
+`latency-probe` are generated with
+`diagnostic_recipe <output-file> <variant>`; they are listed
 after `object-probe` and before the F-series variants in `--list-variants`. All
-four are project-authored 4 KiB unbanked guests assembled at fixture-build
+five are project-authored 4 KiB unbanked guests assembled at fixture-build
 time from hand-authored bytes; no assembler output, downloaded image or
 emulator capture contributes to any image. Unused bytes are `$EA`, and each
 reset vector `$F000` occupies image offsets `0xFFC-0xFFD`.
@@ -353,6 +360,33 @@ against the authored guest bytes and the published frame. Rights basis:
 original project-authored material; local diagnostic use is based on authorship
 and there is no redistribution grant.
 
+`latency-probe` is generated with
+`diagnostic_recipe <output-file> latency-probe` and is listed immediately after
+`input-probe` in `--list-variants`. It boots at `$F000`. Its setup bytes are
+`LDA #$00; STA VBLANK` (clears the input latch), `LDA #$00; STA $0283` (SWCHB
+DDR inputs), `LDA #$A5; STA $8A` (boot sentinel) and `LDA #$00; STA $8B`
+(frame counter). Its frame loop is three VSYNC lines, the VSYNC-off write, a
+`STA WSYNC` that stalls the CPU to the next raster line, the per-frame sample
+block, thirty-seven VBLANK lines, 192 visible lines and twenty-nine overscan
+lines, then a computed jump back to the VSYNC-on head. The sample block reads
+`SWCHA` `$0280`, `INPT4` `$000C` and `SWCHB` `$0282`, stores `SWCHA` at
+`$80`, packs the seven observed bits into `$83` and increments the frame
+counter at `$8B`; it is 63 CPU cycles, so it fits inside the 228-clock sample
+line. The whole visible region paints `$83` shifted left by one because the
+TIA publishes `COLUBK >> 1`. The `STA WSYNC` is what makes the measurement
+meaningful: without it the sample would share the boundary chunk with the
+VSYNC-off write and would paint a frame published one call later. The image is
+exactly 4096 bytes with SHA-256
+`0deb2776f5de4895c61e726e2a6a4b067fe021bb729649f3d143395d0ed73bbb` (the
+`latency-probe` row above). The independent expectation source is
+[`latency_probe_expectations.h`](latency_probe_expectations.h), hand-derived
+from the authored bytes, the documented active-low switch model and the fixed
+integer palette; it is not hashed here because the documentation gate has no
+read of it, and the `libretro_latency` lane compares each constant against the
+authored guest bytes and the published frame. Rights basis: original
+project-authored material; local diagnostic use is based on authorship and
+there is no redistribution grant.
+
 The expected frame-probe picture is derived independently in
 [`frame_probe_expectations.h`](frame_probe_expectations.h), which stores one row
 of raw seven-bit palette codes, not captured pixels. `COLUPF $3E` has an unused
@@ -370,18 +404,23 @@ playfield model and the fixed palette, never from a screenshot.
 `frame-probe` playfield setup: `LDA #$04; STA AUDC0`, `LDA #$1F; STA AUDF0`
 (divider 31) and `LDA #$0F; STA AUDV0` (volume 15). Each write is five CPU
 cycles, so after the seven-cycle reset the three bus writes complete at clocks
-36, 51 and 66, before the first 114-clock reference edge. At that edge the
-pending values latch and mode 4 toggles high with a zero divider, so the first
-high sample is index 114; with `AUDF` 31 the half period is `32 * 114 = 3,648`
-clocks and the full period is 7,296. The audio expectation is derived
-independently in [`audio_probe_expectations.h`](audio_probe_expectations.h)
-from these authored bytes and the selected raw-audio model in
-[`hardware-timing.md`](../../docs/hardware-timing.md): the 114-clock reference
-phase, the mode-4 divider rule, the `528000/39375000` rational resampler, the
-`0.995` DC blocker and the `0.5` gain. That header stores no PCM values; it
-records the register values, the first edge, the half and full periods and the
-integer cross-checks. A later disagreement is resolved from the authored bytes
-and the documented model, never from captured audio.
+36, 51 and 66, before the first processed A at clock 72; the line-0 A at clock
+0 is skipped by the increment-before-dispatch tick. At `AUDF` 31 the
+compare-first divider matches after 32 A events, which span sixteen lines or
+`16 * 228 = 3,648` color clocks, so the enabled-B spacing is uniform at 3,648
+clocks. The first match is the A at color clock 3,648 and its enabled B is at
+3,680; mode 4's poly4 feedback drives the output high on the fourth enabled B
+at CC 14624, and the first falling edge follows one half period later at CC
+18272. The audio expectation is derived independently in
+[`audio_probe_expectations.h`](audio_probe_expectations.h) from these authored
+bytes and the selected raw-audio model in
+[`hardware-timing.md`](../../docs/hardware-timing.md): the documented 456-tick
+A/B epoch, the compare-first divider, the mode-4 recurrence, the
+`528000/39375000` rational resampler, the `0.995` DC blocker and the `0.5`
+gain. That header stores no PCM values; it records the register values, the
+first high, the half and full periods and the integer cross-checks. A later
+disagreement is resolved from the authored bytes and the documented model,
+never from captured audio.
 
 Rights basis: original project-authored material; local diagnostic use is based
 on authorship and there is no redistribution grant, matching the other
@@ -390,7 +429,7 @@ project-authored variants.
 ## Stack and subroutine guest
 
 Variant `stack` is generated with `diagnostic_recipe <output-file> stack`; it
-is listed before `edge` in `--list-variants`. Recipe source SHA-256: `f00671c1fffe1494f198a50a3f38ccb4bd261f5f8964cd548531f59d1b5f35cd`.
+is listed before `edge` in `--list-variants`. Recipe source SHA-256: `8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0`.
 Generated image SHA-256: `73f9dc4b515ae84768259b939954c3fdbf4eacbae9168f1ba19480557b36c7a7` (the `stack` row of the inventory table above).
 The image is 4096 bytes. The reset vector `$F000` is at image offset `0xFFC`
 and the IRQ/BRK vector `$F200` at offset `0xFFE`; unused bytes are `$EA`.
@@ -437,7 +476,7 @@ patches the entry to a self jump (`ORACLE_MISMATCH: no progress`), and
 ## Edge-opcode guest
 
 Variant `edge` is generated with `diagnostic_recipe <output-file> edge`; it is
-listed after `stack` and before the F-series variants in `--list-variants`. Recipe source SHA-256: `f00671c1fffe1494f198a50a3f38ccb4bd261f5f8964cd548531f59d1b5f35cd`.
+listed after `stack` and before the F-series variants in `--list-variants`. Recipe source SHA-256: `8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0`.
 Generated image SHA-256: `5abdf719214b717fadbadfa5c16faf10a9e16c385ef877b562adbe08fcc2c335` (the `edge` row of the inventory table above).
 The image is 4096 bytes. The reset vector `$F000` is at image offset `0xFFC`;
 unused bytes are `$EA`. Fragments sit at the image offsets matching their CPU
@@ -514,7 +553,7 @@ Variants `f8-reset-any`, `f8`, `f6-reset-any`, `f6`, `f4-reset-any` and `f4`
 are generated with `diagnostic_recipe <output-file> <variant>`; they are the
 last six entries of `--list-variants`, in that order. The F8 images are
 exactly 8192 bytes (two 4096-byte banks), the F6 images 16384 bytes (four
-banks) and the F4 images 32768 bytes (eight banks). Recipe source SHA-256: `f00671c1fffe1494f198a50a3f38ccb4bd261f5f8964cd548531f59d1b5f35cd`. Generated image
+banks) and the F4 images 32768 bytes (eight banks). Recipe source SHA-256: `8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0`. Generated image
 SHA-256 values are the `f8-reset-any` and `f8` rows of the inventory table
 above, together with the four F6 and F4 rows. The F6 and F4 expectations are
 in the same expectation header, each with its own step-by-step derivation
@@ -791,14 +830,24 @@ accepted as evidence.
 ## Negative-control inputs
 
 [`test_negative_controls.c`](../machine/test_negative_controls.c), source
-revision `1369413`, SHA-256
-`8eff217a9b50c966ac9025c7c56d74198d99dcbe93cf75a284f80b949a63b585`, uses
+revision `cc8871d`, SHA-256
+`1c1b1a824305a4a8adffac768165e23eeb27befc103a7445bf461fe728cc6324`, uses
 the authored `boot` image and temporary in-memory mutations. It checks a
 wrong marker and raster oracle, malformed image refusal with preserved
 continuation, an unsupported opcode with truthful prefix, and missing-capture
 refusal. Added child cases identify wrong RAM/raster/audio expectations,
-wrong input and polarity, absent release/output, unsupported content/audio,
-no-sync exhaustion, and distinct harness nonzero/crash outcomes. The adjacent
+wrong input and polarity, absent release/output, the retired audio stop,
+the retired control-12 stop, no-sync exhaustion, and distinct harness
+nonzero/crash outcomes. The
+`wrong-audio` case captures the documented first-high anchor 14,624 and
+requires that sample to be nonzero while the retired 114-clock index stays
+zero. The `audio-stop-retired` case proves a legal AUDC=2 guest reaches its
+3,000-clock budget with a `TWX_STOP_BUDGET_EXHAUSTED` reason, zero diagnostics
+events and no sample beyond the consumed prefix, so the retired audio-domain
+stop cannot fire again. The `title-audio-control-12` case seeds AUDC=$0C at
+volume 8 and requires the same 3,000-clock budget, reason and empty ring with
+no sample past the consumed prefix, so the retired stop cannot recur for
+control 12. The adjacent
 `negative_controls.cmake` runner checks those exact results twice, the
 canonical harness's named non-green controls, and that shell-syntax paths
 remain literal; its traversal control uses only a test-owned sentinel. Those
@@ -929,7 +978,7 @@ pinned listing remains SHA-256
 
 | Project-authored artifact | SHA-256 |
 |---|---|
-| `docs/game2048-replay.md` | `12a5576f33ed0a121950dae9ebfea3c12bf272aea337f9719046c7b26332b0a1` |
+| `docs/game2048-replay.md` | `a7e096ee33005ee79b931db1eb2bd5f16005f2d2707d49f518b11db6cfe085b5` |
 | `scripts/verify-game2048-replay.cmake` | `6a8c3f5b5c3a848f7f100110b6dda74261a2936a0337ff4b08eaa95c90506a14` |
 | `tests/game2048_replay_controls.cmake` | `5a18eae9767f345be0c1c42330978521b2482f4a02774cf562011bae49f52c4d` |
 | `tests/fixtures/game2048_play_expectations.h` | `db4482a86edcc5d7b54ccdd2032a0e1ba377e906eebe269a31861e1362ee647b` |
@@ -976,7 +1025,7 @@ installed consumer runs.
 | Project-authored oracle | SHA-256 | Generated image identities |
 |---|---|---|
 | `tests/machine/test_tia_compositor.c` | `a2c9718d94ff5e4d4a8bb8f768d3033e35c7c86fb8ab4d901da93f34219f7325` | `pf` `b3a81674c55ea4a545d6330f8c8acdfc7482d6f5308963e00c440fb0a218c202`; `players` `7348efd979d65bf7434e484abc8af1f4f26fb0f376a5e86bc093b3ce5a72da41`; `latches` `ac93be2e92e98d174c1ce2d3e76259ca5e1b9af1667ae6be5050debad8897088`; `wrap` `d86d537a11ad1a9ad1dee07a9e60cf1fcd8c2307fcaa5681d4efc7d9534f3555`; `reset` `d3346fe4fa5007fee81187ec10dee3f279c54061791737d8bd025004a9861a6c`; `blank` `941d640d6b0096ff091779f83d94d8aa2b3e76b2d845233f4e1b8819d265bda0` |
-| `tests/machine/test_audio.c` | `0b80c8831b00c6fc51aa57e30b5e9fca2a1e0bc59e5cd0e3b995f726e0005ed9` | Reset-boot images are the project-authored `audio` and `audio-variant` rows in the current recipe inventory above; both remain exact 4096-byte images. |
+| `tests/machine/test_audio.c` | `ce49516575f45f1634ba7282ca1fb0e69526d4ff659b30c8b448cf5c33e801e6` | Reset-boot images are the project-authored `audio` and `audio-variant` rows in the current recipe inventory above; both remain exact 4096-byte images. |
 | `tests/unit/test_game2048_oracle.c` | `9149c8066e730054cc9e9ba97ef571803d6647dd116f81f24e99ca5cc027c8a8` | All rules vectors are in memory; no standalone ROM is written. |
 
 The compositor image digests are regenerated by the `--dump-*` selectors in
@@ -1218,7 +1267,7 @@ hardware facts. The guest uses only the documented 6502 opcode set.
 | `f8game.asm` | `f2a0382b526ad62195d0bb32651f6f9a6e083c44a3ec7e2f523b8546ef1a7fa4` |
 | `regs.h` | `d97a0cc08848c65f9c1a637cb379aabdf4fdb3a75feb013b9fc76e02e88f6316` |
 | `f8game/NOTICE.md` | `99f2f10e51e619a5303261240637a38a2b8fac0a2381398101a70228f64572a9` |
-| `f8game_expectations.h` (hand-derived contract) | `cd6b9ffa174f43e98660bb9a3a2a13dc532774e681d2cd50cea741561856c16f` |
+| `f8game_expectations.h` (hand-derived contract) | `a532269c6468db533e8f4ddb41c040a0bdabd16060763e09013cfa491ae21970` |
 | `f8game_contract.h` | `b2ee0c26e3f3ad287ffdd1be0a3cc8d5844c743372e390e50b56839a724c911a` |
 | `f8game_oracle.h` (independent reference model) | `40a555af5ed81c603ae97709b1f21c026759c0e5a8333a7a2c2332cd9be5b4b1` |
 | DASM source | Version 2.20.18; commit `e629d260b92dd8d2b5c2ff11cbbc6265ebb46946` |
@@ -1373,9 +1422,9 @@ were admitted:
 
 | Independent source | SHA-256 | Purpose |
 |---|---|---|
-| [`route_contract.h`](beacon_relay/route_contract.h) | `5911788a991f54abbcb7f24a7c7cc63d29634c20f65908d77dd21d18e1f3816d` | Hand-authored F6/F4 targets, route, controls, raster/audio anchors |
-| [`route_model.h`](beacon_relay/route_model.h) | `92522fb4e7761fe9e9d0ebded5dd4d3b9a88a2c4e095f2d07a8451a52023135c` | Pure reference state, raster, and digital-audio model |
-| [`test_beacon_relay_model.c`](../unit/test_beacon_relay_model.c) | `5013dd9ccbce9469fbfae74a4bf665fb1bc1301219591b7a71656ba3acc5caf7` | Literal target/marker/state/picture/audio assertions (re-derived under the Phase 21 counter/reset rule) |
+| [`route_contract.h`](beacon_relay/route_contract.h) | `97b1a9b7d0be7c5d5fbad7c9260bef03582752162bd9e16e6fccc19440e01bd7` | Hand-authored F6/F4 targets, route, controls, raster/audio anchors |
+| [`route_model.h`](beacon_relay/route_model.h) | `1e35aafa1e20130077ded21c26f22f9d858ada343ea3f2cebdb01d7ebe56fbc1` | Pure reference state, raster, and schedule-derived digital-audio model |
+| [`test_beacon_relay_model.c`](../unit/test_beacon_relay_model.c) | `46baa76f6dd911fab6f4e154340b9654dc790f88aa270d03ca7fe5a0aa909b20` | Literal target/marker/state/picture/audio assertions (audio re-derived under the Phase 38 456-tick schedule) |
 
 The model is independent of both assembled images and emulator observations.
 The standalone C17 model checks ran before the guest image pins were created;
@@ -1435,17 +1484,23 @@ Moved expectation families, with the old and new literal and the derivation:
 | Beacon active readout slash | slash at x 78-80 | slash at x 76-78 | The one-pixel ball slash is armed by RESBL at W+4 instead of the earlier bounded W+6, so it sits two pixels left and overlaps the numerator's last column; the test's hand-authored readout rows were recomposed. |
 | Beacon route runner flag | rejects any HBLANK in the crop | allows HBLANK at x 0-7 | The documented comb flags clocks 68-75; the pixel oracle still requires black there. |
 
-The route model SHA-256 was refreshed to
-`92522fb4e7761fe9e9d0ebded5dd4d3b9a88a2c4e095f2d07a8451a52023135c`; the
-admission manifest was refreshed to
-`db34aefb4877e647bd35c8659cfd670d16cabda61a9ca8b733e6f737361487bc`. The
-`tia_compositor` source SHA is recorded by the test's own
-`TWX_COMPOSITOR_SOURCE_SHA256` build definition. No route or compositor literal
-was tuned to observed output; each was derived from the documented counter,
-reset and HMOVE rule and the recipe's own writes.
+**Phase 38 documented-audio re-derivation.** Phase 38 replaces the retired
+uniform-114 digital-audio half of the route model with the documented 456-tick
+horizontal epoch (A at color clocks 0/72, B at 32/144). The beacon kernel's
+per-frame AUDC0=4/AUDF0=0 writes make every A match and every following B
+enabled; mode 4 then leaves the cue high on the B144->B32 half of each line,
+wrapping the line boundary: [144,228) and [0,32). The model and its
+first-collection anchors are hand-derived from that schedule and the authored
+kernel write clocks, not sampled from a guest. The route model SHA-256 is now
+`1e35aafa1e20130077ded21c26f22f9d858ada343ea3f2cebdb01d7ebe56fbc1` and the
+admission manifest is
+`5d303c5cee809b20ff4eaff090b59830855c56866c198c44b54111256bdf3829`; the
+Phase 21 raster and compositor literals above are unchanged by this plan. No
+route or compositor literal was tuned to observed output; each was derived from
+the documented counter, reset and HMOVE rule and the recipe's own writes.
 
 The admission manifest [`admission.cmake`](beacon_relay/admission.cmake),
-SHA-256 `db34aefb4877e647bd35c8659cfd670d16cabda61a9ca8b733e6f737361487bc`,
+SHA-256 `5d303c5cee809b20ff4eaff090b59830855c56866c198c44b54111256bdf3829`,
 binds those files and outputs. Supporting inputs are [`NOTICE.md`](beacon_relay/NOTICE.md)
 (SHA-256 `940cbf18cfdf5d07e7e0d073cbf6fc5153896e7b4ee66669a5637f5e5dd86939`),
 [`provision-dasm.cmake`](../../scripts/provision-dasm.cmake) (SHA-256
@@ -1668,6 +1723,95 @@ Local use of this project-authored test material is based on project
 authorship, and no redistribution grant is asserted for the source or any
 generated bytes.
 
+## Phase 37 snapshot format 5
+
+Phase 37 extends the fixed snapshot wire to format 5 at 561 bytes (a 64-byte
+header and a 497-byte payload). Bytes 0-392 retain the format-4 prefix verbatim,
+including the legacy per-channel audio block at offsets 268 and 280 and the
+114-period reference phase at offset 302. Format 5 appends a 12-byte
+per-channel audio generator group at bytes 393-404 (divider count, noise
+register, pulse register and three canonical latches per channel) and a
+156-byte output-stage group at bytes 405-560 (`resample_phase`, sixteen `int64`
+filter-history slots, two `int64` DC-blocker words, `preclamp_peak` and
+`preclamp_clip_count`). The format-4 prefix is carried rather than reseeded.
+
+Formats 1-4 seed both appended groups at their documented all-zero reset
+values, and the seed is observable through a format-5 re-encode. The format-5
+golden records and the per-field mutant expectations are project-authored and
+hand-derived from the documented wire contract, not captured emulator output.
+No new fixture image or third-party bytes are added by this phase; the existing
+snapshot-continuation guest gains only a cut selection and new save extent, not
+new program bytes. Local use of this project-authored test material is based on
+project authorship, and no redistribution grant is asserted for the source or
+any generated bytes.
+
+## Phase 38 documented TIA audio generator
+
+Phase 38 replaces the four-mode, 114-clock reference-edge audio generator with
+the documented 16-control model. The generator now dispatches from the
+serialized horizontal clock on the documented 456-master-tick epoch, with phase
+A at color clocks 0 and 72 and phase B at 32 and 144, and runs the documented
+poly5/poly4 recurrence for every AUDC value. AUDC and AUDF latch at the A phase
+while AUDV takes effect immediately; the level is the volume scaled by the pulse
+register's top bit, so mode 0 or zero volume is silent. The audio-domain
+unsupported stop is retired: a legal AUDC value never stops execution, and
+`unsupported_execution` remains for CPU faults. The format-5 wire is unchanged
+at 561 bytes and the existing Group A bytes are populated; no snapshot offset or
+width moved.
+
+The 16-row zero-start table in
+[`tia_audio_scenarios.h`](tia_audio_scenarios.h) is transcribed from the AUDC
+table in the [Stella Programmer's Guide (1979), p. 43](https://www.ataricompendium.com/archives/documents/tech_docs/2600_Stella_Guide_12-3-79_reformatted.pdf)
+and the documented 456-tick recurrence, not generated from the implementation or
+a captured trace. The independent model in
+[`tia_audio_model.h`](tia_audio_model.h) is header-only, includes no project
+header, and uses a right-shift register representation with the output at bit 0;
+it is frozen by SHA-256 and its independence from `src/` is checked. The
+authored color-clock anchors in [`tia_audio_anchors.h`](tia_audio_anchors.h) and
+the driver [`test_tia_audio_model.c`](../machine/test_tia_audio_model.c) encode
+the same documented schedule.
+
+| Project-authored artifact | SHA-256 |
+|---|---|
+| `tests/fixtures/tia_audio_model.h` | `7d33aba9c5964ac6c45ff360838c1c629e45ba086d7b61905586b602135b7d0c` |
+| `tests/fixtures/tia_audio_scenarios.h` | `6a7502400ebbf60f5a8204ac11c39a4105709c127804b5c8d505847976bf288b` |
+| `tests/fixtures/tia_audio_anchors.h` | `4c61a6d04d7af2c07f387ceb93b6140e09318728adf35ece30d860a43fa73b20` |
+| `tests/machine/test_tia_audio_model.c` | `e212afda01c4d3f59a3f5cacce0db5d86616dddec69aa77097f231ab30fd81ed` |
+
+Rights basis: original project-authored material; local diagnostic use is based
+on authorship and there is no redistribution grant. The cited manual is a
+technical reference only; its text and images are not embedded, and no
+third-party bytes, cartridge content or private path is recorded here.
+
+## Phase 39 band-limited output stage coefficients
+
+The core output stage freezes a 64-phase, 16-tap Q23 Kaiser-beta8 kernel in
+`src/audio_output.c` (4,096 bytes as 64 rows of 16 little-endian int32 cells).
+For phase `p = 0..63` and tap `j = 0..15`, each cell is the integral of
+`sinc(x) * I0(8 * sqrt(1 - (x / 7.5)^2)) / I0(8)` over
+`[j - 7 - p/64 - 0.5, j - 7 - p/64 + 0.5]` intersected with `[-7.5, 7.5]`, with
+`sinc(0) = 1`. The table was regenerated locally from that recipe with
+composite Simpson quadrature; the 128-, 256- and 512-subdivision results round
+identically. Each cell is rounded with `floor(area * 8,388,608 + 0.5)`, then tap
+7 is corrected for `p < 32` and tap 8 otherwise so every row sums exactly to
+8,388,608 (Q23). The runtime row interpolation applies the same exact row-sum
+correction.
+
+The canonical little-endian int32 byte stream of the frozen table has SHA-256
+`8fdfc75effc7565eff4996b71ad966f4c0d327909ede230d052dc58bc239d66e`. The
+`audio_output_coefficients` lane recomputes that digest from the compiled table
+and checks every frozen and runtime row sum. The independently regenerated
+kernel in the Beacon Relay cue model reproduces all 1,024 cells from the same
+recipe, so the table is pinned by two independent local derivations.
+
+Rights basis: the table and the generator description are original
+project-authored material; no third-party table bytes were copied. The
+published fingerprint of a sibling emulator's audio design note is cited as a
+cross-check only: the regenerated table matches it, and that agreement is
+recorded rather than used as the source of the bytes. Local diagnostic use is
+based on authorship; no redistribution grant is asserted, and no third-party
+bytes, cartridge content or private path is recorded here.
+
 ## missingno self-test cross-check fixture
 
 The [missingno VCS test suite](https://github.com/ajoneil/missingno-vcs-tests)
@@ -1712,7 +1856,7 @@ until reviewed and recorded here.
 
 This is the single public ledger for every TIA object expectation that the v0.6
 model moved or deliberately retained, covering Phase 20, Phase 21, Phase 22,
-Phase 23 and Phase 24. No value below was copied from emulator output; every
+Phase 23, Phase 24 and the Phase 38 audio generator. No value below was copied from emulator output; every
 value was derived from the frozen model, the admitted ROM write schedule and
 the cited public source, so this ledger was never derived from emulator output.
 The Phase 20-23 records above remain the detailed narrative; this section
@@ -1736,7 +1880,9 @@ consolidates their rows and adds the Phase 24 entries.
 | 21 | 39-lane HBLANK groups G1-G6 (`tests/consumer`, `tests/host`, `tests/perf`) | HBLANK iff h < 68 | HBLANK iff h < blank_end (68 normal, 76 combed) | The admitted 2048 kernel's two early `sta HMOVE` sites at $FBD2 (visible lines 40 and 144) and $FCAC (line 54) extend those lines to 76; all other lines stay 68. Groups: G1 natural/lifecycle/play controls, G2 attained/no-moves/lifecycle, G3 all five game2048 lanes unchanged, G4 the 18 Beacon native lanes, G5 the 15 SDL3 lanes, G6 `installed_sdl3_perf_controls`. | 39 lanes re-derived |
 | 22 | G1 2048 consumer, G2 2048 perf, G3 Beacon compositor, G4 Beacon route, G5 SDL3 presentation, G6 snapshot continuation | unchanged | unchanged | The documented priority tiers and fifteen per-color-clock latches retain every literal: `SetScoreColor` loads one register into both halves, the Beacon terminal kernel shares one color, the presentation layer maps color codes, and format 4 seeds the documented defaults. | `APPLIED_LITERALS_MATCH` |
 | 23 | Format-4 snapshot record | format 3, 386 bytes | format 4, 393 bytes | The seven appended bytes carry the player new graphics latches, ball enable latches, 16-bit collision mask and transient comb; the golden records are hand-derived from the wire contract. | none moved |
+| 37 | Format-5 snapshot record | format 4, 393 bytes | format 5, 561 bytes | The 168 appended bytes carry the per-channel audio generator state and the output-stage accumulator, filter history, DC-blocker memory, peak and clip count; the golden records and mutant expectations are hand-derived from the wire contract. | none moved |
 | 24 | Object-probe and SDL3 object-picture expectations | absent | authored literal tables | The probe RAM and raw A/V anchors and the host picture rows were authored from the frozen model and cited sources before any run; the missingno RAM cross-check cannot move them. | authored, not moved |
+| 38 | TIA audio generator (`src/tia.c`, `src/machine.c`, `src/snapshot.c`) | 114-clock reference edge, modes 0/1/4/8, audio stop | 456-tick A/B epoch, all 16 controls, no audio stop | The documented 456-master-tick horizontal epoch (A at color clocks 0/72, B at 32/144) and the documented poly5/poly4 recurrence for every AUDC value; the audio-domain unsupported stop is retired. No snapshot offset or width moved; the format-5 wire is unchanged and the Group A bytes are populated. | `APPLIED_LITERALS_MATCH` |
 
 Phase 22's six rows all record `APPLIED_LITERALS_MATCH`: the independent review
 re-derived each group and then compared each applied literal with the reviewed

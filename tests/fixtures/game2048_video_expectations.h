@@ -30,18 +30,21 @@ static const uint8_t TWX_GAME2048_DIGIT_ROWS[2][5] = {
 static const unsigned TWX_GAME2048_TILE_H[4] = {117,133,149,165};
 static const unsigned TWX_GAME2048_DIGIT_H[6] = {121,129,137,145,153,161};
 
-/* Source TurnNoiseSetup path, counted from final SWCHA read (no page-cross
- * branch on these paths): Right prefix89 + checks240 + advances321 +
- * push149 + noise18 =817 CPU cycles to AUDC; AUDF follows5 cycles later.
- * Up prefix75 + checks245 + advances321 + pushes39+233 + noise19 =932.
- * AUDF90 masks to26. Both stores precede the same next114-CC reference edge.
- * Mode1 seed output is this literal15-bit cycle (LSB output before shift).
- * Mode4 retains waveform/divider; transitions continue every27*114=3078CC.
- * On G2..G12 and G15..G25, timer-to-AUDV costs65 CPU cycles: VBLANK5,
- * no-spawn8, RNG5, unchanged switches15, released fire15, animation17.
- * Timer is8382CC before visible release: AUDV write=visible-8187CC;
- * next reference edge latches AnimationCounter>>2 before its decrement.
- */
+/* Authored write schedule for the independent tia_audio_model replay, derived
+ * from the pinned source listing (no output-derived phase). TurnNoiseSetup's
+ * Right path takes817CPU cycles from the final SWCHA read to AUDC0: prefix89
+ * + checks240 + advances321 + push149 + noise18. AUDF0 follows5CPU cycles
+ * later;90 masks to26. The Up path takes932 cycles and writes AUDC0=4; AUDF0
+ * stays26. Under the documented 456-tick epoch, AUDC/AUDF latch at the next A
+ * phase (color clocks0/72) while AUDV takes effect immediately, and the
+ * documented poly4/poly9 recurrences run from the zero start. On G2..G12 and
+ * G15..G25 the timer-to-AUDV cost is63CPU cycles (VBLANK5, no-spawn8, RNG5,
+ * unchanged switches15, released fire13 with zero-page INPT4/INPT5, animation
+ * 17); the timer is8382CC before visible release, so AUDV0=visible-8193CC with
+ * value AnimationCounter>>2. The consumer replays these clocks through
+ * twx_audio_model_write/tick/level; no expected sample is emulator output.
+ * POLY4_BITS is retained only as the synthetic source signal for the SDL3 PCM
+ * conversion lane; no title oracle reads it. */
 #define TWX_GAME2048_SHIFT_AUDC_CC (TWX_GAME2048_G01_SWCHA_START_CC + UINT64_C(2451))
 #define TWX_GAME2048_MERGE_AUDC_CC (TWX_GAME2048_G14_SWCHA_START_CC + UINT64_C(2796))
 static const uint8_t TWX_GAME2048_POLY4_BITS[15] =

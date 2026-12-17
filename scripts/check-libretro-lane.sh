@@ -178,10 +178,16 @@ release)
         -DTWX_BEACON_F4_IMAGE="$f4_image"
     cmake --build "$build" --target \
         twx_libretro twx_libretro_dlopen_lifecycle twx_libretro_mapper_options \
+        twx_libretro_palette_option \
         twx_libretro_video_frame twx_libretro_video_fallback \
-        twx_libretro_audio_frame twx_libretro_audio_lifecycle \
+        twx_libretro_title_control_12 \
+        twx_libretro_audio_frame twx_libretro_audio_parity \
+        twx_libretro_audio_lifecycle \
+        twx_libretro_savestate \
+        twx_libretro_runahead \
         twx_libretro_input_contract \
         twx_libretro_input_reset \
+        twx_libretro_latency \
         twx_libretro_beacon_route \
         fixture_layout_validation
 
@@ -209,10 +215,16 @@ sanitized)
         -DTWX_BEACON_F4_IMAGE="$f4_image"
     cmake --build "$build" --target \
         twx_libretro twx_libretro_dlopen_lifecycle twx_libretro_mapper_options \
+        twx_libretro_palette_option \
         twx_libretro_video_frame twx_libretro_video_fallback \
-        twx_libretro_audio_frame twx_libretro_audio_lifecycle \
+        twx_libretro_title_control_12 \
+        twx_libretro_audio_frame twx_libretro_audio_parity \
+        twx_libretro_audio_lifecycle \
+        twx_libretro_savestate \
+        twx_libretro_runahead \
         twx_libretro_input_contract \
         twx_libretro_input_reset \
+        twx_libretro_latency \
         twx_libretro_beacon_route \
         fixture_layout_validation
 

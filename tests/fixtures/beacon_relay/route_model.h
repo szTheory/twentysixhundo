@@ -218,14 +218,41 @@ static inline uint8_t twx_beacon_audio_register_at(const twx_beacon_state *state
     return 0;
 }
 
+/* Digital-audio reference for the Beacon Relay cue, derived from the
+ * documented 456-tick horizontal epoch and the authored kernel schedule.
+ *
+ * The kernel writes AUDC0=4 and AUDF0=0 every frame before the cue, and AUDV0
+ * is 8 only while the six-frame cue is active. AUDF=0 matches at every A
+ * phase, so every following B phase is enabled and mode 4 shifts the pulse
+ * register at each B. Before the first AUDC0=4 latch the control is 0, which
+ * also shifts the pulse register with an input of 1, so the register is all
+ * ones when the first latch arrives. The first AUDC0=4/AUDF0=0 writes complete
+ * on line 26 at h=33 (the kernel body runs on line 22 and the Logic call spans
+ * to line 25), so the first A-phase latch is that line's h=72 A. From all ones
+ * the mode-4 output settles to high on the B144->B32 half of each line, so the
+ * high interval wraps the line boundary: [144,228) and [0,32). Lines 26-27 are
+ * the settling transient and the steady state is exact from line 28. A frame
+ * has 524 B events, so the phase repeats every frame and the level is a pure
+ * function of the absolute clock.
+ *
+ * No sample here is captured from the emulator or copied from the retired
+ * uniform-114 reference edge. */
 static inline uint8_t twx_beacon_audio_at(const twx_beacon_state *state,
                                          uint64_t absolute_guest_clock,
                                          uint8_t channel)
 {
+    const uint64_t line =
+        absolute_guest_clock / TWX_BEACON_CLOCKS_PER_LINE;
+    const unsigned h =
+        (unsigned)(absolute_guest_clock % TWX_BEACON_CLOCKS_PER_LINE);
     if (channel != 0 || state == NULL || state->cue_frames == 0) {
         return 0;
     }
-    return ((absolute_guest_clock / TWX_BEACON_AUDIO_DIVIDER_CC) & 1u) != 0
+    if (line < TWX_BEACON_AUDIO_FIRST_HIGH_LINE) {
+        return 0;
+    }
+    return (h >= TWX_BEACON_AUDIO_HIGH_START ||
+            h < TWX_BEACON_AUDIO_HIGH_END)
                ? TWX_BEACON_AUDV0_CUE : 0;
 }
 

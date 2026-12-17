@@ -13,9 +13,9 @@
  * retro_load_game. Only the post-load diagnostic is counted.
  *
  * A live lockstep reference runs the same machine, fixture, all-zero input and
- * 4096-clock chunks through its own twx_presentation_consume. It proves the
- * actual trigger is the presentation's no-sync bound at or before chunk 18,
- * not the 32-chunk outer safety cap. The "unbounded" control models a harness
+ * 228-clock chunks through its own twx_presentation_consume. It proves the
+ * actual trigger is the presentation's no-sync bound at or before chunk 321,
+ * not the 352-chunk outer safety cap. The "unbounded" control models a harness
  * loop that ignores the consume refusal and shows it would advance far past
  * both the cap and 72,960 clocks, while the real adapter stays bounded. */
 
@@ -46,8 +46,9 @@
 
 /* The refusal lands on the first chunk whose cumulative clocks exceed the
  * bound; derive that 1-based chunk index from the pinned bound and the adapter
- * chunk rather than hardcoding it. */
-#define TWX_NO_SYNC_MAX_CHUNKS ((TWX_NO_SYNC_BOUND + TWX_CHUNK - 1u) / TWX_CHUNK)
+ * chunk rather than hardcoding it. At 228 clocks the bound is reached exactly
+ * at chunk 320, so the refusal fires on chunk 321. */
+#define TWX_NO_SYNC_MAX_CHUNKS ((TWX_NO_SYNC_BOUND / TWX_CHUNK) + 1u)
 
 /* The diagnostic is capped at the adapter's message capacity. */
 #define TWX_DIAGNOSTIC_CAPACITY TWX_LIBRETRO_MESSAGE_CAPACITY
@@ -61,11 +62,12 @@
 
 /* A harness-authored guest that qualifies VSYNC falls but never completes a
  * 160x192 frame: three VSYNC-high lines followed by twenty-seven low lines,
- * then repeat. The 27-line low interval keeps the cycle longer than one
- * 4096-clock chunk, so each call observes at most one new native boundary and
- * the two-call sequence is deterministic. The image is built in harness memory
- * rather than admitted as a fixture asset because it exists only to exercise
- * the adapter's documented native-boundary difference invariant. */
+ * then repeat. One 228-clock chunk spans at most one raster line, which is
+ * shorter than the guest's 27-line low interval, so each call ends at one
+ * native boundary and the two-call sequence stays deterministic. The image is
+ * built in harness memory rather than admitted as a fixture asset because it
+ * exists only to exercise the adapter's documented native-boundary difference
+ * invariant. */
 static const uint8_t sync_no_frame_program[] = {
     0xa9u, 0x02u, 0x85u, 0x00u, /* LDA #$02; STA VSYNC (high) */
     0xa2u, 0x03u,              /* LDX #$03 */
@@ -123,7 +125,7 @@ static void reference_close(twx_fallback_reference *ref)
     ref->machine = NULL;
 }
 
-/* Advance the reference by one 4096-clock chunk and feed the raw span to its
+/* Advance the reference by one 228-clock chunk and feed the raw span to its
  * own presentation. Returns false when the presentation refuses the span. */
 static bool reference_chunk(twx_fallback_reference *ref)
 {
@@ -497,7 +499,7 @@ static int run_fallback_lane(const char *path, twx_fallback_measure *measure,
     }
 
     /* The live reference proves the presentation's no-sync refusal is the
-     * trigger, at or before chunk 18, and never the 32-chunk cap. */
+     * trigger, at or before chunk 321, and never the 352-chunk cap. */
     reference_open(&ref, image, sizeof image);
     reference_advance_until_refusal(&ref);
     twx_harness_require(ref.refused,
@@ -506,7 +508,7 @@ static int run_fallback_lane(const char *path, twx_fallback_measure *measure,
                         ref.stop_chunk <= TWX_NO_SYNC_MAX_CHUNKS,
         "the reference refusal was not at or before the derived no-sync chunk");
     twx_harness_require(ref.stop_chunk < TWX_MAX_CHUNKS,
-        "the reference reached the 32-chunk cap instead of the no-sync refusal");
+        "the reference reached the 352-chunk cap instead of the no-sync refusal");
     twx_harness_require(ref.presentation.frames == 0u,
         "the reference published a frame for a never-VSYNC guest");
     twx_harness_require(ref.native_boundaries == 0u,
@@ -559,7 +561,7 @@ static int run_fallback_lane(const char *path, twx_fallback_measure *measure,
 /* ------------------------------------------------------------------------- */
 
 /* A model loop that ignores the consume refusal keeps advancing past both the
- * 32-chunk budget and the 72,960-clock no-sync bound. The real adapter must
+ * 352-chunk budget and the 72,960-clock no-sync bound. The real adapter must
  * stay bounded; a model that also stops is a control failure. */
 static int run_control_unbounded(const char *path)
 {

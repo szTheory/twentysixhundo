@@ -49,8 +49,9 @@ static const twx_profile_info diagnostic_profile = {
     1u,
     TWX_MAX_ADVANCE_COLOR_CLOCKS,
     "NTSC TIA color-clock model; cartridge board is selected separately by "
-    "load_cartridge; selected raw audio supports mode 4 plus silent mode-0 "
-    "startup",
+    "load_cartridge; both profiles run the "
+    "documented 16-control TIA audio generator; "
+    "this profile's verified claim is mode 4 plus silent mode 0",
     "228 clocks per line; 68 blank and 160 picture clocks; raw seven-bit "
     "background color code with separate HBLANK, VBLANK, and VSYNC flags",
     "Counts a VSYNC falling edge only after at least three complete lines "
@@ -71,8 +72,9 @@ static const twx_profile_info ntsc_color_profile = {
     1u,
     TWX_MAX_ADVANCE_COLOR_CLOCKS,
     "NTSC TIA color-clock model; cartridge board is selected separately by "
-    "load_cartridge; selected raw audio supports modes 1, 4, and 8 with "
-    "all-ones poly4/poly9 seeds plus silent mode-0 startup",
+    "load_cartridge; both profiles run the "
+    "documented 16-control TIA audio generator; legacy poly4/poly9 seeds "
+    "remain deterministic compatibility state",
     "228 clocks per line; 68 blank and 160 picture clocks; raw seven-bit "
     "winning playfield/player/background compositor color code with separate "
     "HBLANK, VBLANK, and VSYNC flags",
@@ -220,7 +222,14 @@ twx_status twx_machine_advance(twx_machine *machine,
     const uint32_t accepted_channels =
         (uint32_t)TWX_CAPTURE_VIDEO | (uint32_t)TWX_CAPTURE_AUDIO;
 
-    if (machine == NULL || input == NULL || output == NULL || result == NULL) {
+    if (machine == NULL) {
+        return TWX_INVALID_ARGUMENT;
+    }
+    /* Every refusal below must leave no PCM readable: the accessor documents
+     * the samples produced by the most recent advance, and this call did not
+     * advance. */
+    machine->audio_pcm_count = 0u;
+    if (input == NULL || output == NULL || result == NULL) {
         return TWX_INVALID_ARGUMENT;
     }
     if (color_clock_budget == 0u) {
@@ -269,6 +278,37 @@ twx_status twx_machine_read_riot_ram(const twx_machine *machine,
     return TWX_OK;
 }
 
+twx_status twx_machine_audio_read(const twx_machine *machine,
+                                  int16_t *out,
+                                  size_t capacity,
+                                  size_t *written,
+                                  twx_audio_output_info *info)
+{
+    size_t count;
+
+    /* The header promises a non-null `written` is zeroed before validation,
+     * including when the machine or destination is null. */
+    if (written != NULL) {
+        *written = 0u;
+    }
+    if (machine == NULL || out == NULL || written == NULL) {
+        return TWX_INVALID_ARGUMENT;
+    }
+    count = machine->audio_pcm_count;
+    if (capacity < count) {
+        return TWX_OUTPUT_TOO_SMALL;
+    }
+    if (count != 0u) {
+        memcpy(out, machine->audio_pcm, count * sizeof(int16_t));
+    }
+    *written = count;
+    if (info != NULL) {
+        info->preclamp_peak = machine->audio_output.preclamp_peak;
+        info->preclamp_clip_count = machine->audio_output.preclamp_clip_count;
+    }
+    return TWX_OK;
+}
+
 static twx_status snapshot_status_to_public(twx_snapshot_result result)
 {
     switch (result) {
@@ -293,7 +333,7 @@ twx_status twx_machine_snapshot_size(const twx_machine *machine,
     if (!machine->cartridge_loaded) {
         return TWX_NO_CARTRIDGE;
     }
-    *out_size = (size_t)TWX_SNAPSHOT_V4_SIZE;
+    *out_size = (size_t)TWX_SNAPSHOT_V5_SIZE;
     return TWX_OK;
 }
 
@@ -311,13 +351,13 @@ twx_status twx_machine_save_snapshot(const twx_machine *machine,
     if (!machine->cartridge_loaded) {
         return TWX_NO_CARTRIDGE;
     }
-    if (capacity < (size_t)TWX_SNAPSHOT_V4_SIZE) {
+    if (capacity < (size_t)TWX_SNAPSHOT_V5_SIZE) {
         return TWX_OUTPUT_TOO_SMALL;
     }
     if (!twx_snapshot_encode(machine, out)) {
         return TWX_INVALID_SNAPSHOT;
     }
-    *written = (size_t)TWX_SNAPSHOT_V4_SIZE;
+    *written = (size_t)TWX_SNAPSHOT_V5_SIZE;
     return TWX_OK;
 }
 

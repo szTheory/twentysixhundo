@@ -194,15 +194,15 @@ at least three complete horizontal lines were high. Color returns the selected
 compositor's winning seven-bit playfield/player/background code and counts a
 VSYNC falling edge after three consecutive high h=0 samples within one
 uninterrupted pulse. Neither observer defines a fixed frame duration or produces
-a complete framebuffer. The Diagnostic profile's
-raw-audio model supports mode 4 with four-bit volume and five-bit frequency
-plus silent mode-0/zero-volume startup. The Color profile also supports modes
-1 and 8, with per-channel poly4/poly9 seeds `0x0f`/`0x1ff`. Their 114-clock
-reference phase, divider, restart state, register latch edge, polynomial
-recurrences, and sample order are deterministic model policy, not a claim of
-hardware accuracy. Other audio controls stop guest execution at the next
-reference edge and return the valid captured prefix. Video-only samples keep
-both audio fields zero.
+a complete framebuffer. The documented 16-control TIA audio generator runs on
+both profiles. AUDC and AUDF latch at the documented A phase while AUDV takes
+effect immediately; mode 0 is silent at any volume and volume 0 mutes any mode.
+A legal AUDC value never stops execution, and `TWX_STOP_UNSUPPORTED_EXECUTION`
+remains reserved for CPU faults. The generator state, the A/B epoch, the
+restart policy and the sample order are deterministic model policy, not a claim
+of hardware accuracy. Video-only samples keep both audio fields zero. The
+band-limited output stage consumes those per-color-clock levels; the produced
+int16 PCM is read through `twx_machine_audio_read` (below).
 
 For Color video capture, `color_code` is the selected digital TIA compositor's
 raw winning seven-bit code; it is not RGB, a palette-converted pixel, or a
@@ -338,6 +338,10 @@ The public record fields and constants are:
   `audio_channel_1`. Video flag bits are `TWX_VIDEO_HBLANK` (`1 << 0`),
   `TWX_VIDEO_VBLANK` (`1 << 1`), and `TWX_VIDEO_VSYNC` (`1 << 2`). Channel
   request bits are `TWX_CAPTURE_VIDEO` (`1`) and `TWX_CAPTURE_AUDIO` (`2`).
+- `twx_audio_output_info`: `preclamp_peak`, the running maximum pre-clamp
+  magnitude since machine reset, and `preclamp_clip_count`, the running count
+  of samples clamped to int16. Both are the persistent format-5 Group B
+  counters.
 - `twx_output_buffers`: caller-owned `samples`, capacity in color clocks, and
   the requested channel mask.
 - `twx_advance_result`: requested clocks, consumed clocks, guest clock after
@@ -361,6 +365,7 @@ The public record fields and constants are:
 | `twx_machine_reset(machine)` | Retains the cartridge and applies the deterministic profile reset policy. | Null gives `TWX_INVALID_ARGUMENT`; absent cartridge gives `TWX_NO_CARTRIDGE` and leaves the machine unchanged. |
 | `twx_machine_advance(machine, input, budget, output, result)` | Consumes the exact positive budget up to 65,536 clocks, or returns a truthful prefix if guest execution reaches an unsupported opcode. | See the advance rules below. Every refused call preserves machine state, `result`, and caller sample bytes. |
 | `twx_machine_read_riot_ram(machine, offset, out, count)` | Copies a read-only range of the 128-byte RIOT RAM without bus side effects. | Null machine, nonzero count with null output, or an out-of-range span gives `TWX_INVALID_ARGUMENT` before copying. A refused read leaves the destination unchanged. Count zero accepts offsets 0–128 and a null output. |
+| `twx_machine_audio_read(machine, out, capacity, written, info)` | Copies the mono int16 PCM produced by the most recent advance and reports the two persistent pre-clamp counters; it never advances, resets or allocates. | Null machine, `out` or `written` gives `TWX_INVALID_ARGUMENT`. A capacity below the produced count gives `TWX_OUTPUT_TOO_SMALL` and leaves `out` unchanged. Before any advance the produced count is zero, so the call returns `TWX_OK` with `written = 0`. |
 | `twx_diagnostics_init(diagnostics, events, capacity)` | Validates a caller-owned record and event array, clears the ring, records the capacity and sets the ownership canary. | Null record, null events or zero capacity gives `TWX_INVALID_ARGUMENT` and leaves the record unchanged. No core allocation. |
 | `twx_machine_set_diagnostics(machine, diagnostics)` | Attaches a caller-owned record to the machine; a null pointer detaches. The machine retains only the pointer and never allocates or copies the ring. | A null machine has no effect. The event array and record must outlive the attachment. |
 | `twx_diagnostics_count(diagnostics)` | Returns the retained event count, `min(total appended, capacity)`. | A null record returns zero. |
@@ -369,6 +374,33 @@ The public record fields and constants are:
 | `twx_diagnostics_corrupt(diagnostics)` | Returns true when the record is null, already flagged corrupt, or its ownership canary no longer matches the value stored by init. | A null record returns true. |
 | `twx_diagnostics_get_event(diagnostics, index, out)` | Copies retained event `index`, where 0 is the oldest retained event. | Null argument, out-of-range index or corrupt record gives `TWX_INVALID_ARGUMENT` and leaves `out` unchanged. |
 | `twx_diagnostics_first_fault(diagnostics, out)` | Copies the first-fault record, including its `present` flag, captured once per initialized record (until the caller re-initializes it). | Null argument or corrupt record gives `TWX_INVALID_ARGUMENT` and leaves `out` unchanged. |
+
+## Band-limited int16 audio accessor
+
+`twx_machine_audio_read` is an additive layout-1 accessor for the core-owned
+band-limited output stage. It copies the mono int16 PCM produced by the most
+recent `twx_machine_advance` call into caller-owned storage; it never advances,
+resets or reallocates the stage. The stream is the same integer source both
+hosts consume: the SDL3 host scales each sample once with `sample / 32768.0f`
+into its float32 device buffer, and the libretro adapter duplicates each sample
+into the left and right channels of one interleaved stereo batch. No host
+resamples, filters or keeps a second PCM path.
+
+`twx_audio_output_info` carries `preclamp_peak`, the running maximum pre-clamp
+magnitude since machine reset, and `preclamp_clip_count`, the running count of
+samples whose pre-clamp magnitude exceeded the int16 range. Both are the
+persistent format-5 Group B counters; the accessor reports them only after a
+successful call, and `info` may be NULL.
+
+A null machine, null `out` or null `written` gives `TWX_INVALID_ARGUMENT`. A
+capacity below the produced count gives `TWX_OUTPUT_TOO_SMALL` and leaves the
+destination bytes unchanged. Before any advance the produced count is zero, so
+the call returns `TWX_OK` with `written = 0`; a zero-count call performs no
+advance and no allocation. On success exactly the produced prefix is copied,
+`written` receives that count, and bytes after the prefix are unchanged.
+`written` must not overlap the destination span. `TWX_API_VERSION` stays `1u`,
+so this is a new symbol and record only; existing enumerators and records keep
+their layout and numeric values.
 
 ## First-fault diagnostics
 
@@ -416,45 +448,53 @@ The native API supports the full two-profile by five-board matrix: both
 explicit; the core does not infer it from image size. This is ten supported
 profile/board combinations.
 
-`twx_machine_snapshot_size` reports exactly 393 bytes for a loaded machine.
-`twx_machine_save_snapshot` writes one format-4 record of that extent into
+`twx_machine_snapshot_size` reports exactly 561 bytes for a loaded machine.
+`twx_machine_save_snapshot` writes one format-5 record of that extent into
 caller-owned storage. On refusal it sets `written` to zero and leaves the
 destination bytes unchanged. `twx_machine_restore_snapshot` accepts exact
-format-1, format-2, format-3, and format-4 records only when their profile,
+format-1, format-2, format-3, format-4, and format-5 records only when their
+profile,
 board, image extent, and SHA-256 digest match the currently loaded cartridge.
 It validates the whole candidate before applying any state; malformed,
 unsupported-version, wrong-identity, truncated, or oversized input leaves the
 complete live machine unchanged.
 
 The saved payload captures mutable guest continuation state: CPU microstate,
-RIOT RAM/ports/timer, TIA and audio generator phases, each player's in-flight
+RIOT RAM/ports/timer, TIA and audio generator phases, the per-channel audio
+generator counters and latches, each player's in-flight
 new/old graphics latches, both missiles' and the ball's counter/HMOVE state and
 new/old enable latches, the fifteen collision latches, the transient HBLANK
-comb, active bank, guest clock and divider, frame-observer state, and the seven
+comb, the core-owned output-stage resample accumulator, filter history, and
+DC-blocker state, active bank, guest clock and divider, frame-observer state,
+and the seven
 logical input levels. It does not contain cartridge ROM, pointers or
 C padding, test tracing, caller buffers, host clocks, physical keys, SDL
 devices, queued audio, or presentation pixels. The exact field order, ranges,
-and identity encoding are in the [format-4 specification](snapshot-format-v4.md).
+and identity encoding are in the [format-5 specification](snapshot-format-v5.md).
 
 Format 2 added captured player graphics latches; format 3 adds missile and
 ball counter and pending-motion state; format 4 adds the player new/old
 graphics latches, the ball new/old enable latches, the fifteen collision
-latches, and the transient HBLANK comb. Format-1 restores seed missing player
+latches, and the transient HBLANK comb; format 5 adds the per-channel TIA audio
+generator state and the core-owned output-stage state. Format-1 restores seed
+missing player
 latches from the selected GRP or delayed-graphics source; format-1 and
-format-2 restores initialize the newer missile/ball state to reset values; and
+format-2 restores initialize the newer missile/ball state to reset values;
 formats 1-3 restore seed the format-4 fields they do not carry (ball enables
-from ENABL, collision mask all clear, comb `68`) by the documented rules.
-New saves always use format 4. See the
+from ENABL, collision mask all clear, comb `68`) by the documented rules; and
+formats 1-4 restore seed both format-5 groups at their all-zero reset values.
+New saves always use format 5. See the
 [format-1 specification](snapshot-format.md),
 [format-2 specification](snapshot-format-v2.md),
-[format-3 specification](snapshot-format-v3.md), and
-[format-4 specification](snapshot-format-v4.md).
+[format-3 specification](snapshot-format-v3.md),
+[format-4 specification](snapshot-format-v4.md), and
+[format-5 specification](snapshot-format-v5.md).
 
 Every release that advertises snapshot format 1 reads valid matching
 format-1 states. A stored-state meaning change requires a new format version.
 This does not promise the same gameplay across emulator builds,
 cross-emulator interchange, migration, or continued support for v1 in every
-future release. There is no integrity checksum: none of the four formats carries a checksum. The cartridge SHA-256 digest binds state to already loaded
+future release. There is no integrity checksum: none of the five formats carries a checksum. The cartridge SHA-256 digest binds state to already loaded
 content and does not authenticate the snapshot or make its fields trustworthy.
 
 All five current cartridge board descriptions report zero cartridge RAM. A

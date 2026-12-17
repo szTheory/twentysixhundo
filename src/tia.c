@@ -13,11 +13,13 @@
 #define VSYNC_MASK 0x02u
 #define VSYNC_REQUIRED_COMPLETE_LINES 3u
 #define VSYNC_REQUIRED_COLOR_LINE_STARTS 3u
+/* The 114-clock reference phase is maintained format-4 compatibility state. It
+ * is never the generator timing source: the documented generator dispatches
+ * from the serialized horizontal clock (A at 0/72, B at 32/144). */
 #define AUDIO_REFERENCE_PERIOD 114u
-#define AUDIO_MODE_SILENT 0u
-#define AUDIO_MODE_POLY4 1u
-#define AUDIO_MODE_PURE_TONE 4u
-#define AUDIO_MODE_POLY9 8u
+#define AUDIO_DIVIDER_MASK 31u
+#define AUDIO_NOISE_MASK 31u
+#define AUDIO_PULSE_MASK 15u
 
 /* One visible line is 160 object-counter clocks. Kept local to this file;
  * the public NTSC shape constant is TWX_COLOR_CLOCKS_PER_LINE. */
@@ -80,26 +82,118 @@ static void object_reset_phase(uint8_t *phase, uint16_t clock, uint8_t start)
     *phase = (uint8_t)value;
 }
 
-static bool audio_poly4_tick(twx_tia_audio_channel *channel)
+/* Documented AUDC-selected pulse gate captured at phase A. L = AUDC & 3:
+ * 1 for L 0/1, the N==8/N==24 decode for L 2, and N4 for L 3. */
+static bool audio_gate(uint8_t control, uint8_t noise)
 {
-    const uint8_t output = (uint8_t)(channel->poly4_state & 1u);
-    const uint16_t feedback =
-        (uint16_t)(((channel->poly4_state >> 1u) ^ channel->poly4_state) & 1u);
+    const unsigned int l = (unsigned int)(control & 3u);
 
-    channel->poly4_state =
-        (uint16_t)((channel->poly4_state >> 1u) | (feedback << 3u));
-    return output != 0u;
+    if (l <= 1u) {
+        return true;
+    }
+    if (l == 2u) {
+        return noise == 8u || noise == 24u;
+    }
+    return ((noise >> 4u) & 1u) != 0u;
 }
 
-static bool audio_poly9_tick(twx_tia_audio_channel *channel)
+/* Documented noise-register input selected at an enabled phase B from the
+ * pre-shift N and P. */
+static uint8_t audio_noise_input(uint8_t control, uint8_t noise, uint8_t pulse)
 {
-    const uint8_t output = (uint8_t)(channel->poly9_state & 1u);
-    const uint16_t feedback =
-        (uint16_t)(((channel->poly9_state >> 4u) ^ channel->poly9_state) & 1u);
+    const unsigned int l = (unsigned int)(control & 3u);
+    const unsigned int n4 = (unsigned int)((noise >> 4u) & 1u);
+    const unsigned int n2 = (unsigned int)((noise >> 2u) & 1u);
+    const unsigned int p3 = (unsigned int)((pulse >> 3u) & 1u);
+    unsigned int value;
 
-    channel->poly9_state =
-        (uint16_t)((channel->poly9_state >> 1u) | (feedback << 8u));
-    return output != 0u;
+    if (control == 0u) {
+        return 1u;
+    }
+    value = n4 ^ (l != 0u ? n2 : p3);
+    if (noise == 0u && (l != 0u || pulse == 0u)) {
+        value |= 1u;
+    }
+    return (uint8_t)(value & 1u);
+}
+
+/* Documented pulse-register input selected at an enabled phase B from the
+ * pre-shift N and P. H = AUDC >> 2. */
+static uint8_t audio_pulse_input(uint8_t control, uint8_t noise, uint8_t pulse)
+{
+    unsigned int h;
+
+    if (control == 0u) {
+        return 1u;
+    }
+    h = (unsigned int)(control >> 2u);
+    if (h == 0u) {
+        const unsigned int p2 = (unsigned int)((pulse >> 2u) & 1u);
+        const unsigned int p3 = (unsigned int)((pulse >> 3u) & 1u);
+
+        return (uint8_t)((p2 ^ p3) | (pulse == 0u ? 1u : 0u));
+    }
+    if (h == 1u) {
+        return (uint8_t)(((unsigned int)(pulse & 1u) ^ 1u) & 1u);
+    }
+    if (h == 2u) {
+        return (uint8_t)((noise >> 4u) & 1u);
+    }
+    /* H 3: P & 7 in {0,1,2,3,5}. */
+    return (uint8_t)(((pulse & 7u) <= 3u || (pulse & 7u) == 5u) ? 1u : 0u);
+}
+
+/* Phase A: latch AUDC/AUDF (AUDV is mirrored for the format-4 wire but read
+ * live for the level), run the compare-first divider, and capture the gate from
+ * the pre-shift registers. Equality clears the counter and enables the
+ * following B; it never defers. */
+static void audio_phase_a(twx_tia_audio_channel *channel)
+{
+    bool match;
+
+    channel->effective_control = channel->pending_control;
+    channel->effective_frequency = channel->pending_frequency;
+    channel->effective_volume = channel->pending_volume;
+    match = channel->divider_count == channel->effective_frequency;
+    channel->divider_preres = channel->divider_res;
+    if (match) {
+        channel->divider_count = 0u;
+        channel->divider_res = 1u;
+    } else {
+        channel->divider_count =
+            (uint8_t)((channel->divider_count + 1u) & AUDIO_DIVIDER_MASK);
+        channel->divider_res = 0u;
+    }
+    channel->audc_latch =
+        audio_gate(channel->effective_control, channel->noise_register) ? 1u
+                                                                        : 0u;
+}
+
+/* Phase B: when the divider reset latch is set, compute both inputs from the
+ * pre-shift registers before either shift, then advance the noise register and
+ * the gated pulse register. */
+static void audio_phase_b(twx_tia_audio_channel *channel)
+{
+    uint8_t noise_input;
+    uint8_t pulse_input;
+
+    if (channel->divider_res == 0u) {
+        return;
+    }
+    noise_input = audio_noise_input(channel->effective_control,
+                                    channel->noise_register,
+                                    channel->pulse_register);
+    pulse_input = audio_pulse_input(channel->effective_control,
+                                    channel->noise_register,
+                                    channel->pulse_register);
+    channel->noise_register =
+        (uint8_t)(((channel->noise_register << 1u) | noise_input) &
+                  AUDIO_NOISE_MASK);
+    if (channel->audc_latch != 0u) {
+        channel->pulse_register =
+            (uint8_t)(((channel->pulse_register << 1u) | pulse_input) &
+                      AUDIO_PULSE_MASK);
+    }
 }
 
 static bool player_pixel(const twx_machine *machine, size_t player_index)
@@ -527,51 +621,24 @@ static void twx_tia_audio_tick(twx_machine *machine)
 {
     size_t channel_index;
 
+    /* Keep the format-4 reference phase advancing on every color clock with no
+     * early return, so tia_audio_reference_phase == guest_color_clock % 114
+     * continues to hold. It is compatibility state, not generator timing. */
     machine->tia_audio_reference_phase++;
-    if (machine->tia_audio_reference_phase < AUDIO_REFERENCE_PERIOD) {
-        return;
+    if (machine->tia_audio_reference_phase >= AUDIO_REFERENCE_PERIOD) {
+        machine->tia_audio_reference_phase = 0u;
     }
-    machine->tia_audio_reference_phase = 0u;
 
-    for (channel_index = 0u; channel_index < 2u; channel_index++) {
-        twx_tia_audio_channel *channel =
-            &machine->tia_audio_channels[channel_index];
-
-        channel->effective_control = channel->pending_control;
-        channel->effective_frequency = channel->pending_frequency;
-        channel->effective_volume = channel->pending_volume;
-    }
-    for (channel_index = 0u; channel_index < 2u; channel_index++) {
-        twx_tia_audio_channel *channel =
-            &machine->tia_audio_channels[channel_index];
-
-        if (channel->effective_control == AUDIO_MODE_PURE_TONE) {
-            if (channel->divider == 0u) {
-                channel->waveform = !channel->waveform;
-                channel->divider = channel->effective_frequency;
-            } else {
-                channel->divider--;
-            }
-        } else if (machine->profile_id == TWX_PROFILE_NTSC_COLOR &&
-                   (channel->effective_control == AUDIO_MODE_POLY4 ||
-                    channel->effective_control == AUDIO_MODE_POLY9)) {
-            if (channel->divider == 0u) {
-                channel->waveform =
-                    channel->effective_control == AUDIO_MODE_POLY4
-                        ? audio_poly4_tick(channel)
-                        : audio_poly9_tick(channel);
-                channel->divider = channel->effective_frequency;
-            } else {
-                channel->divider--;
-            }
-        } else if (channel->effective_volume != 0u) {
-            /* A zero volume mutes the channel regardless of its control, as
-             * documented. Any other sequence at nonzero volume is deliberately
-             * unsupported. The scheduler observes this latch immediately after
-             * this TIA edge. */
-            twx_diagnostics_capture_stop(machine, TWX_DIAG_DOMAIN_AUDIO,
-                                         TWX_STOP_UNSUPPORTED_EXECUTION);
-            machine->unsupported_execution = true;
+    /* The documented 456-master-tick epoch maps to the serialized color clock:
+     * A at 0 and 72, B at 32 and 144. Both channels run every event. */
+    if (machine->horizontal_clock == 0u || machine->horizontal_clock == 72u) {
+        for (channel_index = 0u; channel_index < 2u; channel_index++) {
+            audio_phase_a(&machine->tia_audio_channels[channel_index]);
+        }
+    } else if (machine->horizontal_clock == 32u ||
+               machine->horizontal_clock == 144u) {
+        for (channel_index = 0u; channel_index < 2u; channel_index++) {
+            audio_phase_b(&machine->tia_audio_channels[channel_index]);
         }
     }
 }

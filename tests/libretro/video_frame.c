@@ -13,7 +13,7 @@
  * single-sample audio callback is never used.
  *
  * A live lockstep reference runs the same machine, fixture, all-zero input and
- * 4096-by-32 chunk loop through its own twx_presentation_consume. The module
+ * 228-by-352 chunk loop through its own twx_presentation_consume. The module
  * frame is compared with the reference by FNV-1a 64, so the picture is proven
  * against an independent computation, never a stored golden. Three named
  * controls reject a partial frame, a two-frame-per-call model and a wrong
@@ -67,7 +67,7 @@ static void reference_destroy(twx_reference *ref)
     ref->machine = NULL;
 }
 
-/* Advance the reference by one 4096-clock chunk and feed the raw span to its
+/* Advance the reference by one 228-clock chunk and feed the raw span to its
  * own presentation. This mirrors the adapter loop's per-chunk work. */
 static void reference_chunk(twx_reference *ref)
 {
@@ -263,9 +263,11 @@ static int run_lane(const char *path, twx_lane_capture *cap, bool announce)
         av.geometry.base_width == 160u && av.geometry.base_height == 192u &&
         av.geometry.max_width == 160u && av.geometry.max_height == 192u,
         "av_info geometry is not 160x192 base and max");
-    twx_harness_require(av.geometry.aspect_ratio == 4.0f / 3.0f,
+    twx_harness_require(av.geometry.aspect_ratio ==
+            (float)TWX_DISPLAY_ASPECT_NUM / (float)TWX_DISPLAY_ASPECT_DEN,
         "av_info aspect ratio is not 4:3");
-    twx_harness_require(av.timing.fps == 59.922743,
+    twx_harness_require(av.timing.fps ==
+            (double)TWX_NTSC_FRAME_RATE_NUM / (double)TWX_NTSC_FRAME_RATE_DEN,
         "av_info fps is not 59.922743");
     twx_harness_require(av.timing.sample_rate == 48000.0,
         "av_info sample rate is not 48000 Hz");
@@ -685,7 +687,7 @@ static int run_control_partial(const char *path)
 }
 
 /* After the first publication, a reference loop that ignores the early stop
- * publishes at least two frames within the full 32-chunk budget. The real
+ * publishes at least two frames within two 320-line frame budgets. The real
  * adapter's corresponding call must still have emitted exactly one video
  * callback, so the early stop (not the cap) is what bounds publication. */
 static int run_control_two_frames(const char *path)
@@ -714,14 +716,14 @@ static int run_control_two_frames(const char *path)
                 "the reference never published a first frame");
     }
     before = ref.presentation.frames;
-    for (chunk = 0; chunk < TWX_MAX_CHUNKS; ++chunk)
+    for (chunk = 0; chunk < 2u * 320u; ++chunk)
         reference_chunk(&ref);
     after = ref.presentation.frames;
     reference_destroy(&ref);
 
     if (after - before < 2u) {
         (void)fprintf(stderr,
-            "LIBRETRO_HARNESS_MISMATCH: the reference published fewer than two frames in a full 32-chunk budget\n");
+            "LIBRETRO_HARNESS_MISMATCH: the reference published fewer than two frames in two 320-line frame budgets\n");
         return 1;
     }
     (void)printf("LIBRETRO_VIDEO_FRAME_TWO_FRAMES_PASS\n");

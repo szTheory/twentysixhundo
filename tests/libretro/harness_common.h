@@ -161,6 +161,13 @@ extern const char *twx_harness_option_mapper;
  * the adapter's post-load mapper-change check never fires in a route lane. */
 extern bool twx_harness_option_update;
 
+/* The scripted answer for RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT. A real
+ * frontend may omit the callback; a false presence makes the adapter see the
+ * query fail and treat the context as NORMAL. When present, the value is
+ * returned through the environment data pointer. */
+extern bool twx_harness_savestate_context_present;
+extern unsigned twx_harness_savestate_context;
+
 /* Open the real module with RTLD_NOW | RTLD_LOCAL and resolve all 25 names.
  * Returns 0 on success; prints LIBRETRO_HARNESS_MISMATCH and returns 1 on the
  * first missing symbol or dlopen failure. */

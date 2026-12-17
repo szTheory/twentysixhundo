@@ -8,11 +8,7 @@ enum {
     UNBANKED_ROM_SIZE = 4096,
     DIAGNOSTIC_RING_CAPACITY = 4,
     FAULT_ADVANCE_BUDGET = 228,
-    SNAPSHOT_SIZE = 393,
-    /* Mirrors AUDIO_REFERENCE_PERIOD in src/tia.c: the audio seam evaluates
-     * its channels every 114 color clocks. */
-    AUDIO_REFERENCE_PERIOD = 114,
-    AUDIO_FETCH_SETUP_CLOCKS = 128
+    SNAPSHOT_SIZE = 561
 };
 
 /* Project-authored diagnostic guests assembled from documented 6507
@@ -27,12 +23,12 @@ static void build_unsupported_opcode(uint8_t image[UNBANKED_ROM_SIZE])
     image[0xffdu] = 0xf0u;
 }
 
-/* LDA #$01; STA $15 selects unsupported AUDC0 mode 1, then the guest loops.
- * The TIA audio seam stops on its next reference edge. */
+/* LDA #$01; STA $15 selects legal AUDC0 mode 1, then the guest loops. The
+ * retired audio stop must not latch on any legal control. */
 static void build_unsupported_audio(uint8_t image[UNBANKED_ROM_SIZE])
 {
     static const uint8_t program[] = {
-        0xa9u, 0x08u,       /* LDA #$08: nonzero volume keeps the stop path */
+        0xa9u, 0x08u,       /* LDA #$08: nonzero volume */
         0x85u, 0x19u,       /* STA $19 */
         0xa9u, 0x01u,       /* LDA #$01 */
         0x85u, 0x15u,       /* STA $15 */
@@ -86,14 +82,6 @@ static bool advance_machine(twx_machine *machine, twx_advance_result *result)
 
     return twx_machine_advance(machine, &input, FAULT_ADVANCE_BUDGET, &output,
                                result) == TWX_OK;
-}
-
-static bool advance_one_clock(twx_machine *machine, twx_advance_result *result)
-{
-    const twx_input input = {0};
-    twx_output_buffers output = {NULL, 0u, 0u};
-
-    return twx_machine_advance(machine, &input, 1u, &output, result) == TWX_OK;
 }
 
 static bool advance_capture(twx_machine *machine,
@@ -219,10 +207,9 @@ static int run_wrong_stop_site(void)
     twx_machine_destroy(machine);
     machine = NULL;
 
-    /* The TIA audio site records domain AUDIO and leaves the live CPU stage
-     * untouched. The three defensive execute/reset CPU defaults are
-     * unreachable from a valid image, so their capture calls stay adjacent to
-     * the assignments and are covered by this ordering proof. */
+    /* The audio-domain unsupported stop is retired. The same legal-control
+     * guest advances to its budget with no diagnostics event and no CPU stop.
+     * TWX_DIAG_DOMAIN_AUDIO stays in the public enum for ABI compatibility. */
     build_unsupported_audio(image);
     if (!begin_machine(&machine, image, sizeof(image)) ||
         twx_diagnostics_init(&ring, events, DIAGNOSTIC_RING_CAPACITY) !=
@@ -232,66 +219,11 @@ static int run_wrong_stop_site(void)
     }
     twx_machine_set_diagnostics(machine, &ring);
     if (!advance_machine(machine, &result) ||
-        result.stop_reason != TWX_STOP_UNSUPPORTED_EXECUTION ||
-        twx_diagnostics_first_fault(&ring, &fault) != TWX_OK ||
-        fault.domain != TWX_DIAG_DOMAIN_AUDIO ||
-        fault.stop_reason != TWX_STOP_UNSUPPORTED_EXECUTION ||
+        result.stop_reason != TWX_STOP_BUDGET_EXHAUSTED ||
+        twx_diagnostics_sequence(&ring) != 0u ||
         machine->cpu_stage == TWX_CPU_STOPPED) {
-        (void)printf("# DIAGNOSTICS_WRONG_STOP_SITE_FAIL audio\n");
+        (void)printf("# DIAGNOSTICS_WRONG_STOP_SITE_FAIL audio_retired\n");
         goto cleanup;
-    }
-
-    /* An AUDIO fault that lands in the CPU FETCH interval records the current
-     * program counter and last fetched opcode, not program_counter - 1. */
-    twx_machine_set_diagnostics(machine, NULL);
-    twx_machine_destroy(machine);
-    machine = NULL;
-    if (!begin_machine(&machine, image, sizeof(image)) ||
-        twx_diagnostics_init(&ring, events, DIAGNOSTIC_RING_CAPACITY) !=
-            TWX_OK) {
-        (void)printf("# DIAGNOSTICS_WRONG_STOP_SITE_FAIL audio_fetch_setup\n");
-        goto cleanup;
-    }
-    twx_machine_set_diagnostics(machine, &ring);
-    {
-        unsigned clocks = 0u;
-        bool ready = false;
-
-        while (clocks < (unsigned)AUDIO_FETCH_SETUP_CLOCKS) {
-            /* Hold the reference edge off until the guest has selected the
-             * unsupported mode and the CPU sits between instructions. */
-            machine->tia_audio_reference_phase = 0u;
-            if (!advance_one_clock(machine, &result)) {
-                break;
-            }
-            ++clocks;
-            if (machine->tia_audio_channels[0].pending_control != 0u &&
-                machine->cpu_stage == TWX_CPU_FETCH &&
-                machine->program_counter == 0xf008u) {
-                ready = true;
-                break;
-            }
-        }
-        if (!ready) {
-            (void)printf("# DIAGNOSTICS_WRONG_STOP_SITE_FAIL audio_fetch_ready\n");
-            goto cleanup;
-        }
-        machine->tia_audio_reference_phase =
-            (uint8_t)(AUDIO_REFERENCE_PERIOD - 1);
-        if (!advance_one_clock(machine, &result) ||
-            result.stop_reason != TWX_STOP_UNSUPPORTED_EXECUTION ||
-            twx_diagnostics_first_fault(&ring, &fault) != TWX_OK ||
-            fault.domain != TWX_DIAG_DOMAIN_AUDIO ||
-            fault.stage != TWX_DIAG_STAGE_FETCH ||
-            fault.pc != machine->program_counter ||
-            fault.opcode != machine->opcode) {
-            (void)printf("# DIAGNOSTICS_WRONG_STOP_SITE_FAIL audio_fetch "
-                         "pc=%04x expected=%04x opcode=%02x expected=%02x\n",
-                         (unsigned)fault.pc,
-                         (unsigned)machine->program_counter,
-                         (unsigned)fault.opcode, (unsigned)machine->opcode);
-            goto cleanup;
-        }
     }
 
     (void)printf("DIAGNOSTICS_WRONG_STOP_SITE_PASS fetch_stage=%u "
@@ -936,7 +868,7 @@ static int run_snapshot_isolation(void)
 
     if (twx_machine_snapshot_size(source, &size) != TWX_OK ||
         size != (size_t)SNAPSHOT_SIZE ||
-        TWX_SNAPSHOT_FORMAT_VERSION != 4u) {
+        TWX_SNAPSHOT_FORMAT_VERSION != 5u) {
         (void)printf("# DIAGNOSTICS_SNAPSHOT_ISOLATION_FAIL size\n");
         goto cleanup;
     }
@@ -1128,7 +1060,7 @@ static int run_api_layout(void)
     memcpy(before, &ring, sizeof(before));
 
     if (TWX_API_VERSION != 1u ||
-        TWX_SNAPSHOT_FORMAT_VERSION != 4u ||
+        TWX_SNAPSHOT_FORMAT_VERSION != 5u ||
         TWX_STOP_BUDGET_EXHAUSTED != 0 ||
         TWX_STOP_UNSUPPORTED_EXECUTION != 1 ||
         TWX_STOP_GUEST_FAULT != 2 ||

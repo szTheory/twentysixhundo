@@ -443,6 +443,65 @@ set_tests_properties(tia_object_model_independence PROPERTIES
   FAIL_REGULAR_EXPRESSION "TIA_OBJECT_MODEL_INDEPENDENCE_FAIL"
 )
 
+add_executable(tia_audio_model machine/test_tia_audio_model.c)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/machine/test_tia_audio_model.c"
+  "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/tia_audio_model.h"
+  "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/tia_audio_anchors.h"
+  "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/tia_audio_scenarios.h"
+)
+set_target_properties(tia_audio_model PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO
+)
+target_include_directories(tia_audio_model PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+)
+file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/tia_audio_model.h"
+  TWX_TIA_AUDIO_MODEL_SHA256)
+file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/tia_audio_anchors.h"
+  TWX_TIA_AUDIO_ANCHORS_SHA256)
+file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/tia_audio_scenarios.h"
+  TWX_TIA_AUDIO_SCENARIOS_SHA256)
+target_compile_definitions(tia_audio_model PRIVATE
+  TWX_TIA_AUDIO_MODEL_SHA256="${TWX_TIA_AUDIO_MODEL_SHA256}"
+  TWX_TIA_AUDIO_ANCHORS_SHA256="${TWX_TIA_AUDIO_ANCHORS_SHA256}"
+  TWX_TIA_AUDIO_SCENARIOS_SHA256="${TWX_TIA_AUDIO_SCENARIOS_SHA256}"
+)
+twx_enable_test_sanitizers(tia_audio_model)
+if(UNIX)
+  target_link_libraries(tia_audio_model PRIVATE m)
+endif()
+add_test(NAME tia_audio_model_freeze
+  COMMAND "${CMAKE_COMMAND}"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/tia_audio_model_freeze.cmake")
+set_tests_properties(tia_audio_model_freeze PROPERTIES TIMEOUT 5)
+add_test(NAME tia_audio_model COMMAND tia_audio_model)
+set_tests_properties(tia_audio_model PROPERTIES
+  TIMEOUT 10
+  PASS_REGULAR_EXPRESSION "TIA_AUDIO_MODEL_PASS"
+  FAIL_REGULAR_EXPRESSION "TIA_AUDIO_MODEL_FAIL|ORACLE_MISMATCH"
+  DEPENDS tia_audio_model_freeze
+)
+add_test(NAME tia_audio_model_controls COMMAND tia_audio_model --controls)
+set_tests_properties(tia_audio_model_controls PROPERTIES
+  TIMEOUT 10
+  PASS_REGULAR_EXPRESSION "TIA_AUDIO_MODEL_CONTROLS_PASS"
+  FAIL_REGULAR_EXPRESSION "CONTROL_ACCEPTED"
+  DEPENDS tia_audio_model_freeze
+)
+add_test(NAME tia_audio_model_independence
+  COMMAND "${CMAKE_COMMAND}"
+    "-DTWX_TIA_AUDIO_BASELINE=4c3806021b8d38d26bb0f2729df4324aaf8be6ae"
+    "-DTWX_TIA_AUDIO_MODEL_COMMIT=d5b8c5720a8cda1fa974bc0c50587dca01e5fd74"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/tia_audio_model_independence.cmake")
+set_tests_properties(tia_audio_model_independence PROPERTIES
+  TIMEOUT 10
+  PASS_REGULAR_EXPRESSION "TIA_AUDIO_MODEL_INDEPENDENCE_PASS"
+  FAIL_REGULAR_EXPRESSION "TIA_AUDIO_MODEL_INDEPENDENCE_FAIL"
+)
+
 add_executable(tia_object_compositor machine/test_tia_object_compositor.c)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   "${CMAKE_CURRENT_SOURCE_DIR}/machine/test_tia_object_compositor.c"
@@ -654,6 +713,71 @@ target_link_libraries(sync_bounds PRIVATE twentysixhundo::core)
 twx_enable_test_sanitizers(sync_bounds)
 add_test(NAME sync_bounds COMMAND sync_bounds)
 set_tests_properties(sync_bounds PROPERTIES TIMEOUT 10)
+
+# Phase 41 opt-in PC ring bus trace lane. It links twx_title_core, which is
+# compiled with TWX_ENABLE_PC_TRACE=1, and never the shared twx_test_core.
+add_executable(title_pc_trace machine/test_title_pc_trace.c)
+set_target_properties(title_pc_trace PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO
+)
+target_include_directories(title_pc_trace PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+)
+target_compile_definitions(title_pc_trace PRIVATE TWX_ENABLE_PC_TRACE=1)
+target_link_libraries(title_pc_trace PRIVATE twx_title_core)
+twx_enable_test_sanitizers(title_pc_trace)
+add_test(NAME title_pc_trace COMMAND title_pc_trace)
+set_tests_properties(title_pc_trace PROPERTIES TIMEOUT 10)
+
+# Phase 41 silent-loop classifier lane. It links twx_title_core for the PC ring
+# and compiles the capture/classifier reduction beside the authored guests.
+add_executable(title_silent_loop_classifier
+  machine/test_title_classifier.c
+  titles/replay_capture.c
+)
+set_target_properties(title_silent_loop_classifier PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO
+)
+target_include_directories(title_silent_loop_classifier PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+  "${CMAKE_CURRENT_SOURCE_DIR}/titles"
+  "${PROJECT_SOURCE_DIR}/src"
+  "${PROJECT_SOURCE_DIR}/include"
+)
+target_compile_definitions(title_silent_loop_classifier PRIVATE
+  TWX_ENABLE_PC_TRACE=1
+)
+target_link_libraries(title_silent_loop_classifier PRIVATE twx_title_core)
+twx_enable_test_sanitizers(title_silent_loop_classifier)
+add_test(NAME title_silent_loop_classifier
+  COMMAND title_silent_loop_classifier)
+set_tests_properties(title_silent_loop_classifier PROPERTIES TIMEOUT 10)
+
+# Phase 41 bounded replay-manifest lane. The reader is portable C and links the
+# production core only for twx_sha256; the private replay driver is a separate
+# opt-in target that is never a CTest lane.
+add_executable(title_replay_manifest
+  unit/test_title_replay_manifest.c
+  titles/replay_manifest.c
+)
+set_target_properties(title_replay_manifest PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO
+)
+target_include_directories(title_replay_manifest PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/titles"
+  "${PROJECT_SOURCE_DIR}/src"
+  "${PROJECT_SOURCE_DIR}/include"
+)
+target_link_libraries(title_replay_manifest PRIVATE twentysixhundo::core)
+twx_enable_test_sanitizers(title_replay_manifest)
+add_test(NAME title_replay_manifest COMMAND title_replay_manifest)
+set_tests_properties(title_replay_manifest PROPERTIES TIMEOUT 10)
 
 add_executable(tia_observer unit/test_tia_observer.c)
 set_target_properties(tia_observer PROPERTIES
@@ -880,6 +1004,92 @@ twx_enable_test_sanitizers(audio_semantics)
 add_test(NAME audio_semantics COMMAND audio_semantics)
 set_tests_properties(audio_semantics PROPERTIES TIMEOUT 10)
 
+add_executable(audio_output machine/test_audio_output.c)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/machine/test_audio_output.c"
+)
+set_target_properties(audio_output PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO
+)
+target_include_directories(audio_output PRIVATE
+  "${PROJECT_SOURCE_DIR}/src"
+)
+target_link_libraries(audio_output PRIVATE twentysixhundo::core)
+twx_enable_test_sanitizers(audio_output)
+add_test(NAME audio_output_resampler COMMAND audio_output resampler)
+set_tests_properties(audio_output_resampler PROPERTIES
+  TIMEOUT 10
+  PASS_REGULAR_EXPRESSION "AUDIO_OUTPUT_RESAMPLER_PASS"
+)
+add_test(NAME audio_output_coefficients COMMAND audio_output coefficients)
+set_tests_properties(audio_output_coefficients PROPERTIES
+  TIMEOUT 10
+  PASS_REGULAR_EXPRESSION "AUDIO_OUTPUT_COEFFICIENTS_PASS"
+)
+add_test(NAME audio_output_continuity COMMAND audio_output continuity)
+set_tests_properties(audio_output_continuity PROPERTIES
+  TIMEOUT 10
+  PASS_REGULAR_EXPRESSION "AUDIO_OUTPUT_CONTINUITY_PASS"
+)
+add_test(NAME audio_output_blocker COMMAND audio_output blocker)
+set_tests_properties(audio_output_blocker PROPERTIES
+  TIMEOUT 10
+  PASS_REGULAR_EXPRESSION "AUDIO_OUTPUT_BLOCKER_PASS"
+)
+add_test(NAME audio_output_clip_control COMMAND audio_output clip-control)
+set_tests_properties(audio_output_clip_control PROPERTIES
+  TIMEOUT 10
+  PASS_REGULAR_EXPRESSION "AUDIO_OUTPUT_CLIP_CONTROL_PASS"
+)
+# T-39-03: the core stage is integer-only and host-free.
+add_test(NAME audio_output_source_guard
+  COMMAND "${CMAKE_COMMAND}"
+    "-DTWX_AUDIO_OUTPUT_SOURCE=${PROJECT_SOURCE_DIR}/src/audio_output.c"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/audio_output_source_guard.cmake"
+)
+set_tests_properties(audio_output_source_guard PROPERTIES
+  TIMEOUT 10
+  PASS_REGULAR_EXPRESSION "AUDIO_OUTPUT_SOURCE_GUARD_PASS"
+)
+
+# Phase 39 spectral acceptance: a 65,536-sample Blackman-Harris judge on an
+# authored 1 kHz square-wave schedule, with a nearest-sample bypass and an
+# injected-spur control that must both fail the same judge.
+add_executable(audio_output_spectral machine/test_audio_output_spectral.c)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/machine/test_audio_output_spectral.c"
+)
+set_target_properties(audio_output_spectral PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO
+)
+target_include_directories(audio_output_spectral PRIVATE
+  "${PROJECT_SOURCE_DIR}/src"
+)
+target_link_libraries(audio_output_spectral PRIVATE twentysixhundo::core)
+twx_enable_test_sanitizers(audio_output_spectral)
+if(UNIX)
+  target_link_libraries(audio_output_spectral PRIVATE m)
+endif()
+add_test(NAME audio_output_spectral COMMAND audio_output_spectral)
+set_tests_properties(audio_output_spectral PROPERTIES
+  TIMEOUT 120
+  PASS_REGULAR_EXPRESSION "AUDIO_OUTPUT_SPECTRAL_PASS"
+  FAIL_REGULAR_EXPRESSION
+    "AUDIO_OUTPUT_SPECTRAL_FAIL|AUDIO_OUTPUT_SPECTRAL_LIMIT|AUDIO_OUTPUT_SPECTRAL_SPUR_ACCEPTED|AUDIO_OUTPUT_SPECTRAL_BYPASS_ACCEPTED"
+)
+add_test(NAME audio_output_spectral_bypass
+  COMMAND audio_output_spectral --bypass)
+set_tests_properties(audio_output_spectral_bypass PROPERTIES
+  TIMEOUT 120
+  PASS_REGULAR_EXPRESSION "AUDIO_OUTPUT_SPECTRAL_BYPASS_PASS"
+  FAIL_REGULAR_EXPRESSION
+    "AUDIO_OUTPUT_SPECTRAL_FAIL|AUDIO_OUTPUT_SPECTRAL_BYPASS_ACCEPTED"
+)
+
 add_executable(ram_copy machine/test_ram_copy.c)
 set_target_properties(ram_copy PROPERTIES
   C_STANDARD 17
@@ -1043,6 +1253,30 @@ foreach(_control supported refused count)
     PASS_REGULAR_EXPRESSION "OPCODE_DOC_DRIFT")
 endforeach()
 
+set(TWX_PALETTE_DOC_ARGS
+  "-DTWX_PALETTE_HEADER=${PROJECT_SOURCE_DIR}/tests/fixtures/palette_expectations.h"
+  "-DTWX_PALETTE_DOC=${PROJECT_SOURCE_DIR}/docs/video-presentation.md")
+add_test(NAME palette_doc_check
+  COMMAND "${CMAKE_COMMAND}" ${TWX_PALETTE_DOC_ARGS}
+    -P "${PROJECT_SOURCE_DIR}/scripts/palette-doc-check.cmake")
+set_tests_properties(palette_doc_check PROPERTIES TIMEOUT 10
+  PASS_REGULAR_EXPRESSION "PALETTE_DOC_OK entries=128")
+foreach(_control entry count rgb)
+  if(_control STREQUAL "entry")
+    set(_mode drop-entry)
+  elseif(_control STREQUAL "count")
+    set(_mode wrong-count)
+  else()
+    set(_mode mutate-rgb)
+  endif()
+  add_test(NAME palette_doc_drift_${_control}
+    COMMAND "${CMAKE_COMMAND}" ${TWX_PALETTE_DOC_ARGS}
+      -DTWX_PALETTE_CONTROL=${_mode}
+      -P "${PROJECT_SOURCE_DIR}/scripts/palette-doc-check.cmake")
+  set_tests_properties(palette_doc_drift_${_control} PROPERTIES TIMEOUT 10
+    PASS_REGULAR_EXPRESSION "PALETTE_DOC_DRIFT|PALETTE_DOC_COUNT")
+endforeach()
+
 add_executable(diagnostic_perf perf/diagnostic_perf.c)
 add_executable(twx_allocation_probe perf/allocation_probe.c)
 target_compile_definitions(twx_allocation_probe PRIVATE TWX_TEST_TRACE=1)
@@ -1155,3 +1389,10 @@ twx_add_missingno_selftest_control(missingno_selftest_unsupported_stop
   unsupported-stop "ORACLE_MISMATCH: unsupported stop")
 
 add_subdirectory(oracle)
+
+# The private title replay driver is opt-in and deliberately not a CTest lane:
+# CI has no fixture directory, so it must never appear in the required
+# inventory. The manifest reader lane above is the canonical lane.
+if(TWX_BUILD_TITLE_REPLAY_HARNESS)
+  add_subdirectory(titles)
+endif()

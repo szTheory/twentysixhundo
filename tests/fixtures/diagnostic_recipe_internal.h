@@ -81,4 +81,18 @@ size_t twx_fixture_build_frame_stall(uint8_t *destination, size_t capacity);
  * contract as twx_fixture_build_frame_probe. */
 size_t twx_fixture_build_input_probe(uint8_t *destination, size_t capacity);
 
+/* Writes the authored 4 KiB "latency-probe" guest and returns 4096 on success.
+ * The guest disables input latching, configures the console switches as inputs,
+ * writes a boot sentinel at $8A and a frame counter at $8B, then runs a frame
+ * loop whose sample block executes on the raster line after the VSYNC fall (a
+ * `STA WSYNC` separates it from the boundary chunk). The sample block packs the
+ * three active-low switch registers into $83 and the 192-line visible region
+ * paints that code, so the first guest sample change and the first changed
+ * output frame occur in the same retro_run call as the press. The frame loop is
+ * re-entered through a computed JMP to its VSYNC-on head. All bytes are
+ * hand-authored at fixture-build time; no assembler or emulator output
+ * contributes to the image. Same refusal contract as
+ * twx_fixture_build_frame_probe. */
+size_t twx_fixture_build_latency_probe(uint8_t *destination, size_t capacity);
+
 #endif

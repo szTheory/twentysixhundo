@@ -31,7 +31,8 @@ static const char *state_directory(twx_host *h,char **owned_directory)
 static bool supported_snapshot_extent(size_t size)
 {
     return size==TWX_HOST_STATE_SIZE_V1 || size==TWX_HOST_STATE_SIZE_V2 ||
-        size==TWX_HOST_STATE_SIZE_V3 || size==TWX_HOST_STATE_SIZE_V4;
+        size==TWX_HOST_STATE_SIZE_V3 || size==TWX_HOST_STATE_SIZE_V4 ||
+        size==TWX_HOST_STATE_SIZE_V5;
 }
 
 static twx_input snapshot_input(const uint8_t *bytes)
@@ -74,7 +75,7 @@ bool twx_host_replace(twx_host *h,const char *path)
     h->physical_down=0;
     h->input=(twx_input){0}; h->guest_cc=h->calls=h->native_boundaries=0;
     h->debt=h->remainder=0; h->clock_initialized=false;
-    twx_presentation_reset(&h->presentation); ++h->audio_epoch;
+    twx_presentation_reset(&h->presentation); h->audio_pcm_count=0u; ++h->audio_epoch;
     h->refused=false; h->stopped=false; h->error=TWX_HOST_OK;
     return true;
 }
@@ -141,7 +142,7 @@ static bool stop(twx_host *h,twx_host_error error)
 {
     clear_restore_pending(h);
     h->error=error; h->stopped=true; h->debt=h->remainder=0;
-    h->input=(twx_input){0}; twx_pcm_reset(&h->presentation); ++h->audio_epoch;
+    h->input=(twx_input){0}; h->audio_pcm_count=0u; ++h->audio_epoch;
     /* The single stop transition is the only print site. A clock, oracle,
      * no-progress or harness stop never presents a stale first fault. */
     if((error==TWX_HOST_UNSUPPORTED || error==TWX_HOST_FAULT) &&
@@ -176,6 +177,22 @@ bool twx_host_advance(twx_host *h, uint64_t budget)
         if(memcmp(samples+i,&canary,sizeof canary))return stop(h,TWX_HOST_ORACLE_MISMATCH);
     }
     if(r.samples_written && !twx_presentation_consume(&h->presentation,samples,r.samples_written)) return stop(h,TWX_HOST_ORACLE_MISMATCH);
+    {
+        /* The core owns the band-limited stage: the host copies its int16
+         * stream once and scales it to the float32 device format. No host
+         * resampler, filter or second conversion path exists. A host without
+         * an attached machine (only the synthetic test-double lanes) has no
+         * core stream to copy. */
+        if(h->machine!=NULL) {
+            twx_audio_output_info audio_info;
+            if(twx_machine_audio_read(h->machine,h->audio_pcm,TWX_HOST_AUDIO_CAPACITY,
+                &h->audio_pcm_count,&audio_info)!=TWX_OK) return stop(h,TWX_HOST_ORACLE_MISMATCH);
+            for(size_t i=0;i<h->audio_pcm_count;++i)
+                h->audio_float[i]=(float)h->audio_pcm[i]/32768.0f;
+        } else {
+            h->audio_pcm_count=0u;
+        }
+    }
     h->guest_cc=r.guest_color_clock_after;
     h->guest_clock_pending=false;
     h->first_advance_pending=false;
@@ -193,7 +210,7 @@ static void clear_controls(twx_host *h,uint64_t now)
 {
     if(!h->first_advance_pending) h->input=(twx_input){0};
     twx_host_rebase(h,now);
-    twx_pcm_reset(&h->presentation); ++h->audio_epoch;
+    h->audio_pcm_count=0u; ++h->audio_epoch;
 }
 
 static bool resume_state(twx_host *h)
@@ -236,6 +253,7 @@ static bool resume_state(twx_host *h)
 
     const twx_input restored_input=snapshot_input(bytes);
     twx_presentation_reset(&h->presentation);
+    h->audio_pcm_count=0u;
     h->input=restored_input;
     h->first_advance_input=restored_input;
     h->first_advance_pending=true;
@@ -363,7 +381,7 @@ bool twx_host_clock(twx_host *h, uint64_t now)
     uint64_t delta = now - h->now_ns; h->now_ns = now;
     if (delta > 100000000) {
         if(h->overruns==UINT64_MAX) return stop(h,TWX_HOST_CLOCK_FAILURE);
-        ++h->overruns; twx_host_rebase(h, now); twx_pcm_reset(&h->presentation); ++h->audio_epoch; return true;
+        ++h->overruns; twx_host_rebase(h, now); h->audio_pcm_count=0u; ++h->audio_epoch; return true;
     }
     uint64_t numerator = h->remainder + delta * 39375000;
     uint64_t entitlement=numerator/UINT64_C(11000000000);
@@ -372,7 +390,7 @@ bool twx_host_clock(twx_host *h, uint64_t now)
     h->remainder = numerator % 11000000000ULL;
     if (h->debt > 357954) {
         if(h->overruns==UINT64_MAX) return stop(h,TWX_HOST_CLOCK_FAILURE);
-        ++h->overruns; twx_host_rebase(h, now); twx_pcm_reset(&h->presentation); ++h->audio_epoch;
+        ++h->overruns; twx_host_rebase(h, now); h->audio_pcm_count=0u; ++h->audio_epoch;
     }
     return true;
 }

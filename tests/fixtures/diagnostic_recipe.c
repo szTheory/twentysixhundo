@@ -28,35 +28,39 @@
  * outside modeled cartridge/RAM remain 0xFF under the declared fallback
  * policy; no fixture expectation depends on those undriven values.
  *
- * The audio probes use the selected diagnostic model recorded in
- * docs/hardware-timing.md: one shared reference edge each 114 guest clocks,
- * low waveform/zero divider at native restart, masked writes latched at the
- * next reference edge without resetting reference phase, and mode 4 toggling
- * plus AUDF reload only when its down-counter is zero. Otherwise the counter
- * decrements. Sample-before-tick ordering means an edge's post-tick level is
- * first visible in the next sample. This phase and startup sequence are model
- * assumptions, not measured hardware behavior. The two guest write schedules
- * and first-sample expectations are derived independently below in the audio
- * recipe/oracle commentary from the instruction map and 3:1 clock ratio.
+ * The audio probes use the documented TIA generator model: the 456-master-tick
+ * horizontal epoch with phase A at color clocks 0/72 and phase B at 32/144,
+ * the compare-first modulo-32 AUDF divider, the split-phase AUDC/AUDF latch
+ * with immediate AUDV, and the pulse register's top bit as the output level.
+ * Sample-before-tick ordering means an event's post-tick level is first visible
+ * in the next sample. The line-0 A at color clock 0 is skipped by the
+ * increment-before-dispatch tick, so the first processed A is at clock 72; this
+ * is a startup convention, not a recurrence difference. These are model
+ * expectations, not measured hardware behavior. The two guest write schedules
+ * and anchors are derived independently below from the instruction map and the
+ * 3:1 clock ratio.
  *
  * The audio layouts start after the seven reset cycles at t=21. Base writes
  * marker/color, then AUDC0/AUDF0/AUDV0 at t=66/81/96 and AUDF1 at t=111; one
- * NOP makes the AUDC1/AUDV1 writes land at t=132/147. Edge 114 starts channel
- * 0; channel 1 remains silent until edge 228. The variant inserts three NOPs
- * before channel 0 setup: AUDC0/AUDF0/AUDV0 land at t=84/99/114. At edge 114,
- * the final volume store has not committed yet, so channel 0 toggles muted;
- * its first visible high sample is index 228. Channel 1's AUDF1 lands at 129;
- * sixteen NOPs put its AUDC1/AUDV1 at 240/255, after edge 228, so its first
- * visible high sample is 342. At every reference edge the TIA tick precedes
- * that clock's CPU bus operation, and the next sample observes the tick result.
- * After both initial channels are configured, each guest reads SWCHA at
- * $0280 and INPT4 at $000C into separate RAM result slots. These fourteen
- * cycles precede the derived padding, which compensates so the later mute
- * write remains at t=16002 without shifting the first tone observations.
- * Both guests turn channel 0 volume off with a store at t=16002 (next edge
- * 16074) and restore it at t=17007 (next edge 17100). This source-derived
- * schedule implements the selected model in docs/hardware-timing.md; these
- * are deterministic model expectations, not hardware measurements.
+ * NOP makes the AUDC1/AUDV1 writes land at t=132/147. All four channel
+ * first-high values converge under the documented schedule: the A at clock 72
+ * latches AUDC0=4 with AUDF still 0 and shifts the pulse register at B 144,
+ * then AUDF 31 latches at the next A (clock 228) for every channel, so the
+ * documented recurrence places the first high sample at CC 11088. The variant
+ * inserts three NOPs before channel 0 setup: AUDC0/AUDF0/AUDV0 land at
+ * t=84/99/114. Channel 1's AUDF1 lands at 129; sixteen NOPs put its
+ * AUDC1/AUDV1 at 240/255. Those offsets do not change the 11088 anchor because
+ * the pre-latch state is the same zero start. After both initial channels are
+ * configured, each guest reads SWCHA at $0280 and INPT4 at $000C into separate
+ * RAM result slots. These fourteen cycles precede the derived padding, which
+ * compensates so the later mute/restore stores land on the documented schedule
+ * without shifting the first tone observations.
+ * Both guests turn channel 0 volume off with a store completing at t=18504 and
+ * restore it at t=19503, both inside the second high half-period [18384, 22032)
+ * of the AUDF=31 schedule. Under sample-before-tick a store bus write is first
+ * visible in the sample with the same index, so the first affected samples are
+ * 18504 and 19503. This source-derived schedule implements the documented
+ * model; these are deterministic model expectations, not hardware measurements.
  *
  * Source is original project-authored material. The local-use basis is
  * authorship for this project; redistribution rights are reserved.
@@ -552,13 +556,14 @@ static int make_audio_program(uint8_t *program,
     }
 
     /* NOP padding is derived from the source schedule above. After those
-     * fourteen cycles, the mute store still completes at t=16002 and restore
-     * store at t=17007. */
-    if (16002u < setup_clock + 15u ||
-        (16002u - setup_clock - 15u) % 6u != 0u) {
+     * fourteen cycles, the mute store completes at t=18504 and the restore
+     * store at t=19503. Both sit inside the second high half-period
+     * [18384, 22032) of the documented AUDC0=4/AUDF0=31 schedule. */
+    if (18504u < setup_clock + 15u ||
+        (18504u - setup_clock - 15u) % 6u != 0u) {
         return 0;
     }
-    nop_count = (16002u - setup_clock - 15u) / 6u;
+    nop_count = (18504u - setup_clock - 15u) / 6u;
     for (nop_index = 0u; nop_index < nop_count; nop_index++) {
         if (!emit_bytes(program, capacity, length, &nop, sizeof(nop))) {
             return 0;
@@ -568,7 +573,13 @@ static int make_audio_program(uint8_t *program,
                     sizeof(mute_channel_zero))) {
         return 0;
     }
-    for (nop_index = 0u; nop_index < 165u; nop_index++) {
+    /* The restore store must complete at 19503: one store plus the 15-clock
+     * LDA/STA pair after an exact 164-NOP gap gives
+     * 18504 + 164*6 + 15 = 19503. */
+    if ((19503u - 18504u - 15u) % 6u != 0u) {
+        return 0;
+    }
+    for (nop_index = 0u; nop_index < 164u; nop_index++) {
         if (!emit_bytes(program, capacity, length, &nop, sizeof(nop))) {
             return 0;
         }
@@ -1063,7 +1074,8 @@ static const uint8_t frame_probe_setup[] = {
 /* The audio-probe guest prepends three audio register writes to the unchanged
  * frame-probe playfield setup: AUDC0 $04 (pure tone), AUDF0 $1F (divider 31)
  * and AUDV0 $0F (volume 15). All three bus writes complete before the first
- * 114-clock reference edge, so the mode-4 oscillator starts high at that edge.
+ * processed A at clock 72, so AUDC/AUDF latch there and the mode-4 recurrence
+ * drives the first high at CC 14,624 under the documented 456-tick epoch.
  * The playfield bytes that follow are byte-identical to frame_probe_setup, so
  * the Phase 31 frame-probe image is unchanged. */
 static const uint8_t audio_probe_setup[] = {
@@ -1346,6 +1358,123 @@ size_t twx_fixture_build_input_probe(uint8_t *destination, size_t capacity)
     }
     return build_frame_image(destination, capacity, program, length,
                              input_probe_reset_vector);
+}
+
+/* The "latency-probe" guest samples the three active-low guest switch registers
+ * on the raster line after the VSYNC fall and paints the packed sample for the
+ * whole 192-line visible region. The adapter's bounded loop ends a retro_run at
+ * the frame boundary, so a call spans the whole frame period after that
+ * boundary: the sample is the first chunk of the call that publishes the frame
+ * it paints. A `STA WSYNC` separates the sample block from the VSYNC-off write;
+ * without it the sample would sit in the boundary chunk, in the call that ends
+ * at the boundary, and would paint a frame published one call later. All bytes
+ * are authored here from the MOS MCS6500 opcode table; no assembler or emulator
+ * output contributes to the image.
+ *
+ * RAM map (public offsets; offset 0 is CPU $80):
+ *   $80 SWCHA byte, $83 packed sample, $8A boot sentinel $A5, $8B frame counter.
+ *
+ * Packed code = ((SWCHA>>4)&$0F)<<3 | ((SWCHB&$03)<<1) | ((INPT4>>7)&1).
+ * The TIA publishes COLUBK >> 1, so the region writes the code shifted left by
+ * one; the published seven-bit code is then the raw packed value. */
+static const uint8_t latency_probe_setup[] = {
+    0xa9u, 0x00u, 0x85u, 0x01u,       /* LDA #$00; STA VBLANK (disable latches) */
+    0xa9u, 0x00u, 0x8du, 0x83u, 0x02u, /* LDA #$00; STA $0283 (DDRB inputs) */
+    0xa9u, 0xa5u, 0x85u, 0x8au,       /* LDA #$A5; STA $8A (boot sentinel) */
+    0xa9u, 0x00u, 0x85u, 0x8bu        /* LDA #$00; STA $8B (frame counter) */
+};
+/* Per-frame sample block, executed on the line after the VSYNC fall. It reads
+ * the three switches once, packs the seven observed bits into $83 and advances
+ * the frame counter. The block is 63 CPU cycles (189 color clocks), so it fits
+ * inside one 228-clock raster line and cannot push the VBLANK loop onto a later
+ * line. */
+static const uint8_t latency_probe_sample[] = {
+    0xadu, 0x80u, 0x02u, 0x85u, 0x80u,             /* LDA $0280; STA $80 */
+    0xadu, 0x80u, 0x02u, 0x29u, 0xf0u,             /* LDA $0280; AND #$F0 */
+    0x4au, 0x85u, 0x83u,                           /* LSR A; STA $83 */
+    0xadu, 0x82u, 0x02u, 0x29u, 0x03u, 0x0au,      /* LDA $0282; AND #$03; ASL A */
+    0x05u, 0x83u, 0x85u, 0x83u,                    /* ORA $83; STA $83 */
+    0xadu, 0x0cu, 0x00u, 0x29u, 0x80u,             /* LDA $000C; AND #$80 */
+    0x4au, 0x4au, 0x4au, 0x4au, 0x4au, 0x4au, 0x4au, /* LSR A x7 */
+    0x05u, 0x83u, 0x85u, 0x83u,                    /* ORA $83; STA $83 */
+    0xe6u, 0x8bu                                   /* INC $8B (frame counter) */
+};
+/* Frame-loop head: 3 VSYNC lines, the VSYNC-off write and the `STA WSYNC`
+ * that separates the sample from the boundary chunk. The builder splices the
+ * sample block here, then the remaining VBLANK, visible and overscan lines. */
+static const uint8_t latency_probe_kernel_head[] = {
+    0xa9u, 0x02u, 0x85u, 0x00u,             /* LDA #$02; STA VSYNC */
+    0xa2u, 0x03u,                           /* LDX #$03 */
+    0x85u, 0x02u, 0xcau, 0xd0u, 0xfbu,       /* STA WSYNC; DEX; BNE */
+    0xa9u, 0x00u, 0x85u, 0x00u,             /* LDA #$00; STA VSYNC */
+    0x85u, 0x02u                            /* STA WSYNC (stall to the next line) */
+};
+/* Frame-loop rest: 37 VBLANK lines, 192 visible lines painting the packed code
+ * and 29 overscan lines. The added WSYNC line and the reduced VBLANK count
+ * keep the visible region starting at the same presentation row as the
+ * input-probe's four-region kernel. */
+static const uint8_t latency_probe_kernel_rest[] = {
+    0xa9u, 0x02u, 0x85u, 0x01u,             /* LDA #$02; STA VBLANK */
+    0xa2u, 0x25u,                           /* LDX #$25 (37) */
+    0x85u, 0x02u, 0xcau, 0xd0u, 0xfbu,       /* 37 VBLANK lines */
+    0xa9u, 0x00u, 0x85u, 0x01u,             /* LDA #$00; STA VBLANK */
+    0xa5u, 0x83u, 0x0au, 0x85u, 0x09u,       /* LDA $83; ASL A; STA COLUBK */
+    0xa2u, 0xc0u,                           /* LDX #$C0 (192) */
+    0x85u, 0x02u, 0xcau, 0xd0u, 0xfbu,       /* 192 visible lines */
+    0xa9u, 0x02u, 0x85u, 0x01u,             /* LDA #$02; STA VBLANK */
+    0xa2u, 0x1du,                           /* LDX #$1D (29) */
+    0x85u, 0x02u, 0xcau, 0xd0u, 0xfbu        /* 29 overscan lines */
+};
+static const uint8_t latency_probe_reset_vector[] = {0x00u, 0xf0u};
+
+static int make_latency_probe_program(uint8_t *program,
+                                      size_t capacity,
+                                      size_t *length)
+{
+    uint8_t jump[3];
+    size_t loop_offset;
+    uint16_t target;
+
+    if (!emit_bytes(program, capacity, length, latency_probe_setup,
+                    sizeof(latency_probe_setup))) {
+        return 0;
+    }
+    loop_offset = *length;
+    if (!emit_bytes(program, capacity, length, latency_probe_kernel_head,
+                    sizeof(latency_probe_kernel_head))) {
+        return 0;
+    }
+    if (!emit_bytes(program, capacity, length, latency_probe_sample,
+                    sizeof(latency_probe_sample))) {
+        return 0;
+    }
+    if (!emit_bytes(program, capacity, length, latency_probe_kernel_rest,
+                    sizeof(latency_probe_kernel_rest))) {
+        return 0;
+    }
+    if (loop_offset > 0xffffu - 0xf000u) {
+        return 0;
+    }
+    target = (uint16_t)(0xf000u + loop_offset);
+    jump[0] = 0x4cu;
+    jump[1] = (uint8_t)(target & 0xffu);
+    jump[2] = (uint8_t)(target >> 8u);
+    return emit_bytes(program, capacity, length, jump, sizeof(jump));
+}
+
+size_t twx_fixture_build_latency_probe(uint8_t *destination, size_t capacity)
+{
+    uint8_t program[TWX_FIXTURE_ROM_SIZE];
+    size_t length = 0u;
+
+    if (destination == NULL || capacity < TWX_FIXTURE_ROM_SIZE) {
+        return 0u;
+    }
+    if (!make_latency_probe_program(program, sizeof(program), &length)) {
+        return 0u;
+    }
+    return build_frame_image(destination, capacity, program, length,
+                             latency_probe_reset_vector);
 }
 
 #ifndef TWX_FIXTURE_NO_MAIN
@@ -2125,7 +2254,7 @@ int main(int argc, char **argv)
                      "riot-timer-variant\ntimed-wsync\n"
                      "timed-wsync-variant\naudio\naudio-variant\nstack\nedge\n"
                      "object-probe\nframe-probe\naudio-probe\nframe-stall\n"
-                     "input-probe\n"
+                     "input-probe\nlatency-probe\n"
                      "f8-reset-any\nf8\nf6-reset-any\nf6\n"
                      "f4-reset-any\nf4\n");
         return 0;
@@ -2255,6 +2384,13 @@ int main(int argc, char **argv)
         layout = NULL;
     } else if (strcmp(argv[2], "input-probe") == 0) {
         image_size = twx_fixture_build_input_probe(image, sizeof(image));
+        if (image_size == 0u) {
+            (void)fprintf(stderr, "diagnostic_recipe: invalid fixture layout\n");
+            return 1;
+        }
+        layout = NULL;
+    } else if (strcmp(argv[2], "latency-probe") == 0) {
+        image_size = twx_fixture_build_latency_probe(image, sizeof(image));
         if (image_size == 0u) {
             (void)fprintf(stderr, "diagnostic_recipe: invalid fixture layout\n");
             return 1;

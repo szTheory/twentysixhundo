@@ -18,7 +18,7 @@
  *     silently become the other.
  *
  * The live reference runs the same machine, fixture, held snapshot and
- * 4096-by-32 chunk loop through its own twx_presentation_consume. The module
+ * 228-by-352 chunk loop through its own twx_presentation_consume. The module
  * frame is compared with the reference by FNV-1a 64, so the picture is proven
  * against an independent computation, never a stored golden. The reference's
  * own RIOT RAM is the independent counter and sentinel oracle; the module's
@@ -83,7 +83,7 @@ static void reference_destroy(twx_reset_reference *ref)
     ref->machine = NULL;
 }
 
-/* Advance the reference by one 4096-clock chunk with the caller's held
+/* Advance the reference by one 228-clock chunk with the caller's held
  * snapshot and feed the raw span to its own presentation. This mirrors the
  * adapter loop's per-chunk work. */
 static void reference_chunk(twx_reset_reference *ref, const twx_input *input)

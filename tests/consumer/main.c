@@ -295,12 +295,18 @@ static int check_audio_profile_descriptions(void)
         twx_profile_get(TWX_PROFILE_NTSC_COLOR, &color) != TWX_OK ||
         diagnostic.board_and_tia == NULL || color.board_and_tia == NULL ||
         strstr(diagnostic.board_and_tia,
-               "selected raw audio supports mode 4 plus silent mode-0 startup") ==
-            NULL ||
+               "documented 16-control TIA audio generator") == NULL ||
+        strstr(diagnostic.board_and_tia,
+               "verified claim is mode 4 plus silent mode 0") == NULL ||
         strstr(color.board_and_tia,
-               "selected raw audio supports modes 1, 4, and 8") == NULL ||
-        strstr(color.board_and_tia, "all-ones poly4/poly9 seeds") == NULL) {
-        return fail("installed audio profile descriptions do not match supported modes");
+               "documented 16-control TIA audio generator") == NULL ||
+        strstr(diagnostic.board_and_tia, "modes 1, 4, and 8") != NULL ||
+        strstr(color.board_and_tia, "modes 1, 4, and 8") != NULL ||
+        strstr(diagnostic.board_and_tia, "all-ones poly4/poly9 seeds") != NULL ||
+        strstr(color.board_and_tia, "all-ones poly4/poly9 seeds") != NULL) {
+        return fail("installed audio profile descriptions do not state the "
+                    "documented 16-control generator and its narrow verified "
+                    "claim");
     }
     return 0;
 }

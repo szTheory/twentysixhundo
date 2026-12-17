@@ -5,7 +5,8 @@ Release observation. None is a timing gate or evidence of realtime or
 physical-device quality. The [diagnostic receipt](performance.md) has a
 separate workload.
 
-The dated v0.7 receipt below measured the current 393-byte format-4 record. The
+The dated v0.7 receipt below measured the 393-byte format-4 record that was
+current at the time of that receipt. The
 earlier v0.4 receipt measured format-1 snapshots at 372 bytes; that is
 historical evidence for its recorded binary, and its timings have not been
 rerun against format 4.

@@ -132,7 +132,7 @@ int main(int argc, char **argv)
     REQUIRE(twx_host_replace(&h,link)&&total_read==2048,"bounded short reads regular symlink");
     REQUIRE(h.board==TWX_CART_UNBANKED_2K && !h.guest_cc && !h.debt && !h.remainder &&
         !h.native_boundaries && !h.presentation.boundaries && !h.presentation.written &&
-        h.presentation.frames==1 && h.presentation.pixels[0]==0xff123456 && !h.presentation.pcm_count,"fresh boot retained complete front");
+        h.presentation.frames==1 && h.presentation.pixels[0]==0xff123456 && !h.audio_pcm_count,"fresh boot retained complete front");
     twx_host fresh;
     REQUIRE(twx_host_open(&fresh,argv[1],TWX_CART_UNBANKED_2K),"fresh peer");
     for(unsigned i=0;i<20;++i) REQUIRE(twx_host_advance(&h,4096)&&twx_host_advance(&fresh,4096),"replacement new epoch advances");

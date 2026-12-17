@@ -2,18 +2,24 @@
 #define TWX_LIBRETRO_VIDEO_H
 
 #include "libretro.h"
+#include "presentation.h"
 #include "twentysixhundo/twentysixhundo.h"
 
 #include <stdint.h>
 
-/* One bounded advance step for a single retro_run. The budget is a color-clock
- * count, not a wall-clock duration: the core never reads a host clock. */
-#define TWX_LIBRETRO_CHUNK 4096u
+/* One bounded advance step for a single retro_run. The budget is one raster
+ * line (228 color clocks), a color-clock count, not a wall-clock duration: the
+ * core never reads a host clock. Because the chunk divides a line, the
+ * presentation phase at every call boundary is a fixed point, so a machine-only
+ * restore after a run-ahead detour is deterministic. */
+#define TWX_LIBRETRO_CHUNK 228u
 
 /* The outer safety bound on a single retro_run. Even a guest that consumes
  * every clock without publishing stops at this many chunks; the presentation's
- * own no-sync refusal normally fires first (see video.c). */
-#define TWX_LIBRETRO_MAX_CHUNKS 32u
+ * own no-sync refusal normally fires first at 321 chunks (228 * 320 clocks is
+ * 320 chunks, and the refusal fires on the chunk that exceeds it), below this
+ * cap. See video.c. */
+#define TWX_LIBRETRO_MAX_CHUNKS 352u
 
 /* The bounded-loop stop reasons carried by the `reason=` diagnostic field.
  * These are part of the adapter's observable contract, so the fallback harness
@@ -58,8 +64,20 @@ void twx_libretro_video_run(const twx_input *input);
  * retro_run still polls input once but reads no state and advances nothing. */
 bool twx_libretro_video_is_stopped(void);
 
+/* Mark the adapter for a guest-clock re-anchor after a successful restore. The
+ * native machine jumped back to the saved clock, so the next advance accepts
+ * the restored clock instead of the continuous-session equality. The stable
+ * published front and the assembly state are deliberately left untouched. */
+void twx_libretro_video_mark_restored(void);
+
 /* Submit the stable published front to video_refresh when a callback exists. */
 void twx_libretro_video_submit(void);
+
+/* Select the presentation-only palette. The selection changes presented RGB
+ * only; it never reaches machine state, the snapshot or frame boundaries. The
+ * video state is static to video.c, so libretro.c selects through this
+ * accessor instead of reaching into it. */
+void twx_libretro_video_select_palette(twx_palette_id id);
 
 /* Enter the stopped state and emit exactly one bounded path-free diagnostic. */
 void twx_libretro_video_stop(int reason);

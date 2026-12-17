@@ -34,11 +34,13 @@ No unlisted ROM, artwork, firmware, or save artifact is part of this record.
   latches, NUSIZ 0/2/3 copies, default P0>P1>PF>background priority, visible
   RESP latency, early HBLANK reset, and source-used early HMOVE stepping.
   `docs/hardware-timing.md` records which numerical edges are emulator policy.
-- The deterministic audio model uses a 114-color-clock reference edge,
-  per-channel divider, AUDC modes 1/4/8 according to profile, AUDF and AUDV
-  masks, and retained all-ones poly4/poly9 seeds `0x0f`/`0x1ff`. Selected
-  output-before-shift recurrences have periods 15 and 511. Writes latch at the
-  next edge; muting does not pause the selected oscillator state.
+- The deterministic audio model follows the documented 456-tick horizontal
+  epoch (A at color clocks 0/72, B at 32/144) and the documented poly4/poly9
+  recurrence for all sixteen AUDC controls from the zero start. AUDC and AUDF
+  latch at the next A phase while AUDV takes effect immediately; mode 0 is
+  silent at any volume and volume 0 mutes any mode. The installed 2048 lanes
+  replay the authored register-write schedule through the independent
+  `tia_audio_model`, so no expected sample is captured emulator output.
 - The static 2048 replay derives inputs from the original source and admitted
   listing: first SWCHA poll at 60,057 color clocks, then every 59,736 clocks.
   Inputs are placed between reads. The installed consumer checks source-derived

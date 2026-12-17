@@ -64,6 +64,32 @@ both sizes.
 
 `retro_reset` is the distinct frontend hard reset; START never triggers it.
 
+## Savestates and run-ahead
+
+The core saves and restores the native 561-byte format-5 snapshot; the payload
+is the frozen native wire, not a libretro-specific header, version or audio
+blob. `retro_serialize_size` reports 0 before content loads and exactly 561
+after. The shipped `.info` advertises `savestate = "true"` and
+`savestate_features = "deterministic"`, so RetroArch may use the state for
+run-ahead and rewind where the frontend enables them. A short buffer, a
+wrong-size payload, a malformed payload or an unsupported savestate context is
+refused without changing the live machine or the caller's buffer.
+
+To use run-ahead, enable Settings -> Latency -> Run-Ahead and set Run-Ahead
+Frames to 1, 2 or 3. The core advances one 228-color-clock raster line per
+chunk, so the presentation phase is invariant at each call boundary and the
+machine-only snapshot is sufficient: the frontend saves, runs the configured
+number of speculative frames, restores and runs the real frame. The Linux
+x86_64 lanes prove that the real call's published frame, submitted audio batch
+and 561-byte state equal an uninterrupted call at depths 1-3, and that an
+omitted restore, a stale restore, a one-frame-late input and leaked speculative
+audio each fail closed. The leaked-audio control builds the leaked batch (the
+anchor call's PCM prepended to the real batch) and requires the lane's own
+audio comparison to reject it while accepting the correct model's batch. These
+are lane results, not a Deck observation: the
+Linux x86_64 lane is build and qualification evidence only, it is never
+performance evidence, and this route makes no hardware claim.
+
 ## Expected log
 
 The log prefix varies by RetroArch version, so match the fields, not the

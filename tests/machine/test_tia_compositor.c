@@ -1308,14 +1308,14 @@ static bool check_copy_latch(const twx_av_sample *s)
 
 static bool object_latch_snapshot_continuation(void)
 {
-    enum { SNAPSHOT_V4_SIZE = 393, PREFIX_CLOCKS = 337, TAIL_CLOCKS = 80 };
+    enum { SNAPSHOT_SIZE = 561, PREFIX_CLOCKS = 337, TAIL_CLOCKS = 80 };
     recipe r;
     twx_machine *source = NULL;
     twx_machine *target = NULL;
     twx_av_sample prefix[PREFIX_CLOCKS];
     twx_av_sample source_tail[TAIL_CLOCKS];
     twx_av_sample target_tail[TAIL_CLOCKS];
-    uint8_t snapshot[SNAPSHOT_V4_SIZE + 1u];
+    uint8_t snapshot[SNAPSHOT_SIZE + 1u];
     size_t snapshot_size = 0u;
     size_t written = 0u;
     twx_advance_result result;
@@ -1326,12 +1326,12 @@ static bool object_latch_snapshot_continuation(void)
     if (!create(&source, &r) || !create(&target, &r) ||
         !run(source, PREFIX_CLOCKS, TWX_CAPTURE_VIDEO, prefix, &result) ||
         twx_machine_snapshot_size(source, &snapshot_size) != TWX_OK ||
-        snapshot_size != SNAPSHOT_V4_SIZE ||
-        twx_machine_save_snapshot(source, snapshot, SNAPSHOT_V4_SIZE,
+        snapshot_size != SNAPSHOT_SIZE ||
+        twx_machine_save_snapshot(source, snapshot, SNAPSHOT_SIZE,
                                   &written) != TWX_OK ||
-        written != SNAPSHOT_V4_SIZE || snapshot[204u + 0x1bu] != 0u ||
-        snapshot[SNAPSHOT_V4_SIZE] != 0xa5u ||
-        twx_machine_restore_snapshot(target, snapshot, SNAPSHOT_V4_SIZE) !=
+        written != SNAPSHOT_SIZE || snapshot[204u + 0x1bu] != 0u ||
+        snapshot[SNAPSHOT_SIZE] != 0xa5u ||
+        twx_machine_restore_snapshot(target, snapshot, SNAPSHOT_SIZE) !=
             TWX_OK ||
         !run(source, TAIL_CLOCKS, TWX_CAPTURE_VIDEO, source_tail, &result) ||
         !run(target, TAIL_CLOCKS, TWX_CAPTURE_VIDEO, target_tail, &result) ||
@@ -1518,14 +1518,14 @@ static void focus_ball_recipe(recipe *r)
 
 static bool focus_ball_snapshot_continuation(void)
 {
-    enum { SNAPSHOT_V4_SIZE = 393, PREFIX_CLOCKS = 566, TAIL_CLOCKS = 90 };
+    enum { SNAPSHOT_SIZE = 561, PREFIX_CLOCKS = 566, TAIL_CLOCKS = 90 };
     recipe r;
     twx_machine *source = NULL;
     twx_machine *target = NULL;
     twx_av_sample prefix[PREFIX_CLOCKS];
     twx_av_sample source_tail[TAIL_CLOCKS];
     twx_av_sample target_tail[TAIL_CLOCKS];
-    uint8_t snapshot[SNAPSHOT_V4_SIZE + 1u];
+    uint8_t snapshot[SNAPSHOT_SIZE + 1u];
     size_t snapshot_size = 0u;
     size_t written = 0u;
     twx_advance_result result;
@@ -1538,11 +1538,11 @@ static bool focus_ball_snapshot_continuation(void)
     if (!create(&source, &r) || !create(&target, &r) ||
         !run(source, PREFIX_CLOCKS, TWX_CAPTURE_VIDEO, prefix, &result) ||
         twx_machine_snapshot_size(source, &snapshot_size) != TWX_OK ||
-        snapshot_size != SNAPSHOT_V4_SIZE ||
-        twx_machine_save_snapshot(source, snapshot, SNAPSHOT_V4_SIZE,
+        snapshot_size != SNAPSHOT_SIZE ||
+        twx_machine_save_snapshot(source, snapshot, SNAPSHOT_SIZE,
                                   &written) != TWX_OK ||
-        written != SNAPSHOT_V4_SIZE || snapshot[SNAPSHOT_V4_SIZE] != 0xa5u ||
-        twx_machine_restore_snapshot(target, snapshot, SNAPSHOT_V4_SIZE) !=
+        written != SNAPSHOT_SIZE || snapshot[SNAPSHOT_SIZE] != 0xa5u ||
+        twx_machine_restore_snapshot(target, snapshot, SNAPSHOT_SIZE) !=
             TWX_OK ||
         !run(source, TAIL_CLOCKS, TWX_CAPTURE_VIDEO, source_tail, &result) ||
         !run(target, TAIL_CLOCKS, TWX_CAPTURE_VIDEO, target_tail, &result) ||

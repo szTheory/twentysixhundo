@@ -1,20 +1,215 @@
 #include <twentysixhundo/twentysixhundo.h>
 
 #include "../fixtures/diagnostic_expectations.h"
+#include "tia_audio_model.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#define AUDIO_TEST_CLOCKS 17500u
-#define AUDIO_UNSUPPORTED_EDGE 114u
-#define AUDIO_UNKNOWN_STOP_BUDGET 200u
+#define AUDIO_TEST_CLOCKS 20000u
 #define AUDIO_PATH_CAPACITY 4096u
+#define AUDIO_COLOR_CLOCKS_PER_LINE 228u
+#define AUDIO_DOCUMENTED_STEPS 40u
+#define AUDIO_DOCUMENTED_CAPTURE 4700u
 
 typedef struct fixture_pair {
     uint8_t base[TWX_DIAG_FIXTURE_SIZE];
     uint8_t variant[TWX_DIAG_FIXTURE_SIZE];
 } fixture_pair;
+
+typedef struct audio_write {
+    size_t clock;
+    uint8_t address;
+    uint8_t value;
+} audio_write;
+
+/* A from-scratch reference model of the documented generator, kept independent
+ * of src/tia.c. It models the same published recurrence so each lane can derive
+ * its expected level from the authored bus-write clocks. */
+typedef struct oracle_channel {
+    uint8_t pending_control;
+    uint8_t pending_frequency;
+    uint8_t pending_volume;
+    uint8_t effective_control;
+    uint8_t effective_frequency;
+    uint8_t effective_volume;
+    uint8_t divider_count;
+    uint8_t noise_register;
+    uint8_t pulse_register;
+    uint8_t divider_preres;
+    uint8_t divider_res;
+    uint8_t audc_latch;
+} oracle_channel;
+
+typedef struct oracle {
+    oracle_channel channel[2];
+} oracle;
+
+static uint8_t oracle_gate(uint8_t control, uint8_t noise)
+{
+    const unsigned int l = (unsigned int)(control & 3u);
+
+    if (l <= 1u) {
+        return 1u;
+    }
+    if (l == 2u) {
+        return (noise == 8u || noise == 24u) ? 1u : 0u;
+    }
+    return (uint8_t)((noise >> 4u) & 1u);
+}
+
+static uint8_t oracle_noise_input(uint8_t control, uint8_t noise,
+                                  uint8_t pulse)
+{
+    const unsigned int l = (unsigned int)(control & 3u);
+    const unsigned int n4 = (unsigned int)((noise >> 4u) & 1u);
+    const unsigned int n2 = (unsigned int)((noise >> 2u) & 1u);
+    const unsigned int p3 = (unsigned int)((pulse >> 3u) & 1u);
+    unsigned int value;
+
+    if (control == 0u) {
+        return 1u;
+    }
+    value = n4 ^ (l != 0u ? n2 : p3);
+    if (noise == 0u && (l != 0u || pulse == 0u)) {
+        value |= 1u;
+    }
+    return (uint8_t)(value & 1u);
+}
+
+static uint8_t oracle_pulse_input(uint8_t control, uint8_t noise,
+                                  uint8_t pulse)
+{
+    const unsigned int h = (unsigned int)(control >> 2u);
+
+    if (control == 0u) {
+        return 1u;
+    }
+    if (h == 0u) {
+        return (uint8_t)((((pulse >> 2u) ^ (pulse >> 3u)) & 1u) |
+                         (pulse == 0u ? 1u : 0u));
+    }
+    if (h == 1u) {
+        return (uint8_t)(((unsigned int)(pulse & 1u) ^ 1u) & 1u);
+    }
+    if (h == 2u) {
+        return (uint8_t)((noise >> 4u) & 1u);
+    }
+    return (uint8_t)(((pulse & 7u) <= 3u || (pulse & 7u) == 5u) ? 1u : 0u);
+}
+
+static void oracle_phase_a(oracle_channel *channel)
+{
+    bool match;
+
+    channel->effective_control = channel->pending_control;
+    channel->effective_frequency = channel->pending_frequency;
+    channel->effective_volume = channel->pending_volume;
+    match = channel->divider_count == channel->effective_frequency;
+    channel->divider_preres = channel->divider_res;
+    if (match) {
+        channel->divider_count = 0u;
+        channel->divider_res = 1u;
+    } else {
+        channel->divider_count = (uint8_t)((channel->divider_count + 1u) & 31u);
+        channel->divider_res = 0u;
+    }
+    channel->audc_latch =
+        oracle_gate(channel->effective_control, channel->noise_register);
+}
+
+static void oracle_phase_b(oracle_channel *channel)
+{
+    uint8_t noise_input;
+    uint8_t pulse_input;
+
+    if (channel->divider_res == 0u) {
+        return;
+    }
+    noise_input = oracle_noise_input(channel->effective_control,
+                                     channel->noise_register,
+                                     channel->pulse_register);
+    pulse_input = oracle_pulse_input(channel->effective_control,
+                                     channel->noise_register,
+                                     channel->pulse_register);
+    channel->noise_register =
+        (uint8_t)(((channel->noise_register << 1u) | noise_input) & 31u);
+    if (channel->audc_latch != 0u) {
+        channel->pulse_register =
+            (uint8_t)(((channel->pulse_register << 1u) | pulse_input) & 15u);
+    }
+}
+
+static uint8_t oracle_level(const oracle_channel *channel)
+{
+    if (channel->effective_control == 0u || channel->pending_volume == 0u) {
+        return 0u;
+    }
+    return (uint8_t)(channel->pending_volume *
+                     ((channel->pulse_register >> 3u) & 1u));
+}
+
+static void oracle_write(oracle *state, uint8_t address, uint8_t value)
+{
+    const uint8_t index = (uint8_t)(address & 0x3fu);
+    oracle_channel *channel = NULL;
+
+    switch (index) {
+    case 0x15u:
+    case 0x17u:
+    case 0x19u:
+        channel = &state->channel[0];
+        break;
+    case 0x16u:
+    case 0x18u:
+    case 0x1au:
+        channel = &state->channel[1];
+        break;
+    default:
+        return;
+    }
+    if (index == 0x15u || index == 0x16u) {
+        channel->pending_control = (uint8_t)(value & 0x0fu);
+    } else if (index == 0x17u || index == 0x18u) {
+        channel->pending_frequency = (uint8_t)(value & 0x1fu);
+    } else {
+        channel->pending_volume = (uint8_t)(value & 0x0fu);
+    }
+}
+
+/* Sample-before-tick: a bus write completing at guest clock i runs in the CPU
+ * tick after sample i-1, so it is first visible in sample i. Apply the write
+ * before capturing the sample at its completion clock. */
+static void build_oracle_levels(uint8_t *levels, size_t count,
+                                const audio_write *writes, size_t write_count)
+{
+    oracle state;
+    size_t write_index = 0u;
+    size_t clock;
+
+    memset(&state, 0, sizeof(state));
+    for (clock = 0u; clock < count; clock++) {
+        const unsigned int next =
+            (unsigned int)((clock + 1u) % AUDIO_COLOR_CLOCKS_PER_LINE);
+
+        while (write_index < write_count &&
+               writes[write_index].clock == clock) {
+            oracle_write(&state, writes[write_index].address,
+                         writes[write_index].value);
+            write_index++;
+        }
+        levels[clock * 2u] = oracle_level(&state.channel[0]);
+        levels[clock * 2u + 1u] = oracle_level(&state.channel[1]);
+        if (next == 0u || next == 72u) {
+            oracle_phase_a(&state.channel[0]);
+            oracle_phase_a(&state.channel[1]);
+        } else if (next == 32u || next == 144u) {
+            oracle_phase_b(&state.channel[0]);
+            oracle_phase_b(&state.channel[1]);
+        }
+    }
+}
 
 static int read_image(const char *directory,
                       const char *name,
@@ -88,11 +283,20 @@ static void emit_audio_write(uint8_t image[TWX_DIAG_FIXTURE_SIZE],
     image[(*offset)++] = address;
 }
 
-static void build_color_poly_audio(
-    uint8_t image[TWX_DIAG_FIXTURE_SIZE])
+static void emit_loop(uint8_t image[TWX_DIAG_FIXTURE_SIZE], size_t offset)
+{
+    const uint16_t loop_address = (uint16_t)(0xf000u + offset);
+
+    image[offset++] = 0x4cu; /* JMP loop */
+    image[offset++] = (uint8_t)(loop_address & 0x00ffu);
+    image[offset] = (uint8_t)(loop_address >> 8u);
+    image[0xffcu] = 0x00u;
+    image[0xffdu] = 0xf0u;
+}
+
+static void build_color_poly_audio(uint8_t image[TWX_DIAG_FIXTURE_SIZE])
 {
     size_t offset = 0u;
-    uint16_t loop_address;
 
     memset(image, 0xeau, TWX_DIAG_FIXTURE_SIZE);
     emit_audio_write(image, &offset, 0x15u, 1u);  /* AUDC0 poly4 */
@@ -101,12 +305,21 @@ static void build_color_poly_audio(
     emit_audio_write(image, &offset, 0x16u, 8u);  /* AUDC1 poly9 */
     emit_audio_write(image, &offset, 0x18u, 0u);  /* AUDF1 minimum */
     emit_audio_write(image, &offset, 0x1au, 31u); /* AUDV1 masks to15 */
-    loop_address = (uint16_t)(0xf000u + offset);
-    image[offset++] = 0x4cu; /* JMP loop */
-    image[offset++] = (uint8_t)(loop_address & 0x00ffu);
-    image[offset] = (uint8_t)(loop_address >> 8u);
-    image[0xffcu] = 0x00u;
-    image[0xffdu] = 0xf0u;
+    emit_loop(image, offset);
+}
+
+/* One channel configured before the first processed A at clock 72, so the
+ * documented zero-start table applies from the first enabled B. */
+static void build_documented_guest(uint8_t image[TWX_DIAG_FIXTURE_SIZE],
+                                   uint8_t control)
+{
+    size_t offset = 0u;
+
+    memset(image, 0xeau, TWX_DIAG_FIXTURE_SIZE);
+    emit_audio_write(image, &offset, 0x15u, control);
+    emit_audio_write(image, &offset, 0x17u, 0u);
+    emit_audio_write(image, &offset, 0x19u, 15u);
+    emit_loop(image, offset);
 }
 
 static int emit_audio_write_at_clock(
@@ -150,7 +363,6 @@ static void build_color_edge_audio(
 {
     size_t offset = 0u;
     unsigned int elapsed_cpu_cycles = 0u;
-    uint16_t loop_address;
 
     memset(image, 0xeau, TWX_DIAG_FIXTURE_SIZE);
     emit_audio_write(image, &offset, 0x15u, 1u); /* AUDC0 poly4 */
@@ -160,7 +372,7 @@ static void build_color_edge_audio(
     if (!emit_audio_write_at_clock(image, &offset, &elapsed_cpu_cycles, 81u,
                                    0x18u, 127u) || /* AUDF1 masked to31 */
         !emit_audio_write_at_clock(image, &offset, &elapsed_cpu_cycles, 114u,
-                                   0x16u, 8u) || /* AUDC1 on the TIA edge */
+                                   0x16u, 8u) || /* AUDC1 on the old edge */
         !emit_audio_write_at_clock(image, &offset, &elapsed_cpu_cycles, 129u,
                                    0x1au, 31u) || /* AUDV1 masked after edge */
         !emit_audio_write_at_clock(image, &offset, &elapsed_cpu_cycles, 150u,
@@ -168,12 +380,7 @@ static void build_color_edge_audio(
         memset(image, 0u, TWX_DIAG_FIXTURE_SIZE);
         return;
     }
-    loop_address = (uint16_t)(0xf000u + offset);
-    image[offset++] = 0x4cu;
-    image[offset++] = (uint8_t)(loop_address & 0x00ffu);
-    image[offset] = (uint8_t)(loop_address >> 8u);
-    image[0xffcu] = 0x00u;
-    image[0xffdu] = 0xf0u;
+    emit_loop(image, offset);
 }
 
 static int build_color_retained_audio(
@@ -183,7 +390,6 @@ static int build_color_retained_audio(
 {
     size_t offset = 0u;
     unsigned int elapsed_cpu_cycles = 0u;
-    uint16_t loop_address;
 
     memset(image, 0xeau, TWX_DIAG_FIXTURE_SIZE);
     emit_audio_write(image, &offset, 0x15u, 1u); /* AUDC0 poly4 */
@@ -207,12 +413,7 @@ static int build_color_retained_audio(
         memset(image, 0u, TWX_DIAG_FIXTURE_SIZE);
         return 0;
     }
-    loop_address = (uint16_t)(0xf000u + offset);
-    image[offset++] = 0x4cu;
-    image[offset++] = (uint8_t)(loop_address & 0x00ffu);
-    image[offset] = (uint8_t)(loop_address >> 8u);
-    image[0xffcu] = 0x00u;
-    image[0xffdu] = 0xf0u;
+    emit_loop(image, offset);
     return 1;
 }
 
@@ -224,104 +425,334 @@ static int advance_capture(twx_machine *machine,
                            uint64_t expected_after,
                            twx_stop_reason expected_reason);
 
-static uint8_t poly_next(uint16_t *state, unsigned int width)
+static int verify_samples(const twx_av_sample *samples,
+                          size_t count,
+                          size_t first_clock,
+                          int variant,
+                          const uint8_t *levels,
+                          uint32_t channels)
 {
-    const unsigned int tap = width == 4u ? 1u : 4u;
-    const uint8_t output = (uint8_t)(*state & 1u);
-    const uint16_t feedback =
-        (uint16_t)(((*state >> tap) ^ *state) & 1u);
-
-    *state = (uint16_t)((*state >> 1u) | (feedback << (width - 1u)));
-    return output;
-}
-
-static int verify_color_poly_sequences(void)
-{
-    static const uint8_t poly4_prefix[15] = {
-        1u, 1u, 1u, 1u, 0u, 0u, 0u, 1u, 0u, 0u, 1u, 1u, 0u, 1u, 0u
-    };
-    static const uint8_t poly9_prefix[15] = {
-        1u, 1u, 1u, 1u, 1u, 1u, 1u, 1u, 1u, 0u, 0u, 0u, 0u, 0u, 1u
-    };
-    enum { COLOR_POLY_CLOCKS = 114u + 511u * 114u + 1u };
-    uint8_t image[TWX_DIAG_FIXTURE_SIZE];
-    twx_av_sample *samples = NULL;
-    twx_output_buffers output;
-    twx_advance_result result;
-    twx_input input = {0};
-    twx_machine *machine = NULL;
-    uint8_t poly4_bits[512];
-    uint8_t poly9_bits[512];
-    uint16_t poly4_state = 0x0fu;
-    uint16_t poly9_state = 0x1ffu;
     size_t index;
-    int ok = 0;
 
-    build_color_poly_audio(image);
-    samples = (twx_av_sample *)malloc(COLOR_POLY_CLOCKS * sizeof(*samples));
-    machine = create_loaded_profile(TWX_PROFILE_NTSC_COLOR, image);
-    if (samples == NULL || machine == NULL) {
-        goto done;
-    }
-    for (index = 0u; index < 512u; index++) {
-        poly4_bits[index] = poly_next(&poly4_state, 4u);
-        poly9_bits[index] = poly_next(&poly9_state, 9u);
-    }
-    if (memcmp(poly4_bits, poly4_prefix, sizeof(poly4_prefix)) != 0 ||
-        memcmp(poly9_bits, poly9_prefix, sizeof(poly9_prefix)) != 0 ||
-        poly4_bits[15] != poly4_bits[0] ||
-        poly9_bits[511] != poly9_bits[0]) {
-        goto done;
-    }
-
-    output = (twx_output_buffers){samples, COLOR_POLY_CLOCKS,
-                                  (uint32_t)TWX_CAPTURE_AUDIO};
-    if (twx_machine_advance(machine, &input, COLOR_POLY_CLOCKS, &output,
-                            &result) != TWX_OK ||
-        result.consumed_color_clocks != COLOR_POLY_CLOCKS ||
-        result.stop_reason != TWX_STOP_BUDGET_EXHAUSTED ||
-        result.samples_written != COLOR_POLY_CLOCKS) {
-        goto done;
-    }
-    for (index = 0u; index < COLOR_POLY_CLOCKS; index++) {
-        const size_t step = index < 114u ? 0u : (index / 114u) - 1u;
+    for (index = 0u; index < count; index++) {
+        const size_t clock = first_clock + index;
+        const uint8_t expected_color =
+            (channels & (uint32_t)TWX_CAPTURE_VIDEO) != 0u && clock >= 51u
+                ? (uint8_t)(variant ? TWX_DIAG_AUDIO_VARIANT_RAW_COLOR
+                                    : TWX_DIAG_AUDIO_RAW_COLOR)
+                : 0u;
+        const uint8_t expected_video_flags =
+            (channels & (uint32_t)TWX_CAPTURE_VIDEO) != 0u &&
+                    clock % TWX_DIAG_TIMER_COLOR_CLOCKS_PER_LINE <
+                        TWX_DIAG_TIMER_HBLANK_CLOCKS
+                ? (uint8_t)TWX_VIDEO_HBLANK
+                : 0u;
         const uint8_t expected_0 =
-            index < 114u ? 0u : (uint8_t)(poly4_bits[step % 15u] * 15u);
+            (channels & (uint32_t)TWX_CAPTURE_AUDIO) != 0u
+                ? levels[clock * 2u]
+                : 0u;
         const uint8_t expected_1 =
-            index < 114u ? 0u : (uint8_t)(poly9_bits[step % 511u] * 15u);
+            (channels & (uint32_t)TWX_CAPTURE_AUDIO) != 0u
+                ? levels[clock * 2u + 1u]
+                : 0u;
 
-        if (samples[index].audio_channel_0 != expected_0 ||
+        if (samples[index].color_code != expected_color ||
+            samples[index].video_flags != expected_video_flags ||
+            samples[index].audio_channel_0 != expected_0 ||
             samples[index].audio_channel_1 != expected_1) {
             (void)fprintf(stderr,
-                          "ORACLE_MISMATCH: Color polynomial sample %zu got %u/%u expected %u/%u\n",
-                          index,
+                          "ORACLE_MISMATCH: clock %zu got color/flags/audio "
+                          "%u/%u/%u/%u expected %u/%u/%u/%u\n",
+                          clock, (unsigned int)samples[index].color_code,
+                          (unsigned int)samples[index].video_flags,
                           (unsigned int)samples[index].audio_channel_0,
                           (unsigned int)samples[index].audio_channel_1,
+                          (unsigned int)expected_color,
+                          (unsigned int)expected_video_flags,
                           (unsigned int)expected_0,
                           (unsigned int)expected_1);
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int verify_marker(twx_machine *machine, int variant)
+{
+    uint8_t result[2] = {0u, 0u};
+    uint8_t input_values[2] = {0u, 0u};
+    const size_t offset = variant ? TWX_DIAG_AUDIO_VARIANT_MARKER_OFFSET
+                                  : TWX_DIAG_AUDIO_MARKER_OFFSET;
+    const uint8_t marker = variant ? TWX_DIAG_AUDIO_VARIANT_MARKER
+                                   : TWX_DIAG_AUDIO_MARKER;
+    const size_t input_offset = variant
+                                    ? TWX_DIAG_AUDIO_VARIANT_INPUT_OFFSET
+                                    : TWX_DIAG_AUDIO_INPUT_OFFSET;
+    const size_t fire_offset = variant
+                                   ? TWX_DIAG_AUDIO_VARIANT_FIRE_OFFSET
+                                   : TWX_DIAG_AUDIO_FIRE_OFFSET;
+    const int marker_read =
+        twx_machine_read_riot_ram(machine, offset, result, sizeof(result));
+    const int input_read =
+        twx_machine_read_riot_ram(machine, input_offset, input_values, 1u);
+    const int fire_read =
+        twx_machine_read_riot_ram(machine, fire_offset, &input_values[1], 1u);
+
+    if (marker_read != TWX_OK || input_read != TWX_OK || fire_read != TWX_OK ||
+        result[0] != marker || result[1] != 0u ||
+        input_values[0] !=
+            (TWX_DIAG_INPUT_RELEASED_MASK |
+             TWX_DIAG_INPUT_P1_DIRECTIONS_RELEASED) ||
+        (input_values[1] & 0x80u) != TWX_DIAG_INPUT_FIRE_RELEASED_BIT) {
+        (void)fprintf(stderr,
+                      "ORACLE_MISMATCH: marker/input RAM %02x/%02x %02x/%02x "
+                      "expected %02x/00 %02x/%02x reads %d/%d/%d\n",
+                      (unsigned int)result[0], (unsigned int)result[1],
+                      (unsigned int)input_values[0],
+                      (unsigned int)input_values[1], (unsigned int)marker,
+                      (unsigned int)(TWX_DIAG_INPUT_RELEASED_MASK |
+                                     TWX_DIAG_INPUT_P1_DIRECTIONS_RELEASED),
+                      (unsigned int)TWX_DIAG_INPUT_FIRE_RELEASED_BIT,
+                      marker_read, input_read, fire_read);
+        return 0;
+    }
+    return 1;
+}
+
+static int verify_guest_input_observations(
+    const uint8_t image[TWX_DIAG_FIXTURE_SIZE], int variant,
+    const uint8_t *levels)
+{
+    twx_av_sample samples[400u];
+    twx_machine *machine = create_loaded(image);
+    twx_input input = {0};
+    twx_output_buffers output = {
+        samples, sizeof(samples) / sizeof(samples[0]),
+        (uint32_t)TWX_CAPTURE_AUDIO
+    };
+    twx_advance_result result;
+    uint8_t observed[2] = {0u, 0u};
+    const size_t input_offset = variant
+                                    ? TWX_DIAG_AUDIO_VARIANT_INPUT_OFFSET
+                                    : TWX_DIAG_AUDIO_INPUT_OFFSET;
+    const size_t fire_offset = variant
+                                   ? TWX_DIAG_AUDIO_VARIANT_FIRE_OFFSET
+                                   : TWX_DIAG_AUDIO_FIRE_OFFSET;
+    int ok;
+
+    if (machine == NULL) {
+        return 0;
+    }
+    input.joystick_up = true;
+    input.joystick_left = true;
+    input.joystick_fire = true;
+    ok = twx_machine_advance(machine, &input,
+                             sizeof(samples) / sizeof(samples[0]), &output,
+                             &result) == TWX_OK &&
+         result.consumed_color_clocks ==
+             sizeof(samples) / sizeof(samples[0]) &&
+         result.valid_channels == (uint32_t)TWX_CAPTURE_AUDIO &&
+         result.samples_written == sizeof(samples) / sizeof(samples[0]) &&
+         verify_samples(samples, sizeof(samples) / sizeof(samples[0]), 0u,
+                        variant, levels, (uint32_t)TWX_CAPTURE_AUDIO) &&
+         twx_machine_read_riot_ram(machine, input_offset, observed, 1u) ==
+             TWX_OK &&
+         twx_machine_read_riot_ram(machine, fire_offset, &observed[1], 1u) ==
+             TWX_OK &&
+         observed[0] == TWX_DIAG_AUDIO_INPUT_VALUE &&
+         (observed[1] & 0x80u) ==
+             TWX_DIAG_AUDIO_FIRE_PRESSED_VALUE;
+    twx_machine_destroy(machine);
+    return ok;
+}
+
+static int advance_capture(twx_machine *machine,
+                           uint64_t clocks,
+                           uint32_t channels,
+                           twx_av_sample *samples,
+                           size_t capacity,
+                           uint64_t expected_after,
+                           twx_stop_reason expected_reason)
+{
+    const twx_input input = {0};
+    twx_output_buffers output = {samples, capacity, channels};
+    twx_advance_result result = {0};
+    twx_status status =
+        twx_machine_advance(machine, &input, clocks, &output, &result);
+    const size_t expected_samples = channels == 0u ? 0u :
+                                                        (size_t)result.consumed_color_clocks;
+
+    if (status != TWX_OK || result.requested_color_clocks != clocks ||
+        result.consumed_color_clocks != clocks ||
+        result.guest_color_clock_after != expected_after ||
+        result.stop_reason != expected_reason ||
+        result.valid_channels != channels ||
+        result.samples_written != expected_samples) {
+        (void)fprintf(stderr,
+                      "ORACLE_MISMATCH: capture result status=%d request=%llu "
+                      "consumed=%llu after=%llu valid=%u samples=%zu\n",
+                      (int)status,
+                      (unsigned long long)result.requested_color_clocks,
+                      (unsigned long long)result.consumed_color_clocks,
+                      (unsigned long long)result.guest_color_clock_after,
+                      result.valid_channels, result.samples_written);
+        return 0;
+    }
+    return 1;
+}
+
+static int capture_whole(const uint8_t image[TWX_DIAG_FIXTURE_SIZE],
+                         int variant,
+                         uint32_t channels,
+                         twx_av_sample *samples,
+                         size_t count,
+                         const uint8_t *levels)
+{
+    twx_machine *machine = create_loaded(image);
+    int ok;
+
+    if (machine == NULL) {
+        return 0;
+    }
+    memset(samples, 0xa5, count * sizeof(*samples));
+    ok = advance_capture(machine, count, channels, samples, count, count,
+                         TWX_STOP_BUDGET_EXHAUSTED) &&
+         verify_samples(samples, count, 0u, variant, levels, channels) &&
+         verify_marker(machine, variant);
+    twx_machine_destroy(machine);
+    return ok;
+}
+
+static const size_t split_ends[] = {
+    1u, 65u, 66u, 83u, 84u, 98u, 99u, 113u, 114u, 115u,
+    227u, 228u, 239u, 240u, 254u, 255u, 341u, 342u, 3647u,
+    3648u, 3761u, 3762u, 7295u, 7296u, 11087u, 11088u,
+    14735u, 14736u, 18383u, 18384u, 18504u, 18505u, 19503u,
+    19504u, AUDIO_TEST_CLOCKS
+};
+
+static int capture_split(twx_machine *machine,
+                         twx_av_sample *samples,
+                         int variant,
+                         const uint8_t *levels)
+{
+    size_t start = 0u;
+    size_t point;
+
+    for (point = 0u; point < sizeof(split_ends) / sizeof(split_ends[0]);
+         point++) {
+        const size_t end = split_ends[point];
+        const size_t length = end - start;
+
+        if (!advance_capture(machine, length, (uint32_t)TWX_CAPTURE_AUDIO,
+                             &samples[start], length, end,
+                             TWX_STOP_BUDGET_EXHAUSTED) ||
+            !verify_samples(&samples[start], length, start, variant, levels,
+                            (uint32_t)TWX_CAPTURE_AUDIO)) {
+            return 0;
+        }
+        start = end;
+    }
+    return start == AUDIO_TEST_CLOCKS;
+}
+
+/* Documented first-40 P3 outputs from a zero start at AUDF 0, transcribed from
+ * the cited waveform table. Only controls whose emitted level is P3 * volume
+ * are used as level oracles here; mode 0 is silent by the explicit predicate. */
+static const char *const documented_p3[16] = {
+    "0001111111111111111111111111111111111111",
+    "0001001101011110001001101011110001001101",
+    "0000000000000000000000000000000000000000",
+    "0000000000011100110000100111111000000000",
+    "0001010101010101010101010101010101010101",
+    "0001010101010101010101010101010101010101",
+    "0000000000000000000000000000000000000000",
+    "0000000000011101010000100101100111110001",
+    "0000000010000100011000010011100101010110",
+    "0000000010010110011111000110111010100001",
+    "0000000000000000000000000000000000000000",
+    "0000000000011111111111111111111111111111",
+    "0001110001110001110001110001110001110001",
+    "0001110001110001110001110001110001110001",
+    "0000000000000000000000000000000000000000",
+    "0000000000011111000000111100000111111111"
+};
+
+/* The k-th enabled B from a zero start at AUDF 0. */
+static size_t documented_b_clock(size_t step)
+{
+    return (step % 2u == 0u) ? 228u * (step / 2u) + 144u
+                             : 228u * (step / 2u) + 260u;
+}
+
+static int verify_color_documented_sequences(void)
+{
+    static const uint8_t controls[2] = {1u, 8u};
+    uint8_t image[TWX_DIAG_FIXTURE_SIZE];
+    twx_av_sample *samples = NULL;
+    size_t control_index;
+    int ok = 0;
+
+    samples = (twx_av_sample *)malloc(AUDIO_DOCUMENTED_CAPTURE *
+                                      sizeof(*samples));
+    if (samples == NULL) {
+        return 0;
+    }
+    for (control_index = 0u; control_index < 2u; control_index++) {
+        const uint8_t control = controls[control_index];
+        twx_machine *machine;
+        size_t step;
+
+        build_documented_guest(image, control);
+        machine = create_loaded_profile(TWX_PROFILE_NTSC_COLOR, image);
+        if (machine == NULL ||
+            !advance_capture(machine, AUDIO_DOCUMENTED_CAPTURE,
+                             (uint32_t)TWX_CAPTURE_AUDIO, samples,
+                             AUDIO_DOCUMENTED_CAPTURE,
+                             AUDIO_DOCUMENTED_CAPTURE,
+                             TWX_STOP_BUDGET_EXHAUSTED)) {
+            twx_machine_destroy(machine);
             goto done;
         }
+        for (step = 0u; step < AUDIO_DOCUMENTED_STEPS; step++) {
+            const size_t clock = documented_b_clock(step);
+            const uint8_t expected =
+                documented_p3[control][step] == '1' ? 15u : 0u;
+
+            if (samples[clock].audio_channel_0 != expected ||
+                samples[clock].audio_channel_1 != 0u) {
+                (void)fprintf(stderr,
+                              "ORACLE_MISMATCH: documented control %u step %zu "
+                              "clock %zu got %u expected %u\n",
+                              (unsigned int)control, step, clock,
+                              (unsigned int)samples[clock].audio_channel_0,
+                              (unsigned int)expected);
+                twx_machine_destroy(machine);
+                goto done;
+            }
+        }
+        twx_machine_destroy(machine);
     }
     ok = 1;
 
 done:
-    twx_machine_destroy(machine);
     free(samples);
     if (!ok) {
         (void)fprintf(stderr,
-                      "ORACLE_MISMATCH: Color mode1/8 literal sequence or period\n");
+                      "ORACLE_MISMATCH: documented 16-AUDC recurrence sequence\n");
     }
     return ok;
 }
 
-static int verify_color_edge_masks(void)
+static int verify_color_timed_writes(void)
 {
-    enum { COLOR_EDGE_CLOCKS = 33061u };
+    enum { COLOR_EDGE_CLOCKS = 2000u };
+    static const audio_write writes[] = {
+        {36u, 0x15u, 1u}, {51u, 0x19u, 31u}, {81u, 0x18u, 127u},
+        {114u, 0x16u, 8u}, {129u, 0x1au, 31u}, {150u, 0x17u, 90u}
+    };
     uint8_t image[TWX_DIAG_FIXTURE_SIZE];
-    uint8_t poly4_bits[16];
-    uint8_t poly9_bits[512];
-    uint16_t poly4_state = 0x0fu;
-    uint16_t poly9_state = 0x1ffu;
+    uint8_t levels[COLOR_EDGE_CLOCKS * 2u];
     twx_av_sample *samples = NULL;
     twx_machine *machine = NULL;
     size_t index;
@@ -331,12 +762,8 @@ static int verify_color_edge_masks(void)
     if (image[0] == 0u) {
         return 0;
     }
-    for (index = 0u; index < sizeof(poly4_bits); index++) {
-        poly4_bits[index] = poly_next(&poly4_state, 4u);
-    }
-    for (index = 0u; index < sizeof(poly9_bits); index++) {
-        poly9_bits[index] = poly_next(&poly9_state, 9u);
-    }
+    build_oracle_levels(levels, COLOR_EDGE_CLOCKS, writes,
+                        sizeof(writes) / sizeof(writes[0]));
     samples = (twx_av_sample *)malloc(COLOR_EDGE_CLOCKS * sizeof(*samples));
     machine = create_loaded_profile(TWX_PROFILE_NTSC_COLOR, image);
     if (samples == NULL || machine == NULL) {
@@ -365,28 +792,16 @@ static int verify_color_edge_masks(void)
         goto done;
     }
     for (index = 0u; index < COLOR_EDGE_CLOCKS; index++) {
-        uint8_t expected_0 = 0u;
-        uint8_t expected_1 = 0u;
-
-        if (index >= 114u) {
-            const size_t step = index < 228u
-                                    ? 0u
-                                    : 1u + (index - 228u) / (27u * 114u);
-            expected_0 = (uint8_t)(poly4_bits[step % 15u] * 15u);
-        }
-        if (index >= 228u) {
-            const size_t step = (index - 228u) / (32u * 114u);
-            expected_1 = (uint8_t)(poly9_bits[step % 511u] * 15u);
-        }
-        if (samples[index].audio_channel_0 != expected_0 ||
-            samples[index].audio_channel_1 != expected_1) {
+        if (samples[index].audio_channel_0 != levels[index * 2u] ||
+            samples[index].audio_channel_1 != levels[index * 2u + 1u]) {
             (void)fprintf(stderr,
-                          "ORACLE_MISMATCH: Color edge sample %zu got %u/%u expected %u/%u\n",
+                          "ORACLE_MISMATCH: Color timed sample %zu got %u/%u "
+                          "expected %u/%u\n",
                           index,
                           (unsigned int)samples[index].audio_channel_0,
                           (unsigned int)samples[index].audio_channel_1,
-                          (unsigned int)expected_0,
-                          (unsigned int)expected_1);
+                          (unsigned int)levels[index * 2u],
+                          (unsigned int)levels[index * 2u + 1u]);
             goto done;
         }
     }
@@ -397,7 +812,8 @@ done:
     free(samples);
     if (!ok) {
         (void)fprintf(stderr,
-                      "ORACLE_MISMATCH: Color timed writes, AUDF masks, or 113/114/115 split\n");
+                      "ORACLE_MISMATCH: Color timed writes, AUDF masks, or "
+                      "113/114/115 split\n");
     }
     return ok;
 }
@@ -405,15 +821,13 @@ done:
 static int verify_color_mode_switch_retention(void)
 {
     enum { COLOR_SWITCH_CLOCKS = 1900u };
+    static const audio_write writes[] = {
+        {36u, 0x15u, 1u}, {51u, 0x17u, 0u}, {66u, 0x19u, 15u},
+        {459u, 0x15u, 8u}, {1599u, 0x15u, 1u}, {1713u, 0x15u, 8u}
+    };
     uint8_t image[TWX_DIAG_FIXTURE_SIZE];
-    uint8_t poly4_bits[16];
-    uint8_t poly9_bits[512];
-    uint16_t poly4_state = 0x0fu;
-    uint16_t poly9_state = 0x1ffu;
+    uint8_t levels[COLOR_SWITCH_CLOCKS * 2u];
     twx_av_sample *samples = NULL;
-    twx_output_buffers output;
-    twx_advance_result result;
-    twx_input input = {0};
     twx_machine *machine = NULL;
     size_t index;
     int ok = 0;
@@ -421,46 +835,28 @@ static int verify_color_mode_switch_retention(void)
     if (!build_color_retained_audio(image, 15u, 1)) {
         return 0;
     }
-    for (index = 0u; index < sizeof(poly4_bits); index++) {
-        poly4_bits[index] = poly_next(&poly4_state, 4u);
-    }
-    for (index = 0u; index < sizeof(poly9_bits); index++) {
-        poly9_bits[index] = poly_next(&poly9_state, 9u);
-    }
+    build_oracle_levels(levels, COLOR_SWITCH_CLOCKS, writes,
+                        sizeof(writes) / sizeof(writes[0]));
     samples = (twx_av_sample *)malloc(COLOR_SWITCH_CLOCKS * sizeof(*samples));
     machine = create_loaded_profile(TWX_PROFILE_NTSC_COLOR, image);
     if (samples == NULL || machine == NULL) {
         goto done;
     }
-    output = (twx_output_buffers){samples, COLOR_SWITCH_CLOCKS,
-                                  (uint32_t)TWX_CAPTURE_AUDIO};
-    if (twx_machine_advance(machine, &input, COLOR_SWITCH_CLOCKS, &output,
-                            &result) != TWX_OK ||
-        result.consumed_color_clocks != COLOR_SWITCH_CLOCKS ||
-        result.stop_reason != TWX_STOP_BUDGET_EXHAUSTED ||
-        result.samples_written != COLOR_SWITCH_CLOCKS) {
+    if (!advance_capture(machine, COLOR_SWITCH_CLOCKS,
+                         (uint32_t)TWX_CAPTURE_AUDIO, samples,
+                         COLOR_SWITCH_CLOCKS, COLOR_SWITCH_CLOCKS,
+                         TWX_STOP_BUDGET_EXHAUSTED)) {
         goto done;
     }
     for (index = 0u; index < COLOR_SWITCH_CLOCKS; index++) {
-        uint8_t expected = 0u;
-
-        if (index >= 114u && index < 570u) {
-            expected = (uint8_t)(poly4_bits[((index - 114u) / 114u) % 15u] * 15u);
-        } else if (index >= 570u && index < 1710u) {
-            expected = (uint8_t)(poly9_bits[((index - 570u) / 114u) % 511u] * 15u);
-        } else if (index >= 1710u && index < 1824u) {
-            expected = (uint8_t)(poly4_bits[4u] * 15u);
-        } else if (index >= 1824u) {
-            const size_t step = 10u + (index - 1824u) / 114u;
-            expected = (uint8_t)(poly9_bits[step % 511u] * 15u);
-        }
-        if (samples[index].audio_channel_0 != expected ||
+        if (samples[index].audio_channel_0 != levels[index * 2u] ||
             samples[index].audio_channel_1 != 0u) {
             (void)fprintf(stderr,
-                          "ORACLE_MISMATCH: Color mode-switch sample %zu got %u expected %u\n",
+                          "ORACLE_MISMATCH: Color mode-switch sample %zu got "
+                          "%u expected %u\n",
                           index,
                           (unsigned int)samples[index].audio_channel_0,
-                          (unsigned int)expected);
+                          (unsigned int)levels[index * 2u]);
             goto done;
         }
     }
@@ -471,7 +867,7 @@ done:
     free(samples);
     if (!ok) {
         (void)fprintf(stderr,
-                      "ORACLE_MISMATCH: Color mode1/mode8 sequence retention\n");
+                      "ORACLE_MISMATCH: Color mode-switch recurrence retention\n");
     }
     return ok;
 }
@@ -479,13 +875,13 @@ done:
 static int verify_color_muted_progression(void)
 {
     enum { COLOR_MUTE_CLOCKS = 1400u };
+    static const audio_write writes[] = {
+        {36u, 0x15u, 1u}, {51u, 0x17u, 0u}, {66u, 0x19u, 0u},
+        {1029u, 0x19u, 15u}
+    };
     uint8_t image[TWX_DIAG_FIXTURE_SIZE];
-    uint8_t poly4_bits[16];
-    uint16_t poly4_state = 0x0fu;
+    uint8_t levels[COLOR_MUTE_CLOCKS * 2u];
     twx_av_sample *samples = NULL;
-    twx_output_buffers output;
-    twx_advance_result result;
-    twx_input input = {0};
     twx_machine *machine = NULL;
     size_t index;
     int ok = 0;
@@ -493,35 +889,28 @@ static int verify_color_muted_progression(void)
     if (!build_color_retained_audio(image, 0u, 0)) {
         return 0;
     }
-    for (index = 0u; index < sizeof(poly4_bits); index++) {
-        poly4_bits[index] = poly_next(&poly4_state, 4u);
-    }
+    build_oracle_levels(levels, COLOR_MUTE_CLOCKS, writes,
+                        sizeof(writes) / sizeof(writes[0]));
     samples = (twx_av_sample *)malloc(COLOR_MUTE_CLOCKS * sizeof(*samples));
     machine = create_loaded_profile(TWX_PROFILE_NTSC_COLOR, image);
     if (samples == NULL || machine == NULL) {
         goto done;
     }
-    output = (twx_output_buffers){samples, COLOR_MUTE_CLOCKS,
-                                  (uint32_t)TWX_CAPTURE_AUDIO};
-    if (twx_machine_advance(machine, &input, COLOR_MUTE_CLOCKS, &output,
-                            &result) != TWX_OK ||
-        result.consumed_color_clocks != COLOR_MUTE_CLOCKS ||
-        result.stop_reason != TWX_STOP_BUDGET_EXHAUSTED ||
-        result.samples_written != COLOR_MUTE_CLOCKS) {
+    if (!advance_capture(machine, COLOR_MUTE_CLOCKS,
+                         (uint32_t)TWX_CAPTURE_AUDIO, samples,
+                         COLOR_MUTE_CLOCKS, COLOR_MUTE_CLOCKS,
+                         TWX_STOP_BUDGET_EXHAUSTED)) {
         goto done;
     }
     for (index = 0u; index < COLOR_MUTE_CLOCKS; index++) {
-        const uint8_t expected = index < 1140u
-                                     ? 0u
-                                     : (uint8_t)(poly4_bits[
-                                           ((index - 114u) / 114u) % 15u] * 15u);
-        if (samples[index].audio_channel_0 != expected ||
+        if (samples[index].audio_channel_0 != levels[index * 2u] ||
             samples[index].audio_channel_1 != 0u) {
             (void)fprintf(stderr,
-                          "ORACLE_MISMATCH: Color mute sample %zu got %u expected %u\n",
+                          "ORACLE_MISMATCH: Color mute sample %zu got %u "
+                          "expected %u\n",
                           index,
                           (unsigned int)samples[index].audio_channel_0,
-                          (unsigned int)expected);
+                          (unsigned int)levels[index * 2u]);
             goto done;
         }
     }
@@ -767,451 +1156,243 @@ done:
     return ok;
 }
 
-static uint8_t expected_level(size_t clock, int variant, unsigned channel)
+/* The old unsupported-audio guest, now a legal-control guest. AUDF stays at
+ * its zero reset value, so the documented zero-start table applies. */
+static void build_audio_mode_guest(uint8_t image[TWX_DIAG_FIXTURE_SIZE],
+                                   uint8_t control,
+                                   uint8_t volume)
 {
-    size_t oscillator_start;
-    size_t first_visible;
-
-    if (channel == 0u) {
-        oscillator_start = TWX_DIAG_AUDIO_BASE_CHANNEL_0_FIRST_HIGH;
-        first_visible = variant
-                            ? TWX_DIAG_AUDIO_VARIANT_CHANNEL_0_FIRST_HIGH
-                            : TWX_DIAG_AUDIO_BASE_CHANNEL_0_FIRST_HIGH;
-    } else {
-        oscillator_start = variant
-                               ? TWX_DIAG_AUDIO_VARIANT_CHANNEL_1_FIRST_HIGH
-                               : TWX_DIAG_AUDIO_BASE_CHANNEL_1_FIRST_HIGH;
-        first_visible = oscillator_start;
-    }
-    if (clock < first_visible || clock < oscillator_start ||
-        (channel == 0u &&
-         clock >= TWX_DIAG_AUDIO_VOLUME_MUTE_EFFECTIVE &&
-         clock < TWX_DIAG_AUDIO_VOLUME_RESTORE_EFFECTIVE)) {
-        return 0u;
-    }
-    return ((clock - oscillator_start) /
-            TWX_DIAG_AUDIO_TRANSITION_SPACING) %
-                       2u ==
-                   0u
-               ? 15u
-               : 0u;
-}
-
-static int verify_samples(const twx_av_sample *samples,
-                          size_t count,
-                          size_t first_clock,
-                          int variant,
-                          uint32_t channels)
-{
-    size_t index;
-
-    for (index = 0u; index < count; index++) {
-        const size_t clock = first_clock + index;
-        const uint8_t expected_color =
-            (channels & (uint32_t)TWX_CAPTURE_VIDEO) != 0u && clock >= 51u
-                ? (uint8_t)(variant ? TWX_DIAG_AUDIO_VARIANT_RAW_COLOR
-                                    : TWX_DIAG_AUDIO_RAW_COLOR)
-                : 0u;
-        const uint8_t expected_video_flags =
-            (channels & (uint32_t)TWX_CAPTURE_VIDEO) != 0u &&
-                    clock % TWX_DIAG_TIMER_COLOR_CLOCKS_PER_LINE <
-                        TWX_DIAG_TIMER_HBLANK_CLOCKS
-                ? (uint8_t)TWX_VIDEO_HBLANK
-                : 0u;
-        const uint8_t expected_0 =
-            (channels & (uint32_t)TWX_CAPTURE_AUDIO) != 0u
-                ? expected_level(clock, variant, 0u)
-                : 0u;
-        const uint8_t expected_1 =
-            (channels & (uint32_t)TWX_CAPTURE_AUDIO) != 0u
-                ? expected_level(clock, variant, 1u)
-                : 0u;
-
-        if (samples[index].color_code != expected_color ||
-            samples[index].video_flags != expected_video_flags ||
-            samples[index].audio_channel_0 != expected_0 ||
-            samples[index].audio_channel_1 != expected_1) {
-            (void)fprintf(stderr,
-                          "ORACLE_MISMATCH: clock %zu got color/flags/audio "
-                          "%u/%u/%u/%u expected %u/%u/%u/%u\n",
-                          clock, (unsigned int)samples[index].color_code,
-                          (unsigned int)samples[index].video_flags,
-                          (unsigned int)samples[index].audio_channel_0,
-                          (unsigned int)samples[index].audio_channel_1,
-                          (unsigned int)expected_color,
-                          (unsigned int)expected_video_flags,
-                          (unsigned int)expected_0,
-                          (unsigned int)expected_1);
-            return 0;
-        }
-    }
-    return 1;
-}
-
-static int verify_marker(twx_machine *machine, int variant)
-{
-    uint8_t result[2] = {0u, 0u};
-    uint8_t input_values[2] = {0u, 0u};
-    const size_t offset = variant ? TWX_DIAG_AUDIO_VARIANT_MARKER_OFFSET
-                                  : TWX_DIAG_AUDIO_MARKER_OFFSET;
-    const uint8_t marker = variant ? TWX_DIAG_AUDIO_VARIANT_MARKER
-                                   : TWX_DIAG_AUDIO_MARKER;
-    const size_t input_offset = variant
-                                    ? TWX_DIAG_AUDIO_VARIANT_INPUT_OFFSET
-                                    : TWX_DIAG_AUDIO_INPUT_OFFSET;
-    const size_t fire_offset = variant
-                                   ? TWX_DIAG_AUDIO_VARIANT_FIRE_OFFSET
-                                   : TWX_DIAG_AUDIO_FIRE_OFFSET;
-    const int marker_read =
-        twx_machine_read_riot_ram(machine, offset, result, sizeof(result));
-    const int input_read =
-        twx_machine_read_riot_ram(machine, input_offset, input_values, 1u);
-    const int fire_read =
-        twx_machine_read_riot_ram(machine, fire_offset, &input_values[1], 1u);
-
-    if (marker_read != TWX_OK || input_read != TWX_OK || fire_read != TWX_OK ||
-        result[0] != marker || result[1] != 0u ||
-        input_values[0] !=
-            (TWX_DIAG_INPUT_RELEASED_MASK |
-             TWX_DIAG_INPUT_P1_DIRECTIONS_RELEASED) ||
-        (input_values[1] & 0x80u) != TWX_DIAG_INPUT_FIRE_RELEASED_BIT) {
-        (void)fprintf(stderr,
-                      "ORACLE_MISMATCH: marker/input RAM %02x/%02x %02x/%02x "
-                      "expected %02x/00 %02x/%02x reads %d/%d/%d\n",
-                      (unsigned int)result[0], (unsigned int)result[1],
-                      (unsigned int)input_values[0],
-                      (unsigned int)input_values[1], (unsigned int)marker,
-                      (unsigned int)(TWX_DIAG_INPUT_RELEASED_MASK |
-                                     TWX_DIAG_INPUT_P1_DIRECTIONS_RELEASED),
-                      (unsigned int)TWX_DIAG_INPUT_FIRE_RELEASED_BIT,
-                      marker_read, input_read, fire_read);
-        return 0;
-    }
-    return 1;
-}
-
-static int verify_guest_input_observations(
-    const uint8_t image[TWX_DIAG_FIXTURE_SIZE], int variant)
-{
-    twx_av_sample samples[400u];
-    twx_machine *machine = create_loaded(image);
-    twx_input input = {0};
-    twx_output_buffers output = {
-        samples, sizeof(samples) / sizeof(samples[0]),
-        (uint32_t)TWX_CAPTURE_AUDIO
-    };
-    twx_advance_result result;
-    uint8_t observed[2] = {0u, 0u};
-    const size_t input_offset = variant
-                                    ? TWX_DIAG_AUDIO_VARIANT_INPUT_OFFSET
-                                    : TWX_DIAG_AUDIO_INPUT_OFFSET;
-    const size_t fire_offset = variant
-                                   ? TWX_DIAG_AUDIO_VARIANT_FIRE_OFFSET
-                                   : TWX_DIAG_AUDIO_FIRE_OFFSET;
-    int ok;
-
-    if (machine == NULL) {
-        return 0;
-    }
-    input.joystick_up = true;
-    input.joystick_left = true;
-    input.joystick_fire = true;
-    ok = twx_machine_advance(machine, &input,
-                             sizeof(samples) / sizeof(samples[0]), &output,
-                             &result) == TWX_OK &&
-         result.consumed_color_clocks ==
-             sizeof(samples) / sizeof(samples[0]) &&
-         result.valid_channels == (uint32_t)TWX_CAPTURE_AUDIO &&
-         result.samples_written == sizeof(samples) / sizeof(samples[0]) &&
-         verify_samples(samples, sizeof(samples) / sizeof(samples[0]), 0u,
-                        variant, (uint32_t)TWX_CAPTURE_AUDIO) &&
-         twx_machine_read_riot_ram(machine, input_offset, observed, 1u) ==
-             TWX_OK &&
-         twx_machine_read_riot_ram(machine, fire_offset, &observed[1], 1u) ==
-             TWX_OK &&
-         observed[0] == TWX_DIAG_AUDIO_INPUT_VALUE &&
-         (observed[1] & 0x80u) ==
-             TWX_DIAG_AUDIO_FIRE_PRESSED_VALUE;
-    twx_machine_destroy(machine);
-    return ok;
-}
-
-static int advance_capture(twx_machine *machine,
-                           uint64_t clocks,
-                           uint32_t channels,
-                           twx_av_sample *samples,
-                           size_t capacity,
-                           uint64_t expected_after,
-                           twx_stop_reason expected_reason)
-{
-    const twx_input input = {0};
-    twx_output_buffers output = {samples, capacity, channels};
-    twx_advance_result result = {0};
-    twx_status status =
-        twx_machine_advance(machine, &input, clocks, &output, &result);
-    const size_t expected_samples = channels == 0u ? 0u :
-                                                        (size_t)result.consumed_color_clocks;
-
-    if (status != TWX_OK || result.requested_color_clocks != clocks ||
-        result.consumed_color_clocks != clocks ||
-        result.guest_color_clock_after != expected_after ||
-        result.stop_reason != expected_reason ||
-        result.valid_channels != channels ||
-        result.samples_written != expected_samples) {
-        (void)fprintf(stderr,
-                      "ORACLE_MISMATCH: capture result status=%d request=%llu "
-                      "consumed=%llu after=%llu valid=%u samples=%zu\n",
-                      (int)status,
-                      (unsigned long long)result.requested_color_clocks,
-                      (unsigned long long)result.consumed_color_clocks,
-                      (unsigned long long)result.guest_color_clock_after,
-                      result.valid_channels, result.samples_written);
-        return 0;
-    }
-    return 1;
-}
-
-static int capture_whole(const uint8_t image[TWX_DIAG_FIXTURE_SIZE],
-                         int variant,
-                         uint32_t channels,
-                         twx_av_sample *samples,
-                         size_t count)
-{
-    twx_machine *machine = create_loaded(image);
-    int ok;
-
-    if (machine == NULL) {
-        return 0;
-    }
-    memset(samples, 0xa5, count * sizeof(*samples));
-    ok = advance_capture(machine, count, channels, samples, count, count,
-                         TWX_STOP_BUDGET_EXHAUSTED) &&
-         verify_samples(samples, count, 0u, variant, channels) &&
-         verify_marker(machine, variant);
-    twx_machine_destroy(machine);
-    return ok;
-}
-
-static const size_t split_ends[] = {
-    1u, 65u, 66u, 83u, 84u, 98u, 99u, 113u, 114u, 115u,
-    227u, 228u, 239u, 240u, 254u, 255u, 341u, 342u, 3647u,
-    3648u, 3761u, 3762u, 7295u, 7296u, 16073u, 16074u,
-    17099u, 17100u, AUDIO_TEST_CLOCKS
-};
-
-static int capture_split(twx_machine *machine,
-                         twx_av_sample *samples,
-                         int variant)
-{
-    size_t start = 0u;
-    size_t point;
-
-    for (point = 0u; point < sizeof(split_ends) / sizeof(split_ends[0]);
-         point++) {
-        const size_t end = split_ends[point];
-        const size_t length = end - start;
-
-        if (!advance_capture(machine, length, (uint32_t)TWX_CAPTURE_AUDIO,
-                             &samples[start], length, end,
-                             TWX_STOP_BUDGET_EXHAUSTED) ||
-            !verify_samples(&samples[start], length, start, variant,
-                            (uint32_t)TWX_CAPTURE_AUDIO)) {
-            return 0;
-        }
-        start = end;
-    }
-    return start == AUDIO_TEST_CLOCKS;
-}
-
-static void build_unsupported_audio(uint8_t image[TWX_DIAG_FIXTURE_SIZE],
-                                    uint8_t control,
-                                    uint8_t volume)
-{
-    static const uint8_t nops[9] = {
-        0xeau, 0xeau, 0xeau, 0xeau, 0xeau, 0xeau, 0xeau, 0xeau, 0xeau
-    };
-    const uint8_t program[] = {
-        0xa9u, control, 0x85u, 0x15u, /* AUDC0 */
-        0xa9u, volume, 0x85u, 0x19u  /* AUDV0 */
-    };
     size_t offset = 0u;
-    uint16_t loop_address;
 
     memset(image, 0xeau, TWX_DIAG_FIXTURE_SIZE);
-    memcpy(&image[offset], program, sizeof(program));
-    offset += sizeof(program);
-    memcpy(&image[offset], nops, sizeof(nops));
-    offset += sizeof(nops);
-    image[offset++] = 0x85u;
-    image[offset++] = 0x80u; /* must not reach this store at edge 114 */
-    loop_address = (uint16_t)(0xf000u + offset);
-    image[offset++] = 0x4cu;
-    image[offset++] = (uint8_t)(loop_address & 0x00ffu);
-    image[offset++] = (uint8_t)(loop_address >> 8u);
-    image[0xffcu] = 0x00u;
-    image[0xffdu] = 0xf0u;
+    emit_audio_write(image, &offset, 0x15u, control);
+    emit_audio_write(image, &offset, 0x19u, volume);
+    emit_loop(image, offset);
 }
 
-
-/* A zero volume mutes the channel regardless of control: no stop, no audio. */
-static int verify_silent_unsupported(twx_profile_id profile, uint8_t control,
-                                     uint8_t volume)
+static int capture_mode_lane(uint8_t control,
+                             uint8_t volume,
+                             twx_av_sample *samples,
+                             size_t count)
 {
     uint8_t image[TWX_DIAG_FIXTURE_SIZE];
     twx_machine *machine;
-    const twx_input input = {0};
-    const uint32_t channels = (uint32_t)TWX_CAPTURE_VIDEO |
-                              (uint32_t)TWX_CAPTURE_AUDIO;
-    uint64_t remaining = AUDIO_TEST_CLOCKS;
-    twx_av_sample samples[1024];
-    int ok = 1;
 
-    build_unsupported_audio(image, control, volume);
-    machine = create_loaded_profile(profile, image);
+    build_audio_mode_guest(image, control, volume);
+    machine = create_loaded_profile(TWX_PROFILE_NTSC_COLOR, image);
     if (machine == NULL) {
         return 0;
     }
-    while (remaining > 0u && ok) {
-        twx_output_buffers output;
-        twx_advance_result result;
-        uint64_t budget = remaining < 1024u ? remaining : 1024u;
-        size_t i;
-        memset(&result, 0, sizeof(result));
-        output = (twx_output_buffers){samples, 1024u, channels};
-        if (twx_machine_advance(machine, &input, budget, &output, &result) !=
-                TWX_OK ||
-            result.stop_reason != TWX_STOP_BUDGET_EXHAUSTED) {
-            ok = 0;
-            break;
-        }
-        for (i = 0u; i < result.samples_written; ++i) {
-            if (samples[i].audio_channel_0 != 0u ||
-                samples[i].audio_channel_1 != 0u) {
-                ok = 0;
-            }
-        }
-        remaining -= result.consumed_color_clocks;
+    if (!advance_capture(machine, count, (uint32_t)TWX_CAPTURE_AUDIO, samples,
+                         count, count, TWX_STOP_BUDGET_EXHAUSTED)) {
+        twx_machine_destroy(machine);
+        return 0;
     }
     twx_machine_destroy(machine);
+    return 1;
+}
+
+static int verify_documented_mode4_lane(void)
+{
+    enum { MODE4_CLOCKS = 1000u };
+    twx_av_sample samples[MODE4_CLOCKS];
+    size_t index;
+    size_t first_high = MODE4_CLOCKS;
+    int ok = 1;
+
+    if (!capture_mode_lane(4u, 15u, samples, MODE4_CLOCKS)) {
+        return 0;
+    }
+    for (index = 0u; index < MODE4_CLOCKS; index++) {
+        if (samples[index].audio_channel_0 != 0u &&
+            first_high == MODE4_CLOCKS) {
+            first_high = index;
+        }
+        if (samples[index].audio_channel_1 != 0u) {
+            ok = 0;
+        }
+    }
+    /* Zero start at AUDF 0: steps 0..2 are low, so the first high is B_3. */
+    if (first_high != 488u ||
+        samples[488].audio_channel_0 != 15u ||
+        samples[600].audio_channel_0 != 0u ||
+        samples[716].audio_channel_0 != 15u ||
+        samples[828].audio_channel_0 != 0u) {
+        (void)fprintf(stderr,
+                      "ORACLE_MISMATCH: documented mode-4 lane first_high=%zu "
+                      "levels=%u/%u/%u/%u\n",
+                      first_high,
+                      (unsigned int)samples[488].audio_channel_0,
+                      (unsigned int)samples[600].audio_channel_0,
+                      (unsigned int)samples[716].audio_channel_0,
+                      (unsigned int)samples[828].audio_channel_0);
+        ok = 0;
+    }
+    if (!ok) {
+        (void)fprintf(stderr,
+                      "ORACLE_MISMATCH: documented mode-4 first high or "
+                      "alternating 112/116 transition spacing\n");
+    }
     return ok;
 }
 
-static int verify_unsupported_prefix(twx_profile_id profile,
-                                     uint8_t control,
-                                     uint8_t volume,
-                                     int split, int no_capture)
+static int verify_zero_lane(uint8_t control, uint8_t volume, const char *name)
 {
-    uint8_t image[TWX_DIAG_FIXTURE_SIZE];
-    twx_machine *machine;
-    twx_output_buffers output;
-    twx_advance_result result;
-    const twx_input input = {0};
-    const uint32_t channels = (uint32_t)TWX_CAPTURE_VIDEO |
-                              (uint32_t)TWX_CAPTURE_AUDIO;
-    twx_av_sample prefix[AUDIO_UNSUPPORTED_EDGE];
-    twx_av_sample edge_sample[1];
-    twx_av_sample sentinel[1];
-    uint8_t marker = 0xffu;
-    twx_status status;
-    int ok = 0;
+    enum { ZERO_CLOCKS = 1000u };
+    twx_av_sample samples[ZERO_CLOCKS];
+    size_t index;
 
-    build_unsupported_audio(image, control, volume);
-    machine = create_loaded_profile(profile, image);
-    if (machine == NULL) {
+    if (!capture_mode_lane(control, volume, samples, ZERO_CLOCKS)) {
         return 0;
     }
-    memset(prefix, 0xa5, sizeof(prefix));
-    if (split) {
-        output = (twx_output_buffers){prefix, AUDIO_UNSUPPORTED_EDGE - 1u,
-                                      channels};
-        status = twx_machine_advance(machine, &input,
-                                     AUDIO_UNSUPPORTED_EDGE - 1u, &output,
-                                     &result);
-        if (status != TWX_OK ||
-            result.consumed_color_clocks != AUDIO_UNSUPPORTED_EDGE - 1u ||
-            result.stop_reason != TWX_STOP_BUDGET_EXHAUSTED ||
-            result.valid_channels != channels ||
-            result.samples_written != AUDIO_UNSUPPORTED_EDGE - 1u) {
-            goto done;
-        }
-        output = (twx_output_buffers){edge_sample, 1u, channels};
-        status = twx_machine_advance(machine, &input, 1u, &output, &result);
-        if (status != TWX_OK || result.requested_color_clocks != 1u ||
-            result.consumed_color_clocks != 1u ||
-            result.guest_color_clock_after != AUDIO_UNSUPPORTED_EDGE ||
-            result.stop_reason != TWX_STOP_UNSUPPORTED_EXECUTION ||
-            result.valid_channels != channels || result.samples_written != 1u ||
-            edge_sample[0].audio_channel_0 != 0u ||
-            edge_sample[0].audio_channel_1 != 0u) {
-            goto done;
-        }
-    } else {
-        output = (twx_output_buffers){NULL, 0u, 0u};
-        status = twx_machine_advance(machine, &input, AUDIO_UNKNOWN_STOP_BUDGET,
-                                     &output, &result);
-        if (status != TWX_OK ||
-            result.requested_color_clocks != AUDIO_UNKNOWN_STOP_BUDGET ||
-            result.consumed_color_clocks != AUDIO_UNSUPPORTED_EDGE ||
-            result.guest_color_clock_after != AUDIO_UNSUPPORTED_EDGE ||
-            result.stop_reason != TWX_STOP_UNSUPPORTED_EXECUTION ||
-            result.valid_channels != 0u || result.samples_written != 0u) {
-            goto done;
+    for (index = 0u; index < ZERO_CLOCKS; index++) {
+        if (samples[index].audio_channel_0 != 0u ||
+            samples[index].audio_channel_1 != 0u) {
+            (void)fprintf(stderr,
+                          "ORACLE_MISMATCH: %s sample %zu got %u/%u\n", name,
+                          index,
+                          (unsigned int)samples[index].audio_channel_0,
+                          (unsigned int)samples[index].audio_channel_1);
+            return 0;
         }
     }
+    return 1;
+}
 
-    output = (twx_output_buffers){NULL, 0u, 0u};
-    status = twx_machine_advance(machine, &input, 1u, &output, &result);
-    if (status != TWX_OK || result.consumed_color_clocks != 0u ||
-        result.guest_color_clock_after != AUDIO_UNSUPPORTED_EDGE ||
-        result.stop_reason != TWX_STOP_UNSUPPORTED_EXECUTION ||
-        result.valid_channels != 0u || result.samples_written != 0u ||
-        twx_machine_read_riot_ram(machine, 0u, &marker, 1u) != TWX_OK ||
-        marker != 0u) {
-        goto done;
-    }
+/* Sweep all sixteen legal AUDC controls at nonzero volume from the documented
+ * zero start and compare every captured channel-0 sample to the independent
+ * model in tests/fixtures/tia_audio_model.h. The oracle is the model, never a
+ * captured machine trace: the model is reset, the three registers are written
+ * before the first tick, and each sample is observed before the tick that
+ * advances the color clock (the machine's sample-before-tick order). The tick
+ * receives the next horizontal clock, so the line-0 A at clock 0 is skipped
+ * exactly as the machine skips it. */
+static int verify_documented_mode_sweep(void)
+{
+    twx_av_sample *samples = NULL;
+    uint8_t image[TWX_DIAG_FIXTURE_SIZE];
+    unsigned int control;
+    int ok = 0;
 
-    memset(sentinel, 0xa5, sizeof(sentinel));
-    output = (twx_output_buffers){sentinel, 1u,
-                                  (uint32_t)TWX_CAPTURE_AUDIO};
-    status = twx_machine_advance(machine, &input, 1u, &output, &result);
-    if (status != TWX_OK || result.consumed_color_clocks != 0u ||
-        result.valid_channels != (uint32_t)TWX_CAPTURE_AUDIO ||
-        result.samples_written != 0u ||
-        ((const uint8_t *)sentinel)[0] != 0xa5u) {
-        goto done;
+    samples = (twx_av_sample *)malloc(AUDIO_TEST_CLOCKS * sizeof(*samples));
+    if (samples == NULL) {
+        return 0;
     }
-    if (split) {
-        size_t index;
-        for (index = 0u; index < AUDIO_UNSUPPORTED_EDGE - 1u; index++) {
-            const uint8_t flags =
-                index % TWX_DIAG_TIMER_COLOR_CLOCKS_PER_LINE <
-                        TWX_DIAG_TIMER_HBLANK_CLOCKS
-                    ? (uint8_t)TWX_VIDEO_HBLANK
-                    : 0u;
-            if (prefix[index].color_code != 0u ||
-                prefix[index].video_flags != flags ||
-                prefix[index].audio_channel_0 != 0u ||
-                prefix[index].audio_channel_1 != 0u) {
+    for (control = 0u; control < 16u; control++) {
+        twx_audio_model_state model;
+        twx_machine *machine;
+        size_t clock;
+        int saw_nonzero = 0;
+
+        build_audio_mode_guest(image, (uint8_t)control, 15u);
+        machine = create_loaded_profile(TWX_PROFILE_NTSC_COLOR, image);
+        if (machine == NULL ||
+            !advance_capture(machine, AUDIO_TEST_CLOCKS,
+                             (uint32_t)TWX_CAPTURE_AUDIO, samples,
+                             AUDIO_TEST_CLOCKS, AUDIO_TEST_CLOCKS,
+                             TWX_STOP_BUDGET_EXHAUSTED)) {
+            twx_machine_destroy(machine);
+            goto done;
+        }
+        twx_audio_model_reset(&model);
+        twx_audio_model_write(&model, TWX_AUDIO_MODEL_AUDC,
+                              (uint8_t)control);
+        twx_audio_model_write(&model, TWX_AUDIO_MODEL_AUDF, 0u);
+        twx_audio_model_write(&model, TWX_AUDIO_MODEL_AUDV, 15u);
+        for (clock = 0u; clock < AUDIO_TEST_CLOCKS; clock++) {
+            const uint8_t expected = twx_audio_model_level(&model);
+            const uint8_t actual = samples[clock].audio_channel_0;
+
+            if (actual != expected) {
+                (void)fprintf(stderr,
+                              "SWEEP_MISMATCH: control=%u clock=%zu "
+                              "expected=%u actual=%u\n",
+                              control, clock, (unsigned int)expected,
+                              (unsigned int)actual);
+                twx_machine_destroy(machine);
+                goto done;
+            }
+            if (actual != 0u) {
+                saw_nonzero = 1;
+            }
+            twx_audio_model_tick(
+                &model,
+                (unsigned int)((clock + 1u) % AUDIO_COLOR_CLOCKS_PER_LINE));
+        }
+        twx_machine_destroy(machine);
+
+        if (control == 0u && saw_nonzero) {
+            (void)fprintf(stderr,
+                          "SWEEP_MISMATCH: control=0 is not silent at volume "
+                          "15\n");
+            goto done;
+        }
+        /* The long-period controls are silent through their startup window;
+         * require an observed nonzero sample so an all-zero window can never
+         * be accepted as a pass. */
+        if ((control == 2u || control == 6u || control == 10u ||
+             control == 14u) &&
+            !saw_nonzero) {
+            (void)fprintf(stderr,
+                          "SWEEP_MISMATCH: control=%u produced no nonzero "
+                          "sample\n",
+                          control);
+            goto done;
+        }
+        (void)printf("# SWEEP_PASS: control=%u samples=%u\n", control,
+                     (unsigned int)AUDIO_TEST_CLOCKS);
+
+        /* Volume 0 mutes every legal control. This is the AUDC-04 companion
+         * to the mode-0 silence assertion above. */
+        build_audio_mode_guest(image, (uint8_t)control, 0u);
+        machine = create_loaded_profile(TWX_PROFILE_NTSC_COLOR, image);
+        if (machine == NULL ||
+            !advance_capture(machine, AUDIO_TEST_CLOCKS,
+                             (uint32_t)TWX_CAPTURE_AUDIO, samples,
+                             AUDIO_TEST_CLOCKS, AUDIO_TEST_CLOCKS,
+                             TWX_STOP_BUDGET_EXHAUSTED)) {
+            twx_machine_destroy(machine);
+            goto done;
+        }
+        for (clock = 0u; clock < AUDIO_TEST_CLOCKS; clock++) {
+            if (samples[clock].audio_channel_0 != 0u) {
+                (void)fprintf(stderr,
+                              "SWEEP_MISMATCH: control=%u volume=0 clock=%zu "
+                              "actual=%u\n",
+                              control, clock,
+                              (unsigned int)samples[clock].audio_channel_0);
+                twx_machine_destroy(machine);
                 goto done;
             }
         }
+        twx_machine_destroy(machine);
     }
     ok = 1;
 
 done:
+    free(samples);
     if (!ok) {
         (void)fprintf(stderr,
-                      "ORACLE_MISMATCH: unsupported mode %u volume %u split=%d no_capture=%d\n",
-                      (unsigned int)control, (unsigned int)volume, split,
-                      no_capture);
+                      "SWEEP_MISMATCH: documented 16-control mode sweep\n");
     }
-    twx_machine_destroy(machine);
     return ok;
 }
 
 int main(void)
 {
     const char *directory = getenv("TWX_DIAGNOSTIC_PROBE_DIR");
+    static const audio_write base_writes[] = {
+        {66u, 0x15u, 4u}, {81u, 0x17u, 31u}, {96u, 0x19u, 15u},
+        {111u, 0x18u, 31u}, {132u, 0x16u, 4u}, {147u, 0x1au, 15u},
+        {18504u, 0x19u, 0u}, {19503u, 0x19u, 15u}
+    };
+    static const audio_write variant_writes[] = {
+        {84u, 0x15u, 4u}, {99u, 0x17u, 31u}, {114u, 0x19u, 15u},
+        {129u, 0x18u, 31u}, {240u, 0x16u, 4u}, {255u, 0x1au, 15u},
+        {18504u, 0x19u, 0u}, {19503u, 0x19u, 15u}
+    };
+    static uint8_t base_levels[AUDIO_TEST_CLOCKS * 2u];
+    static uint8_t variant_levels[AUDIO_TEST_CLOCKS * 2u];
     fixture_pair fixtures;
     twx_av_sample *base_whole = NULL;
     twx_av_sample *base_reset = NULL;
@@ -1224,9 +1405,8 @@ int main(void)
     twx_machine *machine = NULL;
     twx_machine *base_machine = NULL;
     twx_machine *variant_machine = NULL;
-    twx_advance_result result;
-    const twx_input input = {0};
     const char *failed_at = "audio fixture inputs";
+    size_t index;
     int ok = 0;
 
     (void)printf("1..1\n");
@@ -1237,6 +1417,11 @@ int main(void)
         (void)fprintf(stderr, "ORACLE_INPUT_INVALID: audio fixtures unavailable\n");
         goto done;
     }
+    build_oracle_levels(base_levels, AUDIO_TEST_CLOCKS, base_writes,
+                        sizeof(base_writes) / sizeof(base_writes[0]));
+    build_oracle_levels(variant_levels, AUDIO_TEST_CLOCKS, variant_writes,
+                        sizeof(variant_writes) / sizeof(variant_writes[0]));
+
     base_whole = (twx_av_sample *)malloc(AUDIO_TEST_CLOCKS * sizeof(*base_whole));
     base_reset = (twx_av_sample *)malloc(AUDIO_TEST_CLOCKS * sizeof(*base_reset));
     variant_whole = (twx_av_sample *)malloc(AUDIO_TEST_CLOCKS * sizeof(*variant_whole));
@@ -1260,17 +1445,47 @@ int main(void)
                          (uint32_t)TWX_CAPTURE_AUDIO, base_whole,
                          AUDIO_TEST_CLOCKS, AUDIO_TEST_CLOCKS,
                          TWX_STOP_BUDGET_EXHAUSTED) ||
-        !verify_samples(base_whole, AUDIO_TEST_CLOCKS, 0u, 0,
+        !verify_samples(base_whole, AUDIO_TEST_CLOCKS, 0u, 0, base_levels,
                         (uint32_t)TWX_CAPTURE_AUDIO) ||
         !verify_marker(machine, 0)) {
         goto done;
+    }
+    /* The documented anchors are literals, independent of the oracle table. */
+    if (base_whole[11088].audio_channel_0 != 15u ||
+        base_whole[14736].audio_channel_0 != 0u ||
+        base_whole[18384].audio_channel_0 != 15u ||
+        base_whole[18503].audio_channel_0 != 15u ||
+        base_whole[18504].audio_channel_0 != 0u ||
+        base_whole[19502].audio_channel_0 != 0u ||
+        base_whole[19503].audio_channel_0 != 15u) {
+        (void)fprintf(stderr,
+                      "ORACLE_MISMATCH: documented first-high or mute/restore anchors\n");
+        goto done;
+    }
+    for (index = 18504u; index <= 19502u; index++) {
+        if (base_whole[index].audio_channel_0 != 0u) {
+            (void)fprintf(stderr,
+                          "ORACLE_MISMATCH: mute window sample %zu is %u\n",
+                          index,
+                          (unsigned int)base_whole[index].audio_channel_0);
+            goto done;
+        }
+    }
+    for (index = 19503u; index < AUDIO_TEST_CLOCKS; index++) {
+        if (base_whole[index].audio_channel_0 != 15u) {
+            (void)fprintf(stderr,
+                          "ORACLE_MISMATCH: restored window sample %zu is %u\n",
+                          index,
+                          (unsigned int)base_whole[index].audio_channel_0);
+            goto done;
+        }
     }
     if (twx_machine_reset(machine) != TWX_OK ||
         !advance_capture(machine, AUDIO_TEST_CLOCKS,
                          (uint32_t)TWX_CAPTURE_AUDIO, base_reset,
                          AUDIO_TEST_CLOCKS, AUDIO_TEST_CLOCKS,
                          TWX_STOP_BUDGET_EXHAUSTED) ||
-        !verify_samples(base_reset, AUDIO_TEST_CLOCKS, 0u, 0,
+        !verify_samples(base_reset, AUDIO_TEST_CLOCKS, 0u, 0, base_levels,
                         (uint32_t)TWX_CAPTURE_AUDIO) ||
         memcmp(base_whole, base_reset,
                AUDIO_TEST_CLOCKS * sizeof(*base_whole)) != 0 ||
@@ -1283,16 +1498,17 @@ int main(void)
     failed_at = "variant waveform and guest input";
     if (!capture_whole(fixtures.variant, 1,
                        (uint32_t)TWX_CAPTURE_AUDIO, variant_whole,
-                       AUDIO_TEST_CLOCKS) ||
-        !verify_guest_input_observations(fixtures.base, 0) ||
-        !verify_guest_input_observations(fixtures.variant, 1)) {
+                       AUDIO_TEST_CLOCKS, variant_levels) ||
+        !verify_guest_input_observations(fixtures.base, 0, base_levels) ||
+        !verify_guest_input_observations(fixtures.variant, 1,
+                                         variant_levels)) {
         goto done;
     }
     failed_at = "split base waveform";
     base_machine = create_loaded(fixtures.base);
     variant_machine = create_loaded(fixtures.variant);
     if (base_machine == NULL || variant_machine == NULL ||
-        !capture_split(base_machine, split_output, 0) ||
+        !capture_split(base_machine, split_output, 0, base_levels) ||
         memcmp(split_output, base_whole,
                AUDIO_TEST_CLOCKS * sizeof(*base_whole)) != 0) {
         goto done;
@@ -1318,7 +1534,7 @@ int main(void)
                          AUDIO_TEST_CLOCKS, AUDIO_TEST_CLOCKS,
                          TWX_STOP_BUDGET_EXHAUSTED) ||
         !verify_samples(split_output, AUDIO_TEST_CLOCKS, 0u, 1,
-                        (uint32_t)TWX_CAPTURE_AUDIO) ||
+                        variant_levels, (uint32_t)TWX_CAPTURE_AUDIO) ||
         memcmp(split_output, variant_whole,
                AUDIO_TEST_CLOCKS * sizeof(*variant_whole)) != 0 ||
         !verify_marker(machine, 1)) {
@@ -1349,8 +1565,9 @@ int main(void)
                                  &interleaved_variant[start], length, end,
                                  TWX_STOP_BUDGET_EXHAUSTED) ||
                 !verify_samples(&interleaved_base[start], length, start, 0,
-                                (uint32_t)TWX_CAPTURE_AUDIO) ||
+                                base_levels, (uint32_t)TWX_CAPTURE_AUDIO) ||
                 !verify_samples(&interleaved_variant[start], length, start, 1,
+                                variant_levels,
                                 (uint32_t)TWX_CAPTURE_AUDIO)) {
                 goto done;
             }
@@ -1377,7 +1594,7 @@ int main(void)
         !advance_capture(machine, 512u, (uint32_t)TWX_CAPTURE_VIDEO,
                          video_only, 512u, 512u,
                          TWX_STOP_BUDGET_EXHAUSTED) ||
-        !verify_samples(video_only, 512u, 0u, 0,
+        !verify_samples(video_only, 512u, 0u, 0, base_levels,
                         (uint32_t)TWX_CAPTURE_VIDEO)) {
         goto done;
     }
@@ -1390,20 +1607,20 @@ int main(void)
         !advance_capture(machine, 256u, (uint32_t)TWX_CAPTURE_AUDIO,
                          later_audio, 256u, 589u,
                          TWX_STOP_BUDGET_EXHAUSTED) ||
-        !verify_samples(later_audio, 256u, 333u, 0,
+        !verify_samples(later_audio, 256u, 333u, 0, base_levels,
                         (uint32_t)TWX_CAPTURE_AUDIO)) {
         goto done;
     }
     twx_machine_destroy(machine);
     machine = NULL;
 
-    failed_at = "Color poly4/poly9 literal sequences and periods";
-    if (!verify_color_poly_sequences()) {
+    failed_at = "documented 16-AUDC recurrence sequences";
+    if (!verify_color_documented_sequences()) {
         goto done;
     }
 
     failed_at = "Color timed writes and source AUDF masks";
-    if (!verify_color_edge_masks()) {
+    if (!verify_color_timed_writes()) {
         goto done;
     }
 
@@ -1422,17 +1639,19 @@ int main(void)
         goto done;
     }
 
-    failed_at = "unsupported audio stop prefixes";
-    if (!verify_unsupported_prefix(TWX_PROFILE_NTSC_DIAGNOSTIC, 0u, 1u,
-                                   1, 0) ||
-        !verify_unsupported_prefix(TWX_PROFILE_NTSC_COLOR, 5u, 8u, 1, 0)) {
+    failed_at = "documented mode-4 lane";
+    if (!verify_documented_mode4_lane()) {
         goto done;
     }
 
-    failed_at = "zero-volume mute for unsupported controls";
-    if (!verify_silent_unsupported(TWX_PROFILE_NTSC_COLOR, 5u, 0u) ||
-        !verify_silent_unsupported(TWX_PROFILE_NTSC_COLOR, 2u, 0u) ||
-        !verify_silent_unsupported(TWX_PROFILE_NTSC_DIAGNOSTIC, 1u, 0u)) {
+    failed_at = "mode-0 and zero-volume predicates";
+    if (!verify_zero_lane(0u, 15u, "mode-0 at volume 15") ||
+        !verify_zero_lane(4u, 0u, "mode-4 at volume 0")) {
+        goto done;
+    }
+
+    failed_at = "documented 16-control mode sweep against the independent model";
+    if (!verify_documented_mode_sweep()) {
         goto done;
     }
     ok = 1;

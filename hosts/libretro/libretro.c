@@ -9,6 +9,7 @@
 #include "instance.h"
 #include "video.h"
 #include "audio.h"
+#include "presentation.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -153,6 +154,7 @@ RETRO_API void retro_init(void)
     g_instance.loaded_mapper = TWX_CART_UNBANKED_4K;
     g_instance.loaded_mapper_value = NULL;
     g_instance.reported_mapper_value = NULL;
+    g_instance.palette_update_reported = false;
     memset(&g_instance.input, 0, sizeof g_instance.input);
     g_instance.port0_device = RETRO_DEVICE_JOYPAD;
     g_instance.message[0] = '\0';
@@ -171,6 +173,7 @@ RETRO_API void retro_deinit(void)
     g_instance.loaded_mapper = TWX_CART_UNBANKED_4K;
     g_instance.loaded_mapper_value = NULL;
     g_instance.reported_mapper_value = NULL;
+    g_instance.palette_update_reported = false;
     memset(&g_instance.input, 0, sizeof g_instance.input);
     g_instance.port0_device = RETRO_DEVICE_JOYPAD;
     g_instance.message[0] = '\0';
@@ -202,8 +205,10 @@ RETRO_API void retro_get_system_av_info(struct retro_system_av_info *info)
     info->geometry.base_height = 192;
     info->geometry.max_width = 160;
     info->geometry.max_height = 192;
-    info->geometry.aspect_ratio = 4.0f / 3.0f;
-    info->timing.fps = 59.922743;
+    info->geometry.aspect_ratio = (float)TWX_DISPLAY_ASPECT_NUM /
+        (float)TWX_DISPLAY_ASPECT_DEN;
+    info->timing.fps = (double)TWX_NTSC_FRAME_RATE_NUM /
+        (double)TWX_NTSC_FRAME_RATE_DEN;
     info->timing.sample_rate = 48000.0;
 }
 
@@ -233,12 +238,19 @@ RETRO_API void retro_reset(void)
 
 /* The mapper is captured at load. A frontend option change after load is never
  * applied live: it is reported once as requiring a content restart, and the
- * loaded machine, cartridge and board are left untouched. */
-static void twx_libretro_check_mapper_update(void)
+ * loaded machine, cartridge and board are left untouched.
+ *
+ * The presentation-only palette is captured at load in the same way. The two
+ * observations share the frontend's single update flag, so this function reads
+ * GET_VARIABLE_UPDATE exactly once and resolves the mapper first. When the
+ * mapper changed it reports and returns before the palette read, preserving the
+ * mapper lane's one-update/one-variable expectation and its message order. */
+static void twx_libretro_check_option_updates(void)
 {
     struct retro_variable variable;
     const twx_mapper_entry *entry;
     const char *requested;
+    const char *palette;
     bool updated = false;
     char text[TWX_LIBRETRO_MESSAGE_CAPACITY];
 
@@ -257,17 +269,58 @@ static void twx_libretro_check_mapper_update(void)
 
     entry = twx_libretro_mapper_lookup(variable.value);
     requested = entry ? entry->value : "unbanked-4k";
-    if ((g_instance.loaded_mapper_value &&
-         strcmp(requested, g_instance.loaded_mapper_value) == 0) ||
-        (g_instance.reported_mapper_value &&
-         strcmp(requested, g_instance.reported_mapper_value) == 0))
+    if (!((g_instance.loaded_mapper_value &&
+           strcmp(requested, g_instance.loaded_mapper_value) == 0) ||
+          (g_instance.reported_mapper_value &&
+           strcmp(requested, g_instance.reported_mapper_value) == 0))) {
+        snprintf(text, sizeof text,
+            "twentysixhundo: twx_mapper changed to %s; restart content for it to take effect.",
+            requested);
+        twx_libretro_emit_message(text, RETRO_LOG_WARN);
+        g_instance.reported_mapper_value = requested;
         return;
+    }
 
-    snprintf(text, sizeof text,
-        "twentysixhundo: twx_mapper changed to %s; restart content for it to take effect.",
-        requested);
-    twx_libretro_emit_message(text, RETRO_LOG_WARN);
-    g_instance.reported_mapper_value = requested;
+    /* The mapper is unchanged, so the palette observation may use the second
+     * GET_VARIABLE. Only the literal ntsc is ever applied; any other post-load
+     * value is reported once per loaded session with fixed text and never
+     * echoed. */
+    memset(&variable, 0, sizeof variable);
+    variable.key = "twx_palette";
+    variable.value = NULL;
+    (void)g_instance.environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &variable);
+    palette = variable.value;
+    if (!palette || palette[0] == '\0' || strcmp(palette, "ntsc") == 0)
+        return;
+    if (g_instance.palette_update_reported)
+        return;
+    twx_libretro_emit_message(
+        "twentysixhundo: twx_palette selection is applied at load; restart content for a change to take effect.",
+        RETRO_LOG_WARN);
+    g_instance.palette_update_reported = true;
+}
+
+/* Apply the presentation palette once per content load. Only the literal ntsc
+ * is accepted; an unset or unknown value falls back to ntsc with one bounded,
+ * path-free message. The selection never reaches machine state. */
+static void twx_libretro_select_palette(void)
+{
+    struct retro_variable variable;
+    bool known = false;
+
+    if (g_instance.environ_cb) {
+        memset(&variable, 0, sizeof variable);
+        variable.key = "twx_palette";
+        variable.value = NULL;
+        (void)g_instance.environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &variable);
+        known = variable.value && strcmp(variable.value, "ntsc") == 0;
+        if (!known)
+            twx_libretro_emit_message(
+                "twx_palette is unset or unknown; using ntsc.",
+                RETRO_LOG_WARN);
+    }
+    twx_libretro_video_select_palette(TWX_PALETTE_NTSC);
+    g_instance.palette_update_reported = false;
 }
 
 /* Build the one input snapshot for a non-stopped call. The frontend's state
@@ -301,7 +354,7 @@ RETRO_API void retro_run(void)
 {
     if (!g_instance.loaded)
         return;
-    twx_libretro_check_mapper_update();
+    twx_libretro_check_option_updates();
     /* Exactly one poll per call, including a stopped call: the libretro header
      * requires at least one poll during retro_run. The poll sits above the
      * stopped guard so the Phase 31/32 stopped-call assertions stay valid. */
@@ -317,23 +370,93 @@ RETRO_API void retro_run(void)
     twx_libretro_video_run(&g_instance.input);
 }
 
+/* A savestate context the adapter can honor. A missing environment callback or
+ * an unset query means an older frontend, which is the normal context. The
+ * netplay rollback context and any unknown value are refused with one bounded,
+ * path-free literal before the machine is touched. */
+static bool twx_libretro_savestate_context_supported(void)
+{
+    enum retro_savestate_context context = RETRO_SAVESTATE_CONTEXT_NORMAL;
+
+    if (!g_instance.environ_cb)
+        return true;
+    if (!g_instance.environ_cb(RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT,
+            &context))
+        return true;
+    switch (context) {
+    case RETRO_SAVESTATE_CONTEXT_NORMAL:
+    case RETRO_SAVESTATE_CONTEXT_RUNAHEAD_SAME_INSTANCE:
+    case RETRO_SAVESTATE_CONTEXT_RUNAHEAD_SAME_BINARY:
+    case RETRO_SAVESTATE_CONTEXT_SAME_INSTANCE_MANAGED:
+        return true;
+    case RETRO_SAVESTATE_CONTEXT_ROLLBACK_NETPLAY:
+    case RETRO_SAVESTATE_CONTEXT_UNKNOWN:
+    default:
+        twx_libretro_emit_message(
+            "twentysixhundo: this savestate context is unsupported.",
+            RETRO_LOG_ERROR);
+        return false;
+    }
+}
+
+/* The native wire extent, asked from the machine rather than restated. Returns
+ * 0 before content is loaded, when there is no machine to size. The three
+ * serialize callbacks all compare against this one value, so a native format
+ * advance cannot leave the adapter carrying a second statement of the extent. */
+static size_t twx_libretro_snapshot_size(void)
+{
+    size_t size = 0u;
+
+    if (!g_instance.loaded || !g_instance.machine)
+        return 0u;
+    if (twx_machine_snapshot_size(g_instance.machine, &size) != TWX_OK)
+        return 0u;
+    return size;
+}
+
+/* The serialized payload is exactly the native format-5 snapshot: the adapter
+ * is a policy shim over the frozen wire, never an encoder. Before content is
+ * loaded the size is 0, so a frontend that allocated its buffer at load never
+ * sees the size grow. */
 RETRO_API size_t retro_serialize_size(void)
 {
-    return 0;
+    return twx_libretro_snapshot_size();
 }
 
 RETRO_API bool retro_serialize(void *data, size_t len)
 {
-    (void)data;
-    (void)len;
-    return false;
+    const size_t size = twx_libretro_snapshot_size();
+    size_t written = 0u;
+
+    if (size == 0u || !data || len < size)
+        return false;
+    if (!twx_libretro_savestate_context_supported())
+        return false;
+    if (twx_machine_save_snapshot(g_instance.machine, data, len, &written) !=
+            TWX_OK ||
+        written != size)
+        return false;
+    return true;
 }
 
 RETRO_API bool retro_unserialize(const void *data, size_t len)
 {
-    (void)data;
-    (void)len;
-    return false;
+    const size_t size = twx_libretro_snapshot_size();
+
+    if (size == 0u || !data || len != size)
+        return false;
+    if (!twx_libretro_savestate_context_supported())
+        return false;
+    if (twx_machine_restore_snapshot(g_instance.machine, data, len) != TWX_OK)
+        return false;
+    /* The machine jumped to the saved guest clock; the presentation stays at
+     * its boundary state. Discard speculative audio from the per-call
+     * accumulator (keeping the one-shot stop flag) and re-anchor the cached
+     * guest clock on the next advance. The caller's input buffer is never
+     * written. */
+    twx_libretro_audio_discard();
+    twx_libretro_video_mark_restored();
+    return true;
 }
 
 RETRO_API void retro_cheat_reset(void)
@@ -411,6 +534,10 @@ RETRO_API bool retro_load_game(const struct retro_game_info *game)
     g_instance.loaded_mapper = board;
     g_instance.loaded_mapper_value = twx_libretro_mapper_value(board);
     g_instance.reported_mapper_value = g_instance.loaded_mapper_value;
+    /* The palette is presentation-only and is selected once per content load.
+     * It is applied after the machine exists so a load that fails earlier
+     * never touches presentation state. */
+    twx_libretro_select_palette();
     /* The preceding unload or init already cleared this state through the video
      * reset funnel; this is the explicit reload clear required by AUDIO-02. It
      * deliberately avoids a full video reset here, which would reset the
@@ -440,6 +567,7 @@ RETRO_API void retro_unload_game(void)
     g_instance.loaded_mapper = TWX_CART_UNBANKED_4K;
     g_instance.loaded_mapper_value = NULL;
     g_instance.reported_mapper_value = NULL;
+    g_instance.palette_update_reported = false;
     twx_libretro_video_reset(true);
 }
 

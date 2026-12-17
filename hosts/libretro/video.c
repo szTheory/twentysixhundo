@@ -3,14 +3,15 @@
  * This module owns the adapter-side video state and the single bounded advance
  * loop. Each retro_run advances the native machine in TWX_LIBRETRO_CHUNK
  * color-clock chunks, feeds the raw samples to the SDL-free presentation
- * module (compiled into this target from hosts/sdl3/presentation.c), and stops
- * at the first new complete frame or frame boundary. At most one frame is
- * submitted per call, and only the presentation's stable published front is
- * ever submitted: the in-progress assembly array is never named here.
+ * module (compiled into this target from hosts/sdl3/presentation.c), reads the
+ * core int16 audio accessor after each consume, and stops at the first new
+ * complete frame or frame boundary. At most one frame is submitted per call,
+ * and only the presentation's stable published front is ever submitted: the
+ * in-progress assembly array is never named here.
  *
  * The loop is bounded twice: TWX_LIBRETRO_MAX_CHUNKS is the outer cap, and the
  * presentation itself refuses a span once clocks_since_sync exceeds
- * 228 * 320 = 72,960 color clocks (about 18 chunks). A guest that never asserts
+ * 228 * 320 = 72,960 color clocks (about 320 chunks). A guest that never asserts
  * VSYNC therefore stops at the presentation refusal before the cap is reached;
  * the refusal is a fatal bounded stop, never a retry. There is no sleep, host
  * clock read or self-pacing call anywhere in this file or the presentation. */
@@ -42,6 +43,10 @@ typedef struct twx_libretro_video_state {
     uint64_t guest_cc;
     bool last_frame_valid;
     bool stopped;
+    /* Set by a successful restore: the native machine's guest clock jumped
+     * back, so the next advance re-anchors instead of comparing against the
+     * continuous-session clock. */
+    bool guest_clock_pending;
     int stop_reason;
     unsigned last_chunk_count;
 } twx_libretro_video_state;
@@ -125,6 +130,14 @@ void twx_libretro_video_submit(void)
         TWX_HOST_HEIGHT, TWX_HOST_WIDTH * sizeof(uint32_t));
 }
 
+void twx_libretro_video_select_palette(twx_palette_id id)
+{
+    /* The presentation state is static to this translation unit. The selection
+     * rebuilds palette[] only; it does not touch the machine, the published
+     * front or the frame counters. */
+    twx_presentation_select_palette(&g_video.presentation, id);
+}
+
 void twx_libretro_video_reset(bool full)
 {
     /* A native lifecycle operation invalidates assembly but preserves the
@@ -140,6 +153,7 @@ void twx_libretro_video_reset(bool full)
     g_video.frames_base = g_video.presentation.frames;
     g_video.guest_cc = 0;
     g_video.stopped = false;
+    g_video.guest_clock_pending = false;
     g_video.stop_reason = 0;
     g_video.last_chunk_count = 0;
     if (full) {
@@ -153,6 +167,16 @@ void twx_libretro_video_reset(bool full)
 bool twx_libretro_video_is_stopped(void)
 {
     return g_video.stopped;
+}
+
+void twx_libretro_video_mark_restored(void)
+{
+    /* The restore already applied the machine state; only the cached clock and
+     * the stopped latch are adapter bookkeeping. A restore is not a lifecycle
+     * reset, so the presentation and the published front are preserved. */
+    g_video.guest_clock_pending = true;
+    g_video.stopped = false;
+    g_video.stop_reason = 0;
 }
 
 void twx_libretro_video_run(const twx_input *input)
@@ -188,12 +212,18 @@ void twx_libretro_video_run(const twx_input *input)
         }
         ++g_video.last_chunk_count;
 
-        /* Fail-closed oracle checks mirroring the SDL3 host. */
+        /* Fail-closed oracle checks mirroring the SDL3 host. After a restore the
+         * machine's clock jumped back, so the first advance accepts any clock
+         * at or past the consumed span and re-anchors instead of comparing
+         * against the continuous-session clock. */
         if (result.requested_color_clocks != TWX_LIBRETRO_CHUNK ||
             result.consumed_color_clocks > TWX_LIBRETRO_CHUNK ||
-            g_video.guest_cc > UINT64_MAX - result.consumed_color_clocks ||
-            result.guest_color_clock_after !=
-                g_video.guest_cc + result.consumed_color_clocks ||
+            (!g_video.guest_clock_pending &&
+             g_video.guest_cc > UINT64_MAX - result.consumed_color_clocks) ||
+            (g_video.guest_clock_pending
+                 ? result.guest_color_clock_after < result.consumed_color_clocks
+                 : result.guest_color_clock_after !=
+                       g_video.guest_cc + result.consumed_color_clocks) ||
             result.samples_written != result.consumed_color_clocks ||
             result.valid_channels !=
                 (TWX_CAPTURE_VIDEO | TWX_CAPTURE_AUDIO)) {
@@ -201,6 +231,7 @@ void twx_libretro_video_run(const twx_input *input)
             break;
         }
         g_video.guest_cc = result.guest_color_clock_after;
+        g_video.guest_clock_pending = false;
 
         if (g_video.native_boundaries >
             UINT64_MAX - result.observed_frame_boundaries) {
@@ -212,16 +243,24 @@ void twx_libretro_video_run(const twx_input *input)
         /* Any refusal, including the 228*320 no-sync bound, is fatal: the
          * presentation may already have advanced partial state. */
         if (result.samples_written) {
+            int16_t pcm[TWX_LIBRETRO_AUDIO_SCRATCH_MAX];
+            size_t pcm_count = 0u;
+
             if (!twx_presentation_consume(&g_video.presentation, samples,
                     result.samples_written)) {
                 twx_libretro_video_stop(TWX_VIDEO_STOP_PRESENTATION_REFUSED);
                 break;
             }
-            /* Copy exactly the floats this consume wrote, never the whole
-             * 64-float scratch: pcm_count is per-consume. An overflow is a
-             * bounded adapter stop, not a buffer write. */
-            if (!twx_libretro_audio_accumulate(g_video.presentation.pcm,
-                    g_video.presentation.pcm_count)) {
+            /* Read the core accessor after the video consume. It returns only
+             * this chunk's mono samples; a refusal (a count above the local
+             * scratch) is a bounded adapter stop, not a buffer write. */
+            if (twx_machine_audio_read(g_instance.machine, pcm,
+                    TWX_LIBRETRO_AUDIO_SCRATCH_MAX, &pcm_count, NULL) !=
+                TWX_OK) {
+                twx_libretro_video_stop(TWX_VIDEO_STOP_AUDIO_OVERFLOW);
+                break;
+            }
+            if (!twx_libretro_audio_accumulate(pcm, pcm_count)) {
                 twx_libretro_video_stop(TWX_VIDEO_STOP_AUDIO_OVERFLOW);
                 break;
             }

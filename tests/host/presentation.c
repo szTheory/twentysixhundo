@@ -4,6 +4,16 @@
 
 #define REQUIRE(x, message) do { if (!(x)) { fprintf(stderr, "PRESENTATION_MISMATCH: %s\n", message); return 1; } } while (0)
 
+/* Independent copy of the pre-change parametric generator's 16x3 offsets.
+ * The frozen table must reproduce this formula's 128 outputs exactly; the
+ * copy is here so the test does not read the implementation's own data. */
+static const int prechange_offsets[16][3] = {
+    {0,0,0}, {48,16,-64}, {64,-8,-56}, {64,-32,-32},
+    {64,-40,16}, {48,-48,48}, {16,-40,64}, {-16,-24,64},
+    {-48,-8,64}, {-64,16,64}, {-64,32,32}, {-48,48,0},
+    {-32,48,-32}, {-16,48,-48}, {0,40,-64}, {16,32,-64}
+};
+
 /* Synthetic wire signal, not a second raster implementation. The qualified
  * fall is h12 on line4, so crop row38 begins on source line42. */
 static twx_av_sample signal(unsigned clock)
@@ -73,11 +83,42 @@ int main(int argc,char **argv)
     for (unsigned i = 0; i < 5; ++i) REQUIRE(twx_palette(codes[i]) == literals[i], "literal palette");
     for (unsigned i = 0; i < 128; ++i) REQUIRE((twx_palette((uint8_t)i) >> 24) == 255, "opaque palette");
     REQUIRE(!twx_palette(128), "out-of-range palette");
+    /* Every frozen entry must match the independent pre-change formula, not
+     * only the five literals, so one wrong non-literal entry cannot pass. */
+    for (unsigned code = 0; code < 128; ++code) {
+        uint32_t ref = 0xff000000u;
+        for (unsigned c = 0; c < 3; ++c) {
+            int value = 32 * (int)(code & 7) + prechange_offsets[code >> 3][c];
+            if (value < 0) value = 0;
+            if (value > 255) value = 255;
+            ref |= (uint32_t)value << (16 - 8*c);
+        }
+        REQUIRE(twx_palette((uint8_t)code) == ref, "frozen table matches pre-change formula");
+    }
+    /* The palette is deliberately non-injective: 124 distinct RGB values. */
+    REQUIRE(twx_palette(16) == twx_palette(24), "duplicate group 16/24");
+    REQUIRE(twx_palette(56) == twx_palette(64), "duplicate group 56/64");
+    REQUIRE(twx_palette(88) == twx_palette(96) && twx_palette(96) == twx_palette(104),
+            "duplicate group 88/96/104");
+    {
+        unsigned distinct = 0;
+        for (unsigned a = 0; a < 128; ++a) {
+            bool seen = false;
+            for (unsigned b = 0; b < a; ++b)
+                if (twx_palette((uint8_t)a) == twx_palette((uint8_t)b)) { seen = true; break; }
+            if (!seen) ++distinct;
+        }
+        REQUIRE(distinct == 124, "124 distinct palette values");
+    }
     unsigned end = 266 * 228 + 13;
     REQUIRE(feed(p, 100, 4*228+13, 4096) && p->boundaries == 1 && !p->frames, "startup cannot publish");
     REQUIRE(feed(p, 4*228+13, end, 4096) && p->frames == 1, "complete crop publication");
     REQUIRE(p->pixels[0] == literals[2] && p->pixels[1] == literals[4], "containing h0 crop origin");
     for (unsigned i = 191*160; i < 192*160; ++i) REQUIRE(p->pixels[i] == literals[0], "last row blank override");
+    /* The native-index plane publishes the raw code, independent of the blank
+     * override applied to the RGB plane. */
+    REQUIRE(p->codes[0] == 12 && p->codes[1] == 127, "published native code plane");
+    for (unsigned i = 191*160; i < 192*160; ++i) REQUIRE(p->codes[i] == 127, "native code retained under blank override");
     uint32_t expected[160*192]; memcpy(expected, p->pixels, sizeof expected);
     const unsigned splits[] = {227,228,4*228+11,4*228+12,4*228+13,42*228+67,42*228+68,42*228+69,42*228+227,43*228};
     for (unsigned k = 0; k < sizeof splits / sizeof *splits; ++k) {
@@ -87,10 +128,18 @@ int main(int argc,char **argv)
     }
     memset(p, 0, sizeof *p);
     REQUIRE(feed(p,100,end,1) && !memcmp(expected,p->pixels,sizeof expected), "every sample as a call");
+    uint8_t expected_codes[160*192]; memcpy(expected_codes, p->codes, sizeof expected_codes);
     uint64_t frames = p->frames;
     twx_presentation_reset(p);
     REQUIRE(p->frames == frames && !memcmp(expected,p->pixels,sizeof expected), "reset retains complete front");
-    REQUIRE(!p->anchored && !p->written && !p->pcm_count, "reset discards partial state");
+    REQUIRE(!memcmp(expected_codes,p->codes,sizeof expected_codes), "reset retains published code plane");
+    {
+        bool cleared = true;
+        for (unsigned i = 0; i < 160*192; ++i) if (p->working_codes[i]) { cleared = false; break; }
+        REQUIRE(cleared, "reset clears working code plane");
+    }
+    REQUIRE(!p->palette_ready, "reset clears palette readiness");
+    REQUIRE(!p->anchored && !p->written, "reset discards partial state");
     REQUIRE(feed(p,100,10000,31) && p->frames == frames && !memcmp(expected,p->pixels,sizeof expected), "partial replacement retains front");
     /* Named comb controls: exactly 68 or 76 contiguous blank clocks. */
     memset(p,0,sizeof *p);
@@ -176,6 +225,28 @@ int main(int argc,char **argv)
     uint64_t clock=host.guest_cc;
     REQUIRE(!twx_host_advance(&host,0) && !twx_host_advance(&host,4097) && host.guest_cc==clock,"native budget extents refused");
     twx_host_close(&host);
+    /* Selecting the test-only alternate palette must change only presented
+     * RGB: codes, frames and boundaries stay byte-identical, pixels differ. */
+    {
+        twx_presentation ntsc, alt;
+        memset(&ntsc, 0, sizeof ntsc);
+        memset(&alt, 0, sizeof alt);
+        twx_presentation_select_palette(&ntsc, TWX_PALETTE_NTSC);
+        twx_presentation_select_palette(&alt, TWX_PALETTE_TEST_ALT);
+        REQUIRE(ntsc.palette_id == TWX_PALETTE_NTSC &&
+                alt.palette_id == TWX_PALETTE_TEST_ALT, "palette selection stored");
+        REQUIRE(feed(&ntsc, 100, end, 4096) && feed(&alt, 100, end, 4096),
+                "palette comparison consume");
+        REQUIRE(ntsc.frames == 1 && alt.frames == 1, "palette comparison publishes one frame");
+        REQUIRE(ntsc.frames == alt.frames && ntsc.boundaries == alt.boundaries,
+                "alternate palette changed machine-side state");
+        REQUIRE(!memcmp(ntsc.codes, alt.codes, sizeof ntsc.codes),
+                "alternate palette changed machine-side state");
+        REQUIRE(memcmp(ntsc.pixels, alt.pixels, sizeof ntsc.pixels) != 0,
+                "alternate palette did not change presented RGB");
+        twx_presentation_select_palette(&alt, (twx_palette_id)2);
+        REQUIRE(alt.palette_id == TWX_PALETTE_TEST_ALT, "invalid palette id refused");
+    }
     puts("SDL3_PRESENTATION_PASS: crop splits palette lifecycle bounds malformed prefixes comb canaries");
     return 0;
 }

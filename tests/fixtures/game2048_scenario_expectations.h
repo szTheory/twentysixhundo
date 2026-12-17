@@ -25,14 +25,24 @@
 #define SC_SWITCH_FRAME UINT64_C(134)
 #define SC_RESET_FRAME UINT64_C(138)
 /* Listing spans: initial timer-to-AUDV0=916 CPU cycles; terminal=110;
- * first party timer-to-AUDV1=629. Register writes precede their next114CC
- * reference edge; mode8 masks127 to31 (period32*114), party frequency1
- * has period2*114. SCENARIO_STATIC_PATHS checks all three spans. */
-#define SC_NOISE_START_CC UINT64_C(11286)
-#define SC_NOISE_END_CC (((SC_NO_MOVES_VISIBLE + 127*SC_PERIOD - 8382 + 110*3)/114+1)*114)
-#define SC_PARTY_CONTROL_CC (((SC_ATTAINED_VISIBLE + 12*SC_PERIOD - 8382 + (629-14)*3)/114+1)*114)
-#define SC_PARTY_FREQUENCY_CC (((SC_ATTAINED_VISIBLE + 12*SC_PERIOD - 8382 + (629-8)*3)/114+1)*114)
-#define SC_PARTY_FIRST_CC (((SC_ATTAINED_VISIBLE + 12*SC_PERIOD - 8382 + 629*3)/114+1)*114)
+ * first party timer-to-AUDV1=629. Under the documented 456-tick epoch the
+ * register writes latch at the next A phase (color clocks0/72) while AUDV is
+ * immediate; the model replay starts from the documented zero start. The
+ * no-moves game-over path writes AUDF0=127, AUDC0=8 and AUDV0=15 in the
+ * 916-cycle span, then AUDV0=0 at the terminal 110-cycle write. Its first
+ * effective sample is the h72 A latch after the AUDV write. The party path
+ * writes AUDC1=4, AUDF1=1 and AUDV1=10 at the 629-cycle span offsets; its
+ * first effective sample is the next line's h0 A latch. SCENARIO_STATIC_PATHS
+ * checks all three spans. */
+#define SC_NOISE_AUDF_CC UINT64_C(11208)
+#define SC_NOISE_AUDC_CC UINT64_C(11223)
+#define SC_NOISE_AUDV_CC UINT64_C(11238)
+#define SC_NOISE_FIRST_CC (((SC_NOISE_AUDV_CC / 228) * 228) + 72)
+#define SC_NOISE_END_AUDV_CC (SC_NO_MOVES_VISIBLE + 127*SC_PERIOD - 8382 + 110*3)
+#define SC_PARTY_CONTROL_CC (SC_ATTAINED_VISIBLE + 12*SC_PERIOD - 8382 + (629-14)*3)
+#define SC_PARTY_FREQUENCY_CC (SC_ATTAINED_VISIBLE + 12*SC_PERIOD - 8382 + (629-8)*3)
+#define SC_PARTY_AUDV_CC (SC_ATTAINED_VISIBLE + 12*SC_PERIOD - 8382 + 629*3)
+#define SC_PARTY_FIRST_CC (((SC_PARTY_AUDV_CC / 228) + 1) * 228)
 
 /* Literal source rows and the profile polynomial cycle (x^9+x^5+1). */
 static const uint8_t SC_DIGITS[10][5]={

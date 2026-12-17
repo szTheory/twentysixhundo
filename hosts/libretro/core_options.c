@@ -1,10 +1,12 @@
-/* twx_mapper core-option registration for the libretro adapter.
+/* Core-option registration for the libretro adapter.
  *
  * The version probe selects the frontend's supported registration API. The
  * return value of a set call is deliberately ignored: SET_CORE_OPTIONS_V2
  * returns whether categories are enabled, not whether registration succeeded,
- * so it must never choose a fallback. The five value strings agree exactly
- * with the table in mapper.c, and unbanked-4k is first for the v0 default. */
+ * so it must never choose a fallback. The five mapper value strings agree
+ * exactly with the table in mapper.c, and unbanked-4k is first for the v0
+ * default. twx_palette is presentation-only and offers exactly one value,
+ * ntsc: no PAL profile exists. */
 
 #include "instance.h"
 
@@ -26,6 +28,19 @@ static struct retro_core_option_v2_definition twx_option_definitions_v2[] = {
         },
         "unbanked-4k"
     },
+    {
+        "twx_palette",
+        "Palette",
+        NULL,
+        "Selects the presentation palette. Only the NTSC profile exists; a change affects presented colors only.",
+        NULL,
+        NULL,
+        {
+            {"ntsc", NULL},
+            {NULL, NULL}
+        },
+        "ntsc"
+    },
     {0}
 };
 
@@ -44,6 +59,16 @@ static struct retro_core_option_definition twx_option_definitions_v1[] = {
         },
         "unbanked-4k"
     },
+    {
+        "twx_palette",
+        "Palette",
+        "Selects the presentation palette. Only the NTSC profile exists; a change affects presented colors only.",
+        {
+            {"ntsc", NULL},
+            {NULL, NULL}
+        },
+        "ntsc"
+    },
     {0}
 };
 
@@ -51,6 +76,10 @@ static struct retro_variable twx_option_variables_v0[] = {
     {
         "twx_mapper",
         "Cartridge Mapper; unbanked-4k|unbanked-2k|f8-8k|f6-16k|f4-32k"
+    },
+    {
+        "twx_palette",
+        "Palette; ntsc"
     },
     {NULL, NULL}
 };

@@ -8,20 +8,21 @@
  * callbacks.
  *
  * The module exports no guest RAM (retro_get_memory_data returns NULL), so a
- * live lockstep reference runs the same machine, image, input and 4096-by-32
+ * live lockstep reference runs the same machine, image, input and 228-by-352
  * chunk loop through its own twx_presentation_consume. The reference's RIOT RAM
- * supplies the guest-state oracle the module cannot, and its presentation
- * supplies the exact frame and PCM. The independent route_model.h is the
- * authored expectation for the picture, the state machine and the event
- * sequence; it is stepped once per scheduled route frame, so it stays
- * frame-aligned even when the adapter's chunk loop samples the reference's
- * RIOT cells mid-Logic.
+ * supplies the guest-state oracle the module cannot, its presentation supplies
+ * the exact frame and the core int16 accessor supplies the exact PCM. The
+ * independent route_model.h is the authored expectation for the picture, the
+ * state machine and the event sequence; it is stepped once per scheduled route
+ * frame, so it stays frame-aligned even when the adapter's chunk loop samples
+ * the reference's RIOT cells mid-Logic.
  *
  * The Beacon image is at most the F4 extent (32768 bytes). It is read with an
  * exact-extent check into a fixed buffer and its path is never printed. */
 
 #include "harness_common.h"
 #include "libretro.h"
+#include "audio.h"
 #include "route_model.h"
 #include "presentation.h"
 #include "video.h"
@@ -52,7 +53,7 @@
 #define TWX_BEACON_ROUTE_CALL_CAP (TWX_BEACON_MAX_ROUTE_FRAMES + 8u)
 
 /* The reference PCM a single call produces. One NTSC frame is ~801 samples and
- * the anchor call is shorter, so 4096 floats is generous headroom. */
+ * the anchor call is shorter, so 4096 samples is generous headroom. */
 #define TWX_ROUTE_CALL_PCM_CAPACITY 4096u
 
 /* ------------------------------------------------------------------------- */
@@ -61,12 +62,14 @@
 
 typedef struct twx_route_reference {
     twx_machine *machine;
+    /* The presentation supplies the frame and boundary counters that end a
+     * call; its retired float PCM is never read. */
     twx_presentation presentation;
     uint64_t native_boundaries;
     uint64_t published_frames;
-    /* The mono samples this one call produced, accumulated across its chunks
-     * exactly as the adapter accumulates them. */
-    float call_pcm[TWX_ROUTE_CALL_PCM_CAPACITY];
+    /* The mono int16 samples this one call produced, accumulated across its
+     * chunks exactly as the adapter accumulates them. */
+    int16_t call_pcm[TWX_ROUTE_CALL_PCM_CAPACITY];
     size_t call_pcm_count;
     uint8_t board_id;
 } twx_route_reference;
@@ -98,9 +101,10 @@ static void reference_destroy(twx_route_reference *ref)
     ref->machine = NULL;
 }
 
-/* Advance the reference by one 4096-clock chunk with the caller's held snapshot,
- * feed the raw span to its own presentation and append exactly the floats that
- * consume wrote. This mirrors the adapter loop's per-chunk work. */
+/* Advance the reference by one 228-clock chunk with the caller's held snapshot,
+ * feed the raw span to its own presentation and append exactly the int16
+ * samples the core accessor produced for that chunk. This mirrors the adapter
+ * loop's per-chunk work. */
 static void reference_chunk(twx_route_reference *ref, const twx_input *input)
 {
     twx_av_sample samples[TWX_CHUNK];
@@ -118,19 +122,23 @@ static void reference_chunk(twx_route_reference *ref, const twx_input *input)
         "reference advance failed");
     ref->native_boundaries += result.observed_frame_boundaries;
     if (result.samples_written != 0u) {
-        size_t count;
+        int16_t pcm[TWX_LIBRETRO_AUDIO_SCRATCH_MAX];
+        size_t count = 0u;
 
         twx_harness_require(
             twx_presentation_consume(&ref->presentation, samples,
                 result.samples_written),
             "reference presentation refused a span");
-        count = ref->presentation.pcm_count;
+        twx_harness_require(
+            twx_machine_audio_read(ref->machine, pcm,
+                TWX_LIBRETRO_AUDIO_SCRATCH_MAX, &count, NULL) == TWX_OK,
+            "reference accessor refused a span");
         twx_harness_require(
             count <= TWX_ROUTE_CALL_PCM_CAPACITY - ref->call_pcm_count,
             "reference PCM capture overflow");
         if (count != 0u)
-            memcpy(ref->call_pcm + ref->call_pcm_count,
-                ref->presentation.pcm, count * sizeof(float));
+            memcpy(ref->call_pcm + ref->call_pcm_count, pcm,
+                count * sizeof(int16_t));
         ref->call_pcm_count += count;
     }
 }
@@ -336,23 +344,6 @@ static void assert_frame_matches_state(const twx_beacon_state *state,
         "the Beacon frame differs from the live reference");
 }
 
-/* The same libm-free round-to-nearest conversion the adapter uses. */
-static int16_t lane_int16(float value)
-{
-    int32_t rounded;
-
-    if (!(value > -0.5f))
-        value = -0.5f;
-    if (!(value < 0.5f))
-        value = 0.5f;
-    rounded = (int32_t)(value * 32767.0f + (value >= 0.0f ? 0.5f : -0.5f));
-    if (rounded < -32768)
-        rounded = -32768;
-    if (rounded > 32767)
-        rounded = 32767;
-    return (int16_t)rounded;
-}
-
 /* A captured batch is silent when every submitted int16 sample is zero. */
 static bool batch_is_silent(size_t frames)
 {
@@ -366,8 +357,9 @@ static bool batch_is_silent(size_t frames)
 }
 
 /* A publishing call: exactly one non-NULL video callback, one audio batch whose
- * frame count and every int16 value match the live reference conversion, no
- * single-sample callback, no overflow, and the once-per-call input cadence. */
+ * frame count and every int16 value match the live reference accessor stream,
+ * no single-sample callback, no overflow, and the once-per-call input
+ * cadence. */
 static void assert_publishing_call(unsigned before_video, unsigned before_nonnull,
                                    unsigned before_audio, unsigned before_batch,
                                    unsigned before_poll, unsigned before_state,
@@ -392,14 +384,12 @@ static void assert_publishing_call(unsigned before_video, unsigned before_nonnul
     twx_harness_require(ref->call_pcm_count > 0u,
         "a publishing call produced no PCM samples");
     for (i = 0; i < ref->call_pcm_count; ++i) {
-        const int16_t expected = lane_int16(ref->call_pcm[i]);
-
         twx_harness_require(twx_harness_rec.audio_batch_data[2u * i] ==
-                            expected,
-            "a submitted left sample differs from the reference conversion");
+                            ref->call_pcm[i],
+            "a submitted left sample differs from the reference accessor stream");
         twx_harness_require(twx_harness_rec.audio_batch_data[2u * i + 1u] ==
-                            expected,
-            "a submitted right sample differs from the reference conversion");
+                            ref->call_pcm[i],
+            "a submitted right sample differs from the reference accessor stream");
     }
     twx_harness_require(twx_harness_rec.input_poll_calls == before_poll + 1u,
         "a non-stopped retro_run did not poll input exactly once");
@@ -423,9 +413,11 @@ typedef struct twx_route_session {
      * frame-aligned and unaffected by the adapter's chunk phase, unlike the
      * reference's RIOT cells, which can be sampled mid-Logic. */
     twx_beacon_state ideal;
-    /* Consecutive calls whose cue was quiet on both boundaries. The 0.995
-     * blocker needs a few frames to decay below one int16 step, so the all-zero
-     * claim starts only after the five-frame cue tail. */
+    /* Consecutive calls whose cue was quiet on both boundaries. The core Q30
+     * blocker (pole 1,070,934,451, about 0.997385) needs roughly 4,300 samples
+     * (5.35 frames) to decay a full-scale cue transition below one int16 step,
+     * so the all-zero claim starts on the sixth quiet call, after the authored
+     * five-frame cue tail. */
     unsigned quiet_streak;
     unsigned calls;
     unsigned route_frames;
@@ -434,11 +426,17 @@ typedef struct twx_route_session {
     bool saw_complete;
 } twx_route_session;
 
+/* Compare the authored game-state cells. The PREVIOUS cell is an input-edge
+ * artifact rather than restored game state: with the one-line chunk the reset
+ * completes in the same call, but the split Logic can still leave PREVIOUS
+ * carrying the last processed input, so it is excluded here. */
 static bool cells_equal(const twx_beacon_state *a, const twx_beacon_state *b)
 {
     uint8_t cell;
 
     for (cell = 0u; cell < TWX_BEACON_CELL_COUNT; ++cell) {
+        if (cell == TWX_BEACON_CELL_PREV)
+            continue;
         if (twx_beacon_ram_cell(a, cell) != twx_beacon_ram_cell(b, cell))
             return false;
     }
@@ -447,12 +445,13 @@ static bool cells_equal(const twx_beacon_state *a, const twx_beacon_state *b)
 
 /* Drive one scheduled route frame and assert its evidence.
  *
- * The adapter advances a whole chunk past the frame boundary and samples input
- * once per call, so the guest can run the Logic for the just-completed frame
- * with either the current call's input or, when the chunk overshoot crosses the
- * frame's Logic, the previous call's input. The lane therefore does not assume a
- * fixed one-Logic-per-call alignment. It asserts the exact reference-frame
- * hash (lockstep), the authored picture against the frame-aligned independent
+ * The adapter advances in one-line (228-clock) chunks and samples input once per
+ * call, so the call boundary lands mid-Logic: the switches are read in the call
+ * whose input is applied, but the mode/cursor transition and the PREVIOUS write
+ * complete at the start of the next call. The lane therefore advances its
+ * frame-aligned model with the previous call's buttons (while the reset switch,
+ * read before the split, lands in the current call). It asserts the exact
+ * reference-frame hash (lockstep), the authored picture against the independent
  * model that renders the frame, the per-call audio and input cadence, and the
  * frame-boundary invariant. The authored schedule is validated independently by
  * validate_schedule; the reference's own cells prove the route reaches
@@ -463,7 +462,11 @@ static void route_call(twx_route_session *session, uint8_t buttons, int reset,
     twx_route_reference *ref = session->ref;
     const twx_input input = input_from(buttons, reset);
     const twx_beacon_input model_input = {buttons, (uint8_t)(reset != 0)};
-    const twx_beacon_input previous_input = {session->prev_buttons, 0u};
+    /* The reset switch is read before the mid-Logic split, so it lands in the
+     * current call; the direction/fire edges are processed after the split, so
+     * they land one call later with the previous call's buttons. */
+    const twx_beacon_input previous_input = {
+        session->prev_buttons, (uint8_t)(reset != 0)};
     unsigned before_video;
     unsigned before_nonnull;
     unsigned before_audio;
@@ -513,15 +516,15 @@ static void route_call(twx_route_session *session, uint8_t buttons, int reset,
      * cells can be sampled mid-Logic, so a call whose cue state changes across
      * its boundaries makes no semantic claim. While the cue is active on both
      * boundaries the batch must carry a nonzero sample; once the cue has been
-     * quiet for the five-frame tail the 0.995 blocker has decayed below one
-     * int16 step, so the batch must be all zero. */
+     * quiet for the six-call decay window the Q30 blocker has decayed below
+     * one int16 step, so the batch must be all zero. */
     if (pre_state.cue_frames != 0u && post_state.cue_frames != 0u) {
         session->quiet_streak = 0u;
         twx_harness_require(!batch_is_silent(ref->call_pcm_count),
             "a cue-active call published a silent audio batch");
     } else if (pre_state.cue_frames == 0u && post_state.cue_frames == 0u) {
         ++session->quiet_streak;
-        if (session->quiet_streak >= 5u)
+        if (session->quiet_streak >= 6u)
             twx_harness_require(batch_is_silent(ref->call_pcm_count),
                 "a quiet call after the cue tail published a nonzero batch");
     } else {
@@ -549,18 +552,19 @@ static void route_call(twx_route_session *session, uint8_t buttons, int reset,
     session->prev_buttons = buttons;
 
     /* The published frame is the last complete frame; the ideal model's frame
-     * step renders it. The adapter's chunk phase can run that Logic in this
-     * call or the previous one, so the pre-step state and the previous call's
-     * input are both admissible. The ideal model is frame-aligned, unlike the
-     * reference's RIOT cells, which the adapter's chunk loop can sample
-     * mid-Logic (a partial collection). */
+     * step renders it. The one-line chunk stops mid-Logic: a call reads the
+     * current input's switches, but the mode/cursor transition and the PREVIOUS
+     * write complete at the start of the next call. The published frame and the
+     * reference's RIOT cells therefore reflect the *previous* call's input, so
+     * the frame-aligned model advances with the previous input and the current
+     * input's step becomes the next candidate. */
     assert_frame_geometry();
     ideal_before = session->ideal;
-    ideal_current = ideal_before;
     ideal_previous = ideal_before;
-    (void)twx_beacon_step(&ideal_current, model_input);
     (void)twx_beacon_step(&ideal_previous, previous_input);
-    session->ideal = ideal_current;
+    ideal_current = ideal_previous;
+    (void)twx_beacon_step(&ideal_current, model_input);
+    session->ideal = ideal_previous;
     if (!frame_matches_state(&ideal_before, ref) &&
         !frame_matches_state(&ideal_current, ref) &&
         !frame_matches_state(&ideal_previous, ref)) {
@@ -607,6 +611,9 @@ static void run_route(twx_route_session *session, uint8_t board_id)
 
     route_call(session, 0u, 0, "title idle");
     route_call(session, TWX_BEACON_INPUT_FIRE, 0, "fresh title start");
+    /* The one-line chunk stops mid-Logic, so the Fire transition completes in
+     * the next call; a neutral settle call lets it land before the assertion. */
+    route_call(session, 0u, 0, "fresh start settle");
     twx_harness_require(
         session->last_state.mode == TWX_BEACON_MODE_ACTIVE &&
         session->last_state.target == board->targets[0] &&
@@ -656,6 +663,8 @@ static void run_route(twx_route_session *session, uint8_t board_id)
     }
 
     route_call(session, 0u, 1, "terminal guest Reset");
+    /* The reset switch is read before the mid-Logic split, so it completes in
+     * this call; the assertion reads the restored title state directly. */
     twx_harness_require(
         session->last_state.mode == TWX_BEACON_MODE_TITLE &&
         session->last_state.cursor == 0u &&
@@ -876,9 +885,11 @@ static void drive_loaded_route(twx_harness_lib *api, uint8_t board_id,
     validate_schedule(board_id);
     run_route(session, board_id);
 
+    /* The authored schedule plus the one neutral settle call that lets the
+     * mid-Logic Fire transition complete before the fresh-start assertion. */
     twx_harness_require(
         session->route_frames ==
-            (board_id == TWX_BEACON_BOARD_F6_16K ? 49u : 75u),
+            (board_id == TWX_BEACON_BOARD_F6_16K ? 50u : 76u),
         "the route did not publish the expected number of frames");
     twx_harness_require(session->checkpoints == board->target_count,
         "the route did not reach every checkpoint");
@@ -1131,6 +1142,9 @@ static void run_stalled_schedule(twx_route_session *session, uint8_t board_id)
 
     route_call(session, 0u, 0, "stalled title idle");
     route_call(session, TWX_BEACON_INPUT_FIRE, 0, "stalled fresh title start");
+    /* The one-line chunk stops mid-Logic; a neutral settle call lets the Fire
+     * transition complete before the assertion. */
+    route_call(session, 0u, 0, "stalled fresh start settle");
     twx_harness_require(
         session->last_state.mode == TWX_BEACON_MODE_ACTIVE &&
         session->last_state.target == board->targets[0] &&

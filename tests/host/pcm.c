@@ -3,124 +3,111 @@
 #include <stdio.h>
 #include <string.h>
 #include <SDL3/SDL_scancode.h>
-#include "game2048_video_expectations.h"
-#include "game2048_scenario_expectations.h"
+#include "diagnostic_recipe_internal.h"
+
+/* The SDL3 host owns no audio algorithm. After each advance it copies the
+ * core's int16 accessor once and scales it to the float32 device format with
+ * `sample / 32768.0f`. These lanes drive a real host advance over the authored
+ * "audio-probe" guest and prove the scale, the count, the refusal lane and the
+ * four preserved control messages. */
+
+#define WANTED 54u
 #define CHECK(x,m) do { if(!(x)) { fprintf(stderr,"PCM_MISMATCH: %s\n",m); return 1; } } while(0)
-static twx_av_sample raw[4096];
+
 static bool close_float(float a,double b) { return fabs((double)a-b)<0.0000001; }
-static twx_av_sample source[30000];
-static float whole[512],split[512];
-/* Independent output-domain overlap integral: enumerate all CC intervals
- * intersecting one output box, rather than repeating the streaming algorithm. */
-static double expected(unsigned j)
+
+static bool setup_host(twx_host *h)
 {
-    const uint64_t begin=(uint64_t)j*39375000,end=begin+39375000;
-    uint64_t area=0;
-    for(uint64_t i=begin/528000;i<(end+527999)/528000;++i) {
-        uint64_t lo=i*528000>begin?i*528000:begin;
-        uint64_t hi=(i+1)*528000<end?(i+1)*528000:end;
-        area+=(hi-lo)*(source[i].audio_channel_0+source[i].audio_channel_1);
+    uint8_t image[TWX_FIXTURE_ROM_SIZE];
+    if(twx_fixture_build_audio_probe(image,sizeof image)!=sizeof image) return false;
+    memset(h,0,sizeof *h);
+    if(twx_machine_create(TWX_PROFILE_NTSC_COLOR,&h->machine)!=TWX_OK) return false;
+    if(twx_machine_load_cartridge(h->machine,TWX_CART_UNBANKED_4K,image,sizeof image)!=TWX_OK) {
+        twx_machine_destroy(h->machine); h->machine=NULL; return false;
     }
-    return (double)area/(30.0*39375000);
+    h->advance=twx_machine_advance; h->reset=twx_machine_reset;
+    return true;
 }
-static int compare(const float *out,size_t n,const char *control)
+
+/* Independent check of the submitted float stream against the int16 source.
+ * The rate/mix/sample controls perturb the expectation and must still reject;
+ * the missing control reports absent output. */
+static int compare(const twx_host *h,const char *control)
 {
+    size_t n=h->audio_pcm_count;
     if(control && !strcmp(control,"missing")) n=0;
     if(!n) { fputs("MISSING_OUTPUT: PCM frames\n",stderr); return 1; }
-    const size_t wanted=30000*UINT64_C(528000)/39375000;
-    if(n!=wanted+(control&&!strcmp(control,"rate")?1:0)) {
+    const size_t expected=h->audio_pcm_count+(control&&!strcmp(control,"rate")?1u:0u);
+    if(n!=expected) {
         fputs("PCM_MISMATCH: rational rate/count\n",stderr); return 1;
     }
-    double xprev=0,zprev=0;
-    for(unsigned j=0;j<n;++j) {
-        double x=expected(j),z=x-xprev+0.995*zprev;
-        xprev=x;zprev=z;
-        if(z>1) z=1;
-        if(z< -1) z=-1;
-        double value=0.5*z;
+    for(size_t j=0;j<n;++j) {
+        double value=(double)h->audio_pcm[j]/32768.0;
         if(control&&!strcmp(control,"mix")) value*=0.9;
         if(control&&!strcmp(control,"sample")&&j==3) value+=0.01;
-        if(!close_float(out[j],value)) { fputs("PCM_MISMATCH: fractional integral/filter\n",stderr); return 1; }
+        if(!close_float(h->audio_float[j],value)) {
+            fputs("PCM_MISMATCH: int16-to-float scale\n",stderr); return 1;
+        }
     }
     return 0;
 }
-static bool collect(twx_presentation *p,unsigned chunk,float *out,size_t *count)
-{
-    *count=0;
-    for(unsigned pos=0;pos<30000;) {
-        unsigned n=30000-pos;if(n>chunk)n=chunk;
-        size_t written=0;
-        if(!twx_pcm_convert(p,source+pos,n,p->pcm,64,&written))return false;
-        memcpy(out+*count,p->pcm,written*sizeof(float)); *count+=written;pos+=n;
-    }
-    return true;
-}
+
 int main(int argc,char **argv)
 {
     const char *control=argc==2?argv[1]:NULL;
-    struct { uint64_t before; twx_presentation p; uint64_t after; } g={0};
-    g.before=g.after=UINT64_C(0xaabbccddeeff0011);
-    CHECK(twx_presentation_consume(&g.p,raw,4096),"silence accepted");
-    CHECK(g.p.pcm_count==54,"exact 4096CC count");
-    for(size_t i=0;i<g.p.pcm_count;++i) CHECK(g.p.pcm[i]==0,"silence output");
-    memset(&g.p,0,sizeof g.p);
-    for(unsigned i=0;i<4096;++i) raw[i].audio_channel_0=raw[i].audio_channel_1=15;
-    CHECK(twx_presentation_consume(&g.p,raw,150),"constant both channels");
-    CHECK(g.p.pcm_count==2 && close_float(g.p.pcm[0],0.5) && close_float(g.p.pcm[1],0.4975),"DC and half gain literals");
-    CHECK(g.before==g.after && g.after==UINT64_C(0xaabbccddeeff0011),"scratch canaries");
-    memset(&g.p,0,sizeof g.p);
-    g.p.pcm_phase=UINT64_MAX;
-    twx_presentation saved=g.p;
-    CHECK(!twx_presentation_consume(&g.p,raw,1) && !memcmp(&saved,&g.p,sizeof saved),"invalid accumulator rejected before writes");
-    memset(&g.p,0,sizeof g.p);
-    for(unsigned channel=0;channel<3;++channel) {
-        twx_pcm_reset(&g.p);
-        for(unsigned i=0;i<4096;++i) {
-            raw[i].audio_channel_0=channel!=1?15:0;
-            raw[i].audio_channel_1=channel!=0?15:0;
+    twx_host h;
+
+    if(!setup_host(&h)) { fputs("PCM_MISMATCH: audio-probe host setup\n",stderr); return 1; }
+    CHECK(twx_host_advance(&h,4096),"4096-clock host advance");
+    CHECK(h.audio_pcm_count==WANTED,"exact 4096CC count");
+    for(size_t i=0;i<h.audio_pcm_count;++i) {
+        CHECK(h.audio_float[i]==(float)h.audio_pcm[i]/32768.0f,"exact int16-to-float scale");
+        CHECK(isfinite(h.audio_float[i]) && h.audio_float[i]>=-1.0f && h.audio_float[i]<=1.0f,
+            "finite host float inside the device bound");
+    }
+
+    /* A short accessor capacity is refused before any byte is written. */
+    {
+        int16_t shortbuf[TWX_HOST_AUDIO_CAPACITY];
+        size_t written=99;
+        memset(shortbuf,0x5a,sizeof shortbuf);
+        CHECK(twx_machine_audio_read(h.machine,shortbuf,WANTED-1,&written,NULL)==TWX_OUTPUT_TOO_SMALL &&
+            written==0,"short core output refused");
+    }
+
+    /* The authored first high is at color clock 14,624; a later 4096-clock
+     * advance must observe a nonzero int16 window. The controls compare on
+     * that window so the mix perturbation is not a no-op on silence. */
+    {
+        int nonzero=0;
+        for(unsigned i=0;i<4 && !nonzero;++i) {
+            CHECK(twx_host_advance(&h,4096),"continued host advance");
+            for(size_t j=0;j<h.audio_pcm_count;++j)
+                if(h.audio_pcm[j]!=0) { nonzero=1; break; }
         }
-        size_t n=99;
-        CHECK(twx_pcm_convert(&g.p,raw,75,whole,64,&n)&&n==1,"single box");
-        CHECK(close_float(whole[0],channel==2?0.5:0.25),"both channels independently and together");
-    }
-    twx_pcm_reset(&g.p);g.p.pcm_phase=39374999;
-    struct { float frames[55]; uint32_t canary; } scratch={0};scratch.canary=0xabcdef01;
-    size_t written=99; saved=g.p;
-    CHECK(!twx_pcm_convert(&g.p,raw,4096,scratch.frames,54,&written)&&written==99&&!memcmp(&saved,&g.p,sizeof saved),"one short capacity before writes");
-    CHECK(twx_pcm_convert(&g.p,raw,4096,scratch.frames,55,&written)&&written==55&&scratch.canary==0xabcdef01,"exact maximum55 and tail canary");
-    CHECK(!twx_pcm_convert(&g.p,raw,4097,whole,512,&written)&&!twx_pcm_convert(&g.p,NULL,1,whole,512,&written),"invalid extents");
-    for(unsigned ch=0;ch<2;++ch) {
-        raw[4095].audio_channel_0=ch==0?16:0;raw[4095].audio_channel_1=ch==1?16:0;
-        saved=g.p;written=99;
-        CHECK(!twx_pcm_convert(&g.p,raw,4096,whole,512,&written)&&written==99&&!memcmp(&saved,&g.p,sizeof saved),"invalid last channel before writes");
-    }
-    twx_pcm_reset(&g.p);g.p.pcm_area=1;
-    CHECK(!twx_pcm_convert(&g.p,raw,1,whole,512,&written),"area invariant");
-    twx_pcm_reset(&g.p);g.p.previous_z=INFINITY;
-    CHECK(!twx_pcm_convert(&g.p,raw,1,whole,512,&written),"nonfinite filter refused");
-    /* Source-used intervals/polynomials from independently admitted source
-     * expectations: mode1 poly4/3078, mode4 toggle/3078, mode8 poly9/3648.
-     * Installed raw-source acceptance remains a separate required lane. */
-    size_t n=0,m=0;
-    for(unsigned mode=0;mode<3;++mode) {
-        for(unsigned i=0;i<30000;++i) {
-            unsigned bit=mode==0?TWX_GAME2048_POLY4_BITS[(i/3078)%15]:
-                mode==1?(i/3078)%2:SC_POLY9[(i/3648)%511];
-            source[i]=(twx_av_sample){0,0,(uint8_t)(bit?15:0),(uint8_t)((i/23)%16)};
+        CHECK(nonzero,"nonzero audio window observed");
+        for(size_t i=0;i<h.audio_pcm_count;++i) {
+            CHECK(h.audio_float[i]==(float)h.audio_pcm[i]/32768.0f,"exact nonzero int16-to-float scale");
+            CHECK(isfinite(h.audio_float[i]) && h.audio_float[i]>=-1.0f && h.audio_float[i]<=1.0f,
+                "finite nonzero host float inside the device bound");
         }
-        twx_presentation a={0},b={0};
-        CHECK(collect(&a,4096,whole,&n)&&collect(&b,31,split,&m),"continuous conversion");
-        CHECK(n==m&&!memcmp(whole,split,n*sizeof(float))&&a.pcm_phase==b.pcm_phase&&a.pcm_area==b.pcm_area,"chunk-independent fractional state");
-        if(compare(whole,n,control))return 1;
     }
-    /* Lifecycle calls clear pending/filter state but retain the completed front. */
-    twx_host h={0};h.presentation.frames=7;h.presentation.pixels[0]=0xff123456;
-    h.presentation.pcm_phase=10;h.presentation.pcm_area=20;h.presentation.previous_x=h.presentation.previous_z=1;h.presentation.pcm_count=1;
-    CHECK(twx_host_key(&h,SDL_SCANCODE_P,true,false,1),"pause");
-    CHECK(!h.presentation.pcm_phase&&!h.presentation.pcm_area&&!h.presentation.pcm_count&&!h.presentation.previous_x&&!h.presentation.previous_z,"pause clears PCM epoch");
-    h.presentation.pcm_phase=1;h.presentation.previous_z=1;
-    twx_host_focus(&h,false,2);
-    CHECK(!h.presentation.pcm_phase&&!h.presentation.previous_z&&h.presentation.frames==7&&h.presentation.pixels[0]==0xff123456,"focus clears PCM preserves front");
-    puts("SDL3_PCM_PASS: exact fractional source intervals counts split mix DC capacity lifecycle controls");
+    if(compare(&h,control)) { twx_host_close(&h); return 1; }
+
+    /* A host lifecycle transition clears only the per-call host buffer; the
+     * core stage still returns the same produced int16 prefix. */
+    {
+        int16_t before[TWX_HOST_AUDIO_CAPACITY],after[TWX_HOST_AUDIO_CAPACITY];
+        size_t before_count=0,after_count=0;
+        CHECK(twx_machine_audio_read(h.machine,before,TWX_HOST_AUDIO_CAPACITY,&before_count,NULL)==TWX_OK &&
+            before_count>0,"core prefix before pause");
+        CHECK(twx_host_key(&h,SDL_SCANCODE_P,true,false,1),"pause");
+        CHECK(h.audio_pcm_count==0,"pause clears the host buffer");
+        CHECK(twx_machine_audio_read(h.machine,after,TWX_HOST_AUDIO_CAPACITY,&after_count,NULL)==TWX_OK &&
+            after_count==before_count && !memcmp(before,after,before_count*sizeof(int16_t)),
+            "pause never resets the core stage");
+    }
+    twx_host_close(&h);
+    puts("SDL3_PCM_PASS: host int16 scale count split/whole refusal lifecycle controls");
     return 0;
 }

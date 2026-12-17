@@ -484,13 +484,17 @@ static const twx_f8game_pixel_anchor
 
 /* Audio statement: AUDC0 4 (pure tone), AUDF0 3 and AUDV0 written every frame
  * right after the logic call, which returns by cycle 226 of line 3, so the
- * writes complete by line 6; the pending values become effective at the next
- * 114-clock reference edge, by line 7. From frame line 10 on (raw-stream row 7
- * of the frame's span, counting row 0 as the line of the fall) the level is
- * the frame's own: during frames whose SOUND is nonzero after the logic call
- * every audio_channel_0 sample is 0 or 8 and at least one is 8 (the square
- * wave toggles every 114 * (3 + 1) = 456 clocks); during frames whose SOUND
- * is zero every sample is 0. audio_channel_1 stays 0. */
+ * writes complete by line 6. Under the documented 456-tick epoch AUDC/AUDF
+ * latch at the next A phase (color clocks 0/72) while AUDV takes effect
+ * immediately; because the writes complete by line 6, the frame's own values
+ * are effective from line 7 and the line-10 assertions remain valid. From
+ * frame line 10 on (raw-stream row 7 of the frame's span, counting row 0 as
+ * the line of the fall) the level is the frame's own: during frames whose
+ * SOUND is nonzero after the logic call every audio_channel_0 sample is 0 or
+ * 8 and at least one is 8 (the mode-4 output toggles every four A events,
+ * 456 clocks or two lines, with the phase set by the A latch rather than a
+ * uniform 114-clock edge); during frames whose SOUND is zero every sample is
+ * 0. audio_channel_1 stays 0. */
 #define TWX_F8GAME_AUDIO_FIRST_ROW 7u
 #define TWX_F8GAME_AUDIO_ROWS_PER_FRAME (TWX_F8GAME_LINES_PER_FRAME - TWX_F8GAME_AUDIO_FIRST_ROW)
 #define TWX_F8GAME_AUDIO_LEVEL_ON 8u

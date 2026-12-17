@@ -345,7 +345,7 @@ static int check_active_picture(const twx_beacon_state *state,
 
 static int check_pcm_window(const twx_beacon_state *state)
 {
-    static const uint16_t run_lengths[5] = {46, 114, 114, 114, 68};
+    static const uint16_t run_lengths[5] = {76, 116, 112, 116, 36};
     static const uint8_t run_values[5] = {0, 8, 0, 8, 0};
     const uint64_t start = TWX_BEACON_ROW140_START_CC;
     uint16_t sample = 0;
@@ -390,7 +390,7 @@ static int check_cue_decay_and_reset(uint8_t board_id,
         const uint8_t event = step(&state, 0, 0);
         if (event != TWX_BEACON_EVENT_NONE || state.cue_frames != remaining ||
             state.mode != TWX_BEACON_MODE_ACTIVE ||
-            twx_beacon_audio_at(&state, UINT64_C(40698), 0) !=
+            twx_beacon_audio_at(&state, (TWX_BEACON_ROW140_START_CC + UINT64_C(76)), 0) !=
                 (remaining != 0 ? 8 : 0)) {
             return fail("six-frame cue failed its no-collection decay");
         }
@@ -400,8 +400,8 @@ static int check_cue_decay_and_reset(uint8_t board_id,
     }
     if (state.cue_frames != 0 ||
         twx_beacon_audio_register_at(&state, 0, TWX_BEACON_AUDIO_AUDV) != 0 ||
-        twx_beacon_audio_at(&state, UINT64_C(40698), 0) != 0 ||
-        twx_beacon_audio_at(&state, UINT64_C(40698), 1) != 0) {
+        twx_beacon_audio_at(&state, (TWX_BEACON_ROW140_START_CC + UINT64_C(76)), 0) != 0 ||
+        twx_beacon_audio_at(&state, (TWX_BEACON_ROW140_START_CC + UINT64_C(76)), 1) != 0) {
         return fail("cue tail was not silent after six frames");
     }
     reset_state = *first_collection;
@@ -409,7 +409,7 @@ static int check_cue_decay_and_reset(uint8_t board_id,
             TWX_BEACON_EVENT_RESET ||
         !state_is_title(&reset_state, board_id,
                         TWX_BEACON_INPUT_RIGHT | TWX_BEACON_INPUT_FIRE) ||
-        twx_beacon_audio_at(&reset_state, UINT64_C(40698), 0) != 0) {
+        twx_beacon_audio_at(&reset_state, (TWX_BEACON_ROW140_START_CC + UINT64_C(76)), 0) != 0) {
         return fail("guest Reset during cue did not return to silent title");
     }
     if (step(&reset_state, TWX_BEACON_INPUT_RIGHT | TWX_BEACON_INPUT_FIRE, 0) !=
@@ -478,7 +478,7 @@ static int check_first_collection_anchor(const twx_beacon_state *actual,
     for (index = 0; index < anchor->audio_count; ++index) {
         const uint8_t expected = wrong_control != NULL &&
                                          strcmp(wrong_control, "pcm") == 0 &&
-                                         board_id == TWX_BEACON_BOARD_F6_16K && index == 2
+                                         board_id == TWX_BEACON_BOARD_F6_16K && index == 1
                                      ? 0 : anchor->audio[index].channel0;
         const uint64_t clock = TWX_BEACON_ROW140_START_CC +
                                anchor->audio[index].relative_cc;
@@ -486,7 +486,7 @@ static int check_first_collection_anchor(const twx_beacon_state *actual,
         const uint8_t actual1 = twx_beacon_audio_at(actual, clock, 1);
         if (actual0 != expected || actual1 != anchor->audio[index].channel1) {
             if (wrong_control != NULL && strcmp(wrong_control, "pcm") == 0 &&
-                board_id == TWX_BEACON_BOARD_F6_16K && index == 2 &&
+                board_id == TWX_BEACON_BOARD_F6_16K && index == 1 &&
                 actual0 == anchor->audio[index].channel0 && actual1 == 0) {
                 fprintf(stderr,
                         "ORACLE_MISMATCH: beacon pcm field=row140_sample "
@@ -601,7 +601,7 @@ static int play_route(uint8_t board_id, twx_beacon_state *first_collection)
         }
         if (step(&complete, TWX_BEACON_INPUT_FIRE, 1) != TWX_BEACON_EVENT_RESET ||
             !state_is_title(&complete, board_id, TWX_BEACON_INPUT_FIRE) ||
-            twx_beacon_audio_at(&complete, UINT64_C(40698), 0) != 0) {
+            twx_beacon_audio_at(&complete, (TWX_BEACON_ROW140_START_CC + UINT64_C(76)), 0) != 0) {
             return fail("Reset after completion did not restore silent title");
         }
     }

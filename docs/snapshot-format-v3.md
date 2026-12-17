@@ -4,8 +4,9 @@ Format 3 is the 386-byte fixed-width, little-endian encoding of one loaded
 `twentysixhundo` machine. A format-3 save is exactly **386 bytes**: a 64-byte
 header and a 322-byte payload. The record contains no C object representation,
 padding, host pointers, presentation buffers, or file-system data. Current
-saves use format 4 at 393 bytes; this page preserves the format-3 wire contract
-and decoder compatibility details.
+saves use format 5 at 561 bytes; this page preserves the format-3 wire contract
+and decoder compatibility details. See the
+[format-5 specification](snapshot-format-v5.md).
 
 ## Compatibility and identity
 
@@ -16,9 +17,10 @@ and SHA-256 digest in the header. Restore requires a loaded target with the
 same identity tuple. The digest binds state to already loaded content; it does
 not authenticate the snapshot or make its fields trustworthy.
 
-Current saves use format 4. The decoder accepts valid exact records of
-372 bytes (format 1), 374 bytes (format 2), 386 bytes (format 3), and 393 bytes
-(format 4). Every release that advertises a format continues to read valid
+Current saves use format 5 at 561 bytes. The decoder accepts valid exact
+records of
+372 bytes (format 1), 374 bytes (format 2), 386 bytes (format 3), 393 bytes
+(format 4), and 561 bytes (format 5). Every release that advertises a format continues to read valid
 matching records for that format. Format-1 and format-2 records lack the new
 object state; restoring them initializes missile and ball counters and HMOVE
 state to reset values. Formats 1, 2, and 3 also seed the format-4 fields they do
@@ -26,8 +28,9 @@ not carry; format 4 now serializes the player new/old latches, the ball enable
 pair, the collision mask, and the transient comb, retiring the Phase 20-22
 transitional limitation. Format 1 is specified in
 [snapshot-format.md](snapshot-format.md), format 2 is preserved in
-[snapshot-format-v2.md](snapshot-format-v2.md), and format 4 is specified in
-[snapshot-format-v4.md](snapshot-format-v4.md).
+[snapshot-format-v2.md](snapshot-format-v2.md), format 4 is specified in
+[snapshot-format-v4.md](snapshot-format-v4.md), and format 5 is specified in
+[snapshot-format-v5.md](snapshot-format-v5.md).
 
 Neither format promises cross-emulator interchange, state migration, equal
 gameplay across emulator builds, or continued support in every future release.
@@ -65,15 +68,16 @@ register values remain in the existing TIA register block.
 ## Validation and refusal behavior
 
 The decoder requires exactly one of the version/extent pairs `(1, 372)`,
-`(2, 374)`, `(3, 386)`, or `(4, 393)`, checks the corresponding payload length,
+`(2, 374)`, `(3, 386)`, `(4, 393)`, or `(5, 561)`, checks the corresponding payload length,
 and validates the complete candidate before applying any live state. Format-3
 object phases, motion counts, delays, and direction booleans must be in range;
 the diagnostic profile requires reset object state.
 
 Malformed framing, unsupported versions, invalid fields, or wrong cartridge
-identity refuse the restore without changing live machine state. New saves
-always contain version `4`, payload extent `329`, and all format-3 fields plus
-the appended format-4 bytes.
+identity refuse the restore without changing live machine state. A format-3
+record contains version `3`, payload extent `322`, and the format-1/2 fields
+plus the twelve appended object bytes; current saves use version `5` as
+specified in the [format-5 specification](snapshot-format-v5.md).
 
 ## Phase 20 transitional seeding
 

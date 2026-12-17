@@ -24,6 +24,10 @@ typedef struct twx_libretro_instance {
     twx_cartridge_id loaded_mapper;
     const char *loaded_mapper_value;
     const char *reported_mapper_value;
+    /* The palette selection is applied at load. This flag records that a
+     * post-load change has already been reported for the loaded session, so
+     * the restart-required message is emitted at most once per load. */
+    bool palette_update_reported;
     retro_environment_t environ_cb;
     retro_video_refresh_t video_cb;
     retro_audio_sample_t audio_cb;

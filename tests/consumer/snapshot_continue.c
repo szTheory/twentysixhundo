@@ -14,8 +14,9 @@
 
 enum {
     RAM_SIZE = 128,
-    SNAPSHOT_SIZE = 393,
+    SNAPSHOT_SIZE = 561,
     SAMPLE_CAPACITY = 640,
+    PCM_CAPACITY = 1024,
     CAPTURE_BOTH = TWX_CAPTURE_VIDEO | TWX_CAPTURE_AUDIO
 };
 
@@ -46,6 +47,7 @@ typedef enum cut_kind {
     CUT_CPU_49,
     CUT_RIOT_169,
     CUT_TRACER_214,
+    CUT_AUDIO_700,
     CUT_FRAME_703,
     CUT_BANK_973
 } cut_kind;
@@ -58,7 +60,8 @@ typedef struct continuation_cut {
 typedef enum comparison_code {
     COMPARISON_EQUAL = 0,
     COMPARISON_RESULT_MISMATCH,
-    COMPARISON_SAMPLE_MISMATCH
+    COMPARISON_SAMPLE_MISMATCH,
+    COMPARISON_PCM_MISMATCH
 } comparison_code;
 
 typedef struct comparison_failure {
@@ -127,6 +130,26 @@ static int check_canary_tail(const twx_av_sample samples[SAMPLE_CAPACITY],
         if (bytes[index] != 0xa5u) {
             return report("ORACLE_MISMATCH",
                           "output changed a canary past its valid prefix");
+        }
+    }
+    return 0;
+}
+
+static int check_pcm_canary(const int16_t pcm[PCM_CAPACITY], size_t written)
+{
+    const unsigned char *bytes = (const unsigned char *)pcm;
+    size_t used;
+    size_t index;
+
+    if (written > PCM_CAPACITY) {
+        return report("HARNESS_FAILURE", "PCM extent exceeds fixed storage");
+    }
+    used = written * sizeof(pcm[0]);
+    for (index = used; index < sizeof(int16_t) * (size_t)PCM_CAPACITY;
+         index++) {
+        if (bytes[index] != 0xa5u) {
+            return report("ORACLE_MISMATCH",
+                          "PCM read changed a canary past its valid prefix");
         }
     }
     return 0;
@@ -232,6 +255,31 @@ static int compare_samples(const twx_av_sample *reference,
     return 0;
 }
 
+/* Compare the int16 PCM the two paired advances produced. The restored stage
+ * carries the resampler and blocker state, so a mid-waveform continuation must
+ * be sample-exact and not merely level-equal. */
+static int compare_pcm(const int16_t *reference, const int16_t *target,
+                       size_t count, uint64_t start_clock,
+                       comparison_failure *failure)
+{
+    size_t index;
+
+    for (index = 0u; index < count; index++) {
+        if (reference[index] != target[index]) {
+            (void)fprintf(stderr,
+                          "PCM_MISMATCH: sample %zu at advance CC %llu reference=%d target=%d\n",
+                          index, (unsigned long long)start_clock,
+                          (int)reference[index], (int)target[index]);
+            set_mismatch(failure, COMPARISON_PCM_MISMATCH, "pcm",
+                         start_clock + (uint64_t)index,
+                         (uint64_t)(int64_t)reference[index],
+                         (uint64_t)(int64_t)target[index]);
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static int advance_without_capture(twx_machine *machine, const twx_input *input,
                                    uint64_t budget, uint64_t max_budget,
                                    uint64_t expected_after,
@@ -300,6 +348,10 @@ static comparison_code advance_pair(
         reference_samples, SAMPLE_CAPACITY, CAPTURE_BOTH};
     twx_output_buffers target_output = {
         target_samples, SAMPLE_CAPACITY, CAPTURE_BOTH};
+    int16_t reference_pcm[PCM_CAPACITY];
+    int16_t target_pcm[PCM_CAPACITY];
+    size_t reference_pcm_count = 0u;
+    size_t target_pcm_count = 0u;
     twx_status status;
     const twx_stop_reason expected_stop =
         expect_unsupported_stop ? TWX_STOP_UNSUPPORTED_EXECUTION
@@ -379,6 +431,34 @@ static comparison_code advance_pair(
                       (unsigned long long)failure->target_value);
         return failure->code;
     }
+    /* Every paired advance also compares the int16 PCM prefix the core
+     * produced, so the restored resampler and blocker state is proven exact
+     * rather than inferred from equal channel levels. */
+    memset(reference_pcm, 0xa5, sizeof(reference_pcm));
+    memset(target_pcm, 0xa5, sizeof(target_pcm));
+    if (twx_machine_audio_read(reference_machine, reference_pcm, PCM_CAPACITY,
+                               &reference_pcm_count, NULL) != TWX_OK ||
+        twx_machine_audio_read(target_machine, target_pcm, PCM_CAPACITY,
+                               &target_pcm_count, NULL) != TWX_OK) {
+        (void)report("HARNESS_FAILURE", "post-advance PCM read refused");
+        return COMPARISON_RESULT_MISMATCH;
+    }
+    if (check_pcm_canary(reference_pcm, reference_pcm_count) != 0 ||
+        check_pcm_canary(target_pcm, target_pcm_count) != 0) {
+        return COMPARISON_RESULT_MISMATCH;
+    }
+    if (reference_pcm_count != target_pcm_count) {
+        (void)fprintf(stderr,
+                      "PCM_MISMATCH: count at advance CC %llu reference=%zu target=%zu\n",
+                      (unsigned long long)start_clock, reference_pcm_count,
+                      target_pcm_count);
+        failure->code = COMPARISON_PCM_MISMATCH;
+        return failure->code;
+    }
+    if (compare_pcm(reference_pcm, target_pcm, reference_pcm_count,
+                    start_clock, failure) != 0) {
+        return failure->code;
+    }
     if (compare_ram(reference_machine, target_machine) != 0) {
         failure->code = COMPARISON_RESULT_MISMATCH;
         return failure->code;
@@ -392,8 +472,8 @@ static int check_sample_anchor(uint64_t clock, const twx_av_sample *sample)
         if (sample->color_code != 0x40u ||
             (sample->video_flags & TWX_VIDEO_HBLANK) != 0u ||
             (sample->video_flags & TWX_VIDEO_VSYNC) == 0u ||
-            sample->audio_channel_0 != 5u) {
-            return report("ORACLE_MISMATCH", "CC 214 expected background 0x40, visible VSYNC, audio 5");
+            sample->audio_channel_0 != 0u) {
+            return report("ORACLE_MISMATCH", "CC 214 expected background 0x40, visible VSYNC, audio 0 before the first enabled B");
         }
     } else if (clock == 228u || clock == 456u || clock == 684u) {
         if (sample->color_code != 0x40u ||
@@ -482,7 +562,7 @@ static int prepare_reference(twx_machine *reference,
     twx_av_sample samples[SAMPLE_CAPACITY];
 
     if (cut->kind == CUT_CPU_49 || cut->kind == CUT_RIOT_169 ||
-        cut->kind == CUT_TRACER_214) {
+        cut->kind == CUT_TRACER_214 || cut->kind == CUT_AUDIO_700) {
         if (advance_without_capture(reference, neutral, cut->clock,
                                     max_budget, cut->clock, 0u) != 0) {
             return 1;
@@ -562,7 +642,7 @@ static int save_reference_snapshot(twx_machine *reference,
 
     if (twx_machine_snapshot_size(reference, &snapshot_size) != TWX_OK ||
         snapshot_size != SNAPSHOT_SIZE) {
-        return report("HARNESS_FAILURE", "format-4 snapshot size was not 393 bytes");
+        return report("HARNESS_FAILURE", "format-5 snapshot size was not 561 bytes");
     }
     memset(snapshot, 0xa5, SNAPSHOT_SIZE + 1u);
     if (twx_machine_save_snapshot(reference, snapshot, SNAPSHOT_SIZE,
@@ -733,6 +813,31 @@ static int continue_after_restore(
             return report("ORACLE_MISMATCH", "RIOT timer phase did not reach the derived zero and underflow clocks");
         }
         clock = 732u;
+    } else if (cut->kind == CUT_AUDIO_700) {
+        bool saw_high = false;
+        bool saw_low = false;
+        size_t sample_index;
+        size_t sample_count;
+
+        if (run_pair_segment(reference, target, neutral, 700u, 200u,
+                             max_budget, reference_result, target_result,
+                             reference_samples, target_samples, failure) != 0 ||
+            reference_result->guest_color_clock_after != 900u ||
+            reference_result->observed_frame_boundaries != 0u) {
+            return report("ORACLE_MISMATCH", "mid-waveform cut did not reach CC 900 with no frame boundary");
+        }
+        sample_count = (size_t)reference_result->samples_written;
+        for (sample_index = 0u; sample_index < sample_count; sample_index++) {
+            if (reference_samples[sample_index].audio_channel_0 == 5u) {
+                saw_high = true;
+            } else if (reference_samples[sample_index].audio_channel_0 == 0u) {
+                saw_low = true;
+            }
+        }
+        if (!saw_high || !saw_low) {
+            return report("ORACLE_MISMATCH", "mid-waveform cut window did not cross the channel-0 transition at CC 828");
+        }
+        clock = 900u;
     } else if (cut->kind == CUT_FRAME_703) {
         if (run_pair_segment(reference, target, neutral, 703u, 269u,
                              max_budget, reference_result, target_result,
@@ -1086,8 +1191,19 @@ int main(int argc, char **argv)
         }
         cut_count++;
     }
-    if (cut_count != (profile->id == TWX_PROFILE_NTSC_DIAGNOSTIC &&
-                              board->id == TWX_CART_UNBANKED_4K
+    if (profile->id == TWX_PROFILE_NTSC_COLOR &&
+        board->id == TWX_CART_UNBANKED_4K) {
+        continuation_cut audio_cut = {CUT_AUDIO_700, 700u};
+        if (run_continuation_cut(profile, board, image, image_size,
+                                 &audio_cut, false, &neutral, &right, &left,
+                                 profile_info.max_advance_color_clocks) != 0) {
+            return 1;
+        }
+        cut_count++;
+    }
+    if (cut_count != ((board->id == TWX_CART_UNBANKED_4K &&
+                       (profile->id == TWX_PROFILE_NTSC_DIAGNOSTIC ||
+                        profile->id == TWX_PROFILE_NTSC_COLOR))
                           ? 2u
                           : 1u)) {
         return report("HARNESS_FAILURE", "positive case omitted a selected continuation cut");

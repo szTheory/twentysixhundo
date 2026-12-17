@@ -21,14 +21,14 @@ artifact hashes and the admitted fixture hashes before cleanup.
 | CMake / CTest | 4.4.3 / 4.4.3 |
 | Generator / configuration | Unix Makefiles / Release |
 | Language mode | C17, required, extensions disabled; core and installed consumer compile commands checked |
-| Regular canonical inventory | Observed required inventory: 186 required core lanes and 131 installed consumer and host lanes: 172 pre-Phase-26 core lanes plus 10 Phase 26 core lanes plus 4 Phase 30 core lanes; 102 installed consumer lanes; 29 SDL3 host lanes (28 pre-Phase-26 plus one Phase 26 host lane); all required lanes executed and passed |
-| Sanitized canonical inventory | Observed required inventory: 186 core lanes and 131 installed consumer and host lanes, with the relocated consumers and host instrumented too |
+| Regular canonical inventory | Observed required inventory: 201 required core lanes and 131 installed consumer and host lanes: 172 pre-Phase-26 core lanes plus 10 Phase 26 core lanes plus 4 Phase 30 core lanes plus 4 Phase 38 core lanes plus 8 Phase 39 core lanes plus 3 Phase 41 core lanes; 102 installed consumer lanes; 29 SDL3 host lanes (28 pre-Phase-26 plus one Phase 26 host lane); all required lanes executed and passed |
+| Sanitized canonical inventory | Observed required inventory: 201 core lanes and 131 installed consumer and host lanes, with the relocated consumers and host instrumented too |
 | Fixture inventory | The 26 authored probe images (the fourteen original 4 KiB images, the stack, edge, object-probe, frame-probe, audio-probe and frame-stall guests, and the F8, F6 and F4 probe images with their reset-any variants), the admitted 2048 image, the two finite scenario images, the admitted 8 KiB F8 game image, and the pinned missingno MIT source subset with its 14 assembled RAM-verdict self-test images; the authored probes and admitted images are checked against `tests/fixtures/PROVENANCE.md` and the missingno subset against its manifest |
 | Host runtime | SDL SDK and runtime 3.4.22 with the dummy video and audio drivers; no window or audio device |
 | Core runtime dependencies | None |
 
 The core and installed additions are registered exactly once in the fail-closed inventory:
-the exact 186 core, 102 consumer and 29 SDL3 host entries match the committed
+the exact 201 core, 102 consumer and 29 SDL3 host entries match the committed
 manifest, no required lane is disabled, skipped or `WILL_FAIL`, and every host
 lane is matched to its own numbered marker row. The canonical check rejects a
 missing, extra, duplicated, disabled, skipped or inverted required lane before
@@ -48,10 +48,13 @@ The 2026-12-08 paired run predates the twenty-three core lanes added in Phases
 installed lanes; its recorded 149/120 counts remain that run's observation. The 2026-12-10 pair predates the Phase 25 owner-launch host lane
 and the Phase 26 diagnostics lanes; its recorded 172/129 counts remain that
 run's observation (102 consumer and 27 SDL3 host lanes). The exact current
-inventory is 186 required core lanes and 131
+inventory is 201 required core lanes and 131
 installed consumer and host lanes: 172 pre-Phase-26 core lanes plus 10 Phase 26
-core lanes plus 4 Phase 30 core lanes, 102 installed consumer lanes unchanged,
-and 28 pre-Phase-26 SDL3 host lanes plus one Phase 26 host lane.
+core lanes plus 4 Phase 30 core lanes plus 4 Phase 38 core lanes
+(`tia_audio_model_freeze`, `tia_audio_model`, `tia_audio_model_controls`,
+`tia_audio_model_independence`) plus 8 Phase 39 core lanes plus 3 Phase 41 core
+lanes, 102 installed consumer lanes unchanged, and 28 pre-Phase-26 SDL3 host
+lanes plus one Phase 26 host lane.
 
 ## Candidate and unavailable environments
 
@@ -84,24 +87,45 @@ Command, run in the background with the SDL dummy drivers and no window opened:
 
     cmake -DTWX_DASM_ARCHIVE=build/inputs/dasm-v2.20.18.tar.gz -DTWX_ENABLE_SDL3_HOST=ON -P scripts/qualify.cmake
 
-This pair is the latest full Darwin canonical run but predates the two Phase 31
-authored frame guests and the Phase 31 libretro matrix. For the libretro video
-path, the "Phase 31 measured evidence" section below is the current observation;
-this pair remains the current full canonical observation.
+This pair is the latest full Darwin canonical run. It supersedes the
+`728e0ae234dfa0c70bb81164` pair for the current inventory; that pair's 198/198
+core and 131/131 installed counts remain its own observation. This Darwin run
+does not build the Linux libretro module, so the Phase 40 savestate, run-ahead
+and latency lanes are measured in the pinned Linux lane and only their live
+fail-closed count is recorded here.
 
 | Field | Observed value |
 |---|---|
-| Run token | `2892550bc95af3a168e47cd4`; bound 180 seconds per canonical run |
-| Date | 2026-12-11 (UTC) |
-| Source identity | Base commit `ed6912fb2e11365ee434a713a4d0c0eeb045fbbb`; source tree SHA-256 `f80896372e6e5fbaaad9da7dd06b1f9392f4296c24f97365514a21d9fc74efda`, identical in both transcripts |
+| Run token | `6adaf8b8c3fb4933465f3f2c`; bound 180 seconds per canonical run |
+| Date | 2026-12-16 (UTC) |
+| Source identity | Base commit `72dad38a2b97458d90c1f9791bb65074c19140f5`; source tree SHA-256 `6c55759862a73aa6a5ea49b21c4b98326f3694da700918736a69cfd471bc9f1d`, identical in both transcripts |
 | Toolchain | CMake/CTest 4.4.3; AppleClang 21.0.0.21000101; Darwin/arm64; SDL 3.4.22 SDK/runtime; Unix Makefiles, Release, C17 |
 | Result lines | Both modes: `FULL_HOST_CHECK_PASSED`, retained in each mode's transcript; the outer driver printed `QUALIFICATION_PASSED: regular and ASan+UBSan canonical runs` and exited 0; that output and exit status are not part of the retained per-mode transcripts |
-| Regular | 186/186 core lanes (5.55 s CTest) and 131/131 installed consumer/host lanes (10.82 s CTest); relocated consumer build 9.21426 s; whole mode 38.004 s, 21% of its bound |
-| ASan + UBSan | 186/186 core lanes (27.08 s CTest) and 131/131 installed consumer/host lanes (32.65 s CTest); relocated consumer build 13.8062 s; whole mode 88.6528 s, 49% of its bound; no sanitizer finding |
-| Artifact identities | Core archive `2efc7a54a868eb2d825d93b0f0195ad6afa45ec0b7b3784dd359700170aec147` (regular) and `535924fd4e50eb8cdad4f2062161e510375212080a34051e431d50eedf181ba9` (ASan+UBSan); relocated `twx_object_probe_consumer` `48dca2a068e60e9ec7b0e4d230597452e11dffcd5bfba76088f711c10ea2f1ac` / `df20f6fbe64ce8e1702b7022d36ed99b91007d1e961091f37931b0e55808682e`; host `sdl3/twx_sdl3_object_picture` `6341bca4c27205ec9b249994f65a7d58d57ead9bc21bf22256a9d0302a0ba867` / `d1956250cd81b2b90095ac0163b86803816622f122c15660886fe32586c9eba9`; the complete consumer and host set is in the retained transcripts |
-| Missingno cross-check | Admission and differential runner remain part of the core CTest total; all 14 selected RAM-verdict tests assembled twice offline and reached their own `$A5` verdict |
+| Regular | 198/198 core lanes (6.48 s CTest) and 131/131 installed consumer/host lanes (12.47 s CTest); relocated consumer build 10.0175 s; whole mode 42.6093 s, 24% of its bound |
+| ASan + UBSan | 198/198 core lanes (25.24 s CTest) and 131/131 installed consumer/host lanes (32.05 s CTest); relocated consumer build 13.4166 s; whole mode 88.0471 s, 49% of its bound; no sanitizer finding |
+| Artifact identities | Core archive `5759f5e61fc9e32d8ebbad360da76a4515f51b0d70c7e2d1c60aec9e45c834fc` (regular) and `fb02b3d5a3930f6f4e6a656fe18863b3354e4dab0e301dca199ff7852fd7c6ae` (ASan+UBSan); relocated `twx_object_probe_consumer` `70380398929cb22d788dcfe6616a34829527ccf5af5ca1fda474096fe32ed3ad` / `5b690e9bb54312c2a33b63f7ebc4c834dfd083c0f94b17c7555b2ab24c6f5f4d`; host `sdl3/twx_sdl3_pcm` `fd59417f70bf362391a5f76ddc9ff406ac16131ff882b41649c01f1dc35c2bb1` / `56d5f0fd29109df4f051b80dfebf181cff544deaddb62e1258843749c36b1993` and `sdl3/twx_sdl3_object_picture` `c2d0befaec1496966e8a1aedc274003582baeadac06168dfa1bfedef6493400a` / `ba5b5201815206e69fa33a0baa580a97d6a5b8909441844ba2b545c54c878249`; the complete consumer and host set is in the retained transcripts |
+| Missingno cross-check | `MISSINGNO_ADMISSION_OK tests=14 selected=14` and `MISSINGNO_SELFTEST_PASS tests=14 selected=14`; admission and the differential runner remain part of the core CTest total |
 | SDL output | SDL SDK/runtime 3.4.22; both video and audio used dummy drivers; `SDL3_DUMMY_READY` confirmed a hidden software renderer |
-| Transcripts | `regular.log` and `asan-ubsan.log` under `build/qualification-2892550bc95af3a168e47cd4/`; per-mode build roots were removed by the driver |
+| Libretro lanes | This Darwin run does not build the Linux libretro module. The live fail-closed libretro inventory is 101/101 lanes, measured in the pinned Linux x86_64 release and sanitized lanes; the Phase 40 savestate, latency and run-ahead lanes and their four broken-host controls are part of that pinned lane |
+| Transcripts | `regular.log` and `asan-ubsan.log` under `build/qualification-6adaf8b8c3fb4933465f3f2c/`; per-mode build roots were removed by the driver |
+
+The `728e0ae234dfa0c70bb81164` pair of 2026-12-16 remains historical. At base
+commit `e4af973cbedc3284863ad6a6c679049fbd7202c8` and source tree SHA-256
+`36045595af603edfdd5673d6c6078109d84178e2c989f615cc6c6a589c3e6cf3` it recorded
+198/198 core and 131/131 installed consumer/host lanes before the 16 Phase 40
+libretro lanes were added; those counts remain that run's observation.
+
+The `7c193be5a23e98e5a4170f90` pair of 2026-12-16 remains historical. At base
+commit `77264c5a9dcf6c0bb6e8b1cfd380dafd6618a800` and source tree SHA-256
+`ea9b4b9b99f08f7ff8f06fc1a83508c61068c2ec412750e766429fab4bd46e0c` it recorded
+190/190 core and 131/131 installed consumer/host lanes before the eight Phase 39
+core lanes were added; those counts remain that run's observation.
+
+The `2892550bc95af3a168e47cd4` pair of 2026-12-11 remains historical. At base
+commit `ed6912fb2e11365ee434a713a4d0c0eeb045fbbb` and source tree SHA-256
+`f80896372e6e5fbaaad9da7dd06b1f9392f4296c24f97365514a21d9fc74efda` it recorded
+186/186 core and 131/131 installed consumer/host lanes before the four Phase 38
+core lanes were added; those counts remain that run's observation.
 
 The `1337e84033d03aae7e56b4aa` pair of 2026-12-10 remains historical. At base
 commit `59e287f8c63491e3b718b128b4e2a3df9dd2c97c` and source tree SHA-256
@@ -159,7 +183,7 @@ totals include setup, compilation, checks and cleanup, and stayed below the
 existing 180-second cap.
 
 The snapshot-specific coverage below is the v0.4 qualification record and used
-format-1 snapshots at 372 bytes. Current saves use format 4 at 393 bytes; the
+format-1 snapshots at 372 bytes. Current saves use format 5 at 561 bytes; the
 historical totals and timings remain tied to the recorded v0.4 binary. The
 2026-12-04 receipt below predates format 3; the current pair above includes the
 current state-file qualification lane.
@@ -188,7 +212,7 @@ The existing SDL performance-control lane also ran exact snapshot report
 parser controls; it passed in 0.64 s regular and 1.30 s sanitized. Those
 historical parser assertions required the unique PASS status and an exact
 372-byte extent on one anchored report line, and rejected split-line,
-wrong-size, failure, PASS-prefix and duplicate-status reports. The current lane uses 393 bytes.
+wrong-size, failure, PASS-prefix and duplicate-status reports. The current lane uses 561 bytes.
 They extend an existing lane and are not included among
 the 21 new snapshot-specific test identities.
 
@@ -650,8 +674,8 @@ evidence, and the sanitized module is never loaded into RetroArch.
 
 Phase 31 turns the Phase 30 skeleton's `retro_run` into a real frame producer
 without touching `src/`, `include/` or `hosts/sdl3/`. Each call advances the
-native machine in 4096-color-clock chunks, feeds the raw samples to the same
-SDL-free `hosts/sdl3/presentation.c` the SDL3 host uses, stops at the first new
+native machine in one-line 228-color-clock chunks, feeds the raw samples to the
+same SDL-free `hosts/sdl3/presentation.c` the SDL3 host uses, stops at the first new
 complete frame or frame boundary, and submits at most one stable 160x192 frame
 per call. The eight Phase 31 lanes are Linux-only libretro lanes registered only
 when `TWX_BUILD_LIBRETRO` is configured on Linux x86_64 and listed in
@@ -665,7 +689,7 @@ than a stored golden.
 |---|---|---|
 | `libretro_video_frame` | 31 | The real module loads the authored `frame-probe` guest and drives four `retro_run` calls: a zero-geometry NULL first call, two publications of the stable 160x192 XRGB8888 buffer at pitch 640, and a resubmission after a non-full reset. Every row matches the independently derived run list, the FNV-1a 64 hash matches the live lockstep reference, and `av_info` is exactly 160x192, 4:3, 59.922743 fps and 48000 Hz. Marker `LIBRETRO_VIDEO_FRAME_PASS`. |
 | `libretro_video_frame_partial` | 31 | Named control: a partial frame with the final row cleared must be rejected as parity. Marker `LIBRETRO_VIDEO_FRAME_PARTIAL_PASS`. |
-| `libretro_video_frame_two_frames` | 31 | Named control: a reference loop that ignores the early stop publishes two frames within the full 32-chunk budget, while the real adapter emits one video callback. Marker `LIBRETRO_VIDEO_FRAME_TWO_FRAMES_PASS`. |
+| `libretro_video_frame_two_frames` | 31 | Named control: the Phase 31 control measured two frames within its 32-chunk cap while the real adapter emitted one video callback. The current control spans two 320-line frame budgets below the 352-chunk cap and still emits one video callback. Marker `LIBRETRO_VIDEO_FRAME_TWO_FRAMES_PASS`. |
 | `libretro_video_frame_wrong_hash` | 31 | Named control: a single flipped pixel must be rejected as parity. Marker `LIBRETRO_VIDEO_FRAME_WRONG_HASH_PASS`. |
 | `libretro_video_rgb565` | 31 | An RGB565-only frontend refuses XRGB8888, receives the documented high-bit-truncation conversion at pitch 320, and every `uint16_t` pixel matches the live reference through the same formula with the five palette literals as a channel-order cross-check. Marker `LIBRETRO_VIDEO_RGB565_PASS requests=2 pitch=320`. |
 | `libretro_video_rgb565_wrong_truncation` | 31 | Named control: a red/blue-swapped conversion must disagree with the module frame. Marker `LIBRETRO_VIDEO_RGB565_WRONG_TRUNCATION_PASS`. |
@@ -680,12 +704,16 @@ prints `LIBRETRO_NO_PACING_CONTROL_PASS`, and the terminal
 `LIBRETRO_INCLUDE_GUARD_ALL_PASS` is printed only when the include guard, the
 scan and the control all pass.
 
-The measured never-VSYNC trigger is the presentation's own 72,960-color-clock
-no-sync refusal at or before chunk 18, with the 32-chunk cap (131,072 color
-clocks) only the outer safety bound. The fallback lane observes the refusal at
-chunk 18 after 73,728 consumed color clocks, with `native_boundaries=0` and
-`published_frames=0`, so `native_boundaries - published_frames <= 1` holds at
-zero. The same lane then loads a harness-authored guest that qualifies VSYNC
+The Phase 31 measurement recorded the presentation's own 72,960-color-clock
+no-sync refusal firing at chunk 18, with the 32-chunk cap (131,072 color
+clocks) then the outer safety bound. The Phase 31 fallback lane observed the
+refusal at chunk 18 after 73,728 consumed color clocks, with
+`native_boundaries=0` and `published_frames=0`, so
+`native_boundaries - published_frames <= 1` held at zero. The Phase 40 one-line
+chunk (228 color clocks) moves the current refusal to chunk 321 after 72,960
+color clocks, the current outer cap to 352 chunks, and the unbounded model loop
+to 1024 chunks and 233,472 color clocks. The same Phase 31 lane then loads a
+harness-authored guest that qualifies VSYNC
 falls but never completes a 160x192 frame; the adapter's own difference check
 stops it on the second call with `reason=6` and `native_boundaries >
 published_frames + 1`, proving the documented invariant is enforced and not only
@@ -777,10 +805,12 @@ no batch — is made by `libretro_video_frame` (its call 4), not by
 The arithmetic is 262 lines times 228 color clocks, which equals 59,736 color
 clocks per NTSC frame. 59,736 times 528,000 divided by 39,375,000 equals
 801.031314 samples per frame and leaves a 1,233,000-unit resampler remainder
-that carries into the next frame. A publishing call consumes 14 or 15
-4096-color-clock chunks, so a measured batch is 768-824 samples with a nominal
-average of 801.03; the 801-frame stop silence is the nominal per-frame count,
-not a literal per-call constant.
+that carries into the next frame. The Phase 32 measurement recorded a publishing
+call consuming 14 or 15 chunks and a batch of 768-824 samples with a nominal
+average of 801.03; that count and range remain the Phase 32 observation. On the
+Phase 40 one-line chunk a publishing call consumes 262 228-clock chunks and
+yields a per-call batch near 801 samples. The 801-frame stop silence is the
+nominal per-frame count, not a literal per-call constant.
 
 The no-pacing proof is recorded inside the platform-independent
 `libretro_include_guard` lane: the same comment-aware token scan now covers
@@ -838,7 +868,7 @@ Phase 33 makes the libretro adapter's input contract explicit without touching
 `src/`, `include/` or `hosts/sdl3/`. Every `retro_run` polls exactly once,
 samples the seven fixed port-0 RetroPad IDs after the poll, builds one
 `twx_input` snapshot, and passes that same pointer unchanged to every
-4096-color-clock advance chunk, so a guest that samples the switches twice in
+228-color-clock advance chunk, so a guest that samples the switches twice in
 one frame observes the same seven booleans. The adapter declares seven
 `retro_input_descriptor` entries and one port-0 joypad `retro_controller_info`
 entry; `retro_set_controller_port_device` accepts only `RETRO_DEVICE_JOYPAD` and
@@ -943,18 +973,20 @@ golden.
 
 The route schedule is title idle, a fresh title start, a per-leg press plus a
 neutral release, a five-frame cue tail after the first collection, five terminal
-held-control frames and a terminal START guest Reset, producing exactly 49 F6
-frames and 75 F4 frames.
+held-control frames and a terminal START guest Reset. The authored frame-aligned
+model produces exactly 49 F6 frames and 75 F4 frames; the live lane drives 50 F6
+and 76 F4 calls because one neutral settle call lets the fresh-start transition
+land after the mid-Logic split.
 
 | Lane | Phase | Registration and named control |
 |---|---|---|
-| `libretro_beacon_f6_route` | 34 | The real module answers `f6-16k`, loads the in-lane-built F6 image, and drives the 49-frame route; published frames carry the model's expected rows, every publishing call submits exactly one audio batch matching the reference's per-call PCM, and `native_boundaries - published_frames <= 1` holds throughout. Marker `LIBRETRO_BEACON_F6_PASS frames=49 checkpoints=4 board=f6-16k`. |
-| `libretro_beacon_f4_route` | 34 | The F4 sibling: the real module answers `f4-32k`, loads the in-lane-built F4 image, and drives the 75-frame route with the same per-call audio and frame-boundary evidence. Marker `LIBRETRO_BEACON_F4_PASS frames=75 checkpoints=8 board=f4-32k`. |
+| `libretro_beacon_f6_route` | 34 | The real module answers `f6-16k`, loads the in-lane-built F6 image, and drives the 50-call route; published frames carry the model's expected rows, every publishing call submits exactly one audio batch matching the reference's per-call PCM, and `native_boundaries - published_frames <= 1` holds throughout. Marker `LIBRETRO_BEACON_F6_PASS frames=50 checkpoints=4 board=f6-16k`. |
+| `libretro_beacon_f4_route` | 34 | The F4 sibling: the real module answers `f4-32k`, loads the in-lane-built F4 image, and drives the 76-call route with the same per-call audio and frame-boundary evidence. Marker `LIBRETRO_BEACON_F4_PASS frames=76 checkpoints=8 board=f4-32k`. |
 | `libretro_beacon_wrong_mapper_f6` | 34 | Named control: the F6 image loaded under `f4-32k` is refused with the exact cross-size message, the `game.path` canary never appears and the message contains no `/`; the same image then completes the F6 route as its positive sibling in the same invocation. Marker `LIBRETRO_BEACON_WRONG_MAPPER_F6_PASS`. |
 | `libretro_beacon_wrong_mapper_f4` | 34 | Named control: the F4 image loaded under `f6-16k` is refused with the exact cross-size message and the path canary stays absent; the same image then completes the F4 route as its positive sibling. Marker `LIBRETRO_BEACON_WRONG_MAPPER_F4_PASS`. |
 | `libretro_beacon_missing_image` | 34 | Named control: a NULL game pointer and three absent/empty content variants are refused path-free while the core stays loadable; the full F6 route runs as the positive sibling. Marker `LIBRETRO_BEACON_MISSING_IMAGE_PASS variants=4`. |
 | `libretro_beacon_bad_input_mapping_f6` | 34 | Named control: a model-only stall precheck proves the swapped or omitted leg never completes the F6 route before any module call, the module then stalls at the expected leg, and a fresh unload-and-reload sibling completes the correct schedule. Marker `LIBRETRO_BEACON_BAD_INPUT_F6_PASS`. |
-| `libretro_beacon_bad_input_mapping_f4` | 34 | Named control: the same model-only stall precheck and fresh unload-and-reload sibling for the 75-frame F4 route. Marker `LIBRETRO_BEACON_BAD_INPUT_F4_PASS`. |
+| `libretro_beacon_bad_input_mapping_f4` | 34 | Named control: the same model-only stall precheck and fresh unload-and-reload sibling for the 76-call F4 route. Marker `LIBRETRO_BEACON_BAD_INPUT_F4_PASS`. |
 
 The arithmetic is 7 Phase 34 lanes, all Linux-only libretro lanes tracked by the
 fail-closed inventory, which counted 49 required libretro lanes when Phase 34
@@ -1074,7 +1106,9 @@ commit.
 
 The counts and markers in this table are this run's observation. The Linux
 x86_64 lane is build and qualification evidence only and is never performance
-evidence, and the sanitized module is never loaded into RetroArch.
+evidence, and the sanitized module is never loaded into RetroArch. The release
+was later republished from the Phase 36 audio-fix tree; the Phase 36 rows
+record the final published identities.
 
 ## Phase 36 deck repro triage matrix
 
@@ -1091,7 +1125,7 @@ closed.
 
 | Lane | Phase | Registration and named control |
 |---|---|---|
-| `libretro_triage_contract` | 36 | The record carries every required section (including the owner Deck human-check), all three evidence classes, the section-scoped mapper tokens, each title's `Evidence needed` bullet, the per-title extent and refusal claims, the AUDC classification and the measured pacing table; the mapper, cartridge, audio-frame, av_info and TIA sources still hold the cited literals and the exact board-to-extent rows. Marker `LIBRETRO_TRIAGE_PASS: sections=7 evidence_classes=3 mappers=f8-8k,unbanked-4k`. |
+| `libretro_triage_contract` | 36 | The record carries every required section (including the owner Deck human-check), all three evidence classes, the section-scoped mapper tokens, each title's `Evidence needed` bullet, the per-title extent and refusal claims, the AUDC classification and the measured pacing table; the mapper, cartridge, audio-frame, av_info and TIA sources still hold the cited literals and the exact board-to-extent rows. Marker `LIBRETRO_TRIAGE_PASS: sections=8 evidence_classes=3 mappers=f8-8k,unbanked-4k`. |
 | `libretro_triage_contract_missing_field` | 36 | Named control: a record missing a required section heading fails with the missing-heading diagnostic. Marker `LIBRETRO_TRIAGE_CONTROL_MISSING_FIELD_PASS`. |
 | `libretro_triage_contract_private_path` | 36 | Named control: an appended private machine path fails with the private-path diagnostic. Marker `LIBRETRO_TRIAGE_CONTROL_PRIVATE_PATH_PASS`. |
 | `libretro_triage_contract_wrong_mapper` | 36 | Named control: a section-scoped mapper token replaced with the wrong board fails with the section mapper diagnostic, proving the token is section-scoped. Marker `LIBRETRO_TRIAGE_CONTROL_WRONG_MAPPER_PASS`. |
@@ -1123,16 +1157,155 @@ gates. The rows below record the measured result of that run.
 | Release lane | `LIBRETRO_LANE_MODE_PASS: mode=release tests=86`; 100% passed out of 86 |
 | Sanitized lane | `LIBRETRO_LANE_MODE_PASS: mode=sanitized tests=69`; 100% passed out of 69, with no AddressSanitizer, LeakSanitizer or UBSan report |
 | Combined lane | `LIBRETRO_LANE_PASS: release=86 sanitized=69`, exit 0 |
-| Triage lane | `LIBRETRO_TRIAGE_PASS: sections=7 evidence_classes=3 mappers=f8-8k,unbanked-4k` |
+| Triage lane (Phase 36 observation) | `LIBRETRO_TRIAGE_PASS: sections=7 evidence_classes=3 mappers=f8-8k,unbanked-4k` |
 | Stale-pacing control | `LIBRETRO_TRIAGE_CONTROL_STALE_PACING_PASS` |
 | Inventory | `LIBRETRO_INVENTORY_PASS: lanes=81` (both modes) |
 | Canonical check | `FULL_HOST_CHECK_PASSED`, exit 0; 186/186 core lanes and 131/131 installed consumer and host lanes passed |
+| Final release republish | `v0.8.0-preview.1` republished from the public snapshot commit `e7e0a34e666864ff7b904fda1752562ba1dacd98`; that tree's `src/tia.c` blob equals the local audio-fix tree, and workflow run `49696039136` passed `build-host`, `build-libretro` and `publish` |
+| Final release state | Public, non-draft GitHub prerelease with four assets; the tag `v0.8.0-preview.1` dereferences to `e7e0a34` |
+| Final archive identities | libretro `b7a041f902122f9b9ad08a7ba2c693a05913bf0d5d7b3b79bf0334c082f46ae6` and SDL3 `e42112a1e818409594d936b4d9f6340f692970ce55a64dd8754fdc09d9bb8b9b`, each verified with `shasum -a 256 -c` against its published `.sha256` after an anonymous download |
 
 The counts and markers in this table are filled from the Phase 36 run. The
+`sections=7` triage marker in that table is the Phase 36 observation; Phase 41
+adds the eighth record section and the current marker is `sections=8`. The
 review-fix adds the `missing_citation` lane and the record-extent and owner
 human-check gates; the focused and inventory rows reflect the post-fix
 registered lane set, and the paired release and sanitized counts were
 re-measured on the audio-fix tree. The Linux
 x86_64 lane is build and qualification evidence only and is never performance
 evidence.
+
+## Phase 39 band-limited audio output stage matrix
+
+Phase 39 moves the output stage into the core as a 64-phase/16-tap Q23
+band-limited resampler with a Q30 DC blocker, then makes both hosts consume the
+same int16 accessor. The current inventory is 201 required core lanes and 131
+installed consumer and host lanes (102 consumer and 29 SDL3 host) plus 101
+required libretro lanes. The Phase 39 additions are eight core lanes and two
+libretro lanes, and no existing lane changed meaning; Phase 40 later raised the
+libretro list from 83 to 99, and Phase 41 raised it from 99 to 101 and the core
+list from 198 to 201.
+
+| Lane | Kind | Registration and named control |
+|---|---|---|
+| `audio_output_resampler` | core | Accessor refusals (null machine/out/written, short capacity with an untouched buffer), the pre-advance zero count, the exact 54-sample 4,096-clock count, the 268-sample 20,000-clock count and zero capture channels. Marker `AUDIO_OUTPUT_RESAMPLER_PASS`. |
+| `audio_output_coefficients` | core | Every frozen and runtime row sums exactly to Q23 (`8,388,608`), and the canonical little-endian int32 table digest equals `8fdfc75effc7565eff4996b71ad966f4c0d327909ede230d052dc58bc239d66e`. Marker `AUDIO_OUTPUT_COEFFICIENTS_PASS: rows=64 digest=...`. |
+| `audio_output_continuity` | core | Split and whole advances produce byte-identical PCM and identical persistent stage state. Marker `AUDIO_OUTPUT_CONTINUITY_PASS`. |
+| `audio_output_blocker` | core | The Q30 DC-blocker output decays monotonically after the input transition with no persistent-state reset. Marker `AUDIO_OUTPUT_BLOCKER_PASS`. |
+| `audio_output_clip_control` | core | A synthetic level 60 moves `preclamp_peak` above `32767` and increments `preclamp_clip_count`. Marker `AUDIO_OUTPUT_CLIP_CONTROL_PASS`. |
+| `audio_output_source_guard` | core | The core output-stage source includes no math or host header and contains no float or double token. Marker `AUDIO_OUTPUT_SOURCE_GUARD_PASS`. |
+| `audio_output_spectral` | core | A 65,536-sample Blackman-Harris/Goertzel judge over every alias fold strictly below 16,000 Hz at the documented `-80 dB` limit; measured worst case `-95.049 dB` at 1005.973 Hz, and the injected spur is rejected at `-69.459 dB`. Marker `AUDIO_OUTPUT_SPECTRAL_PASS`. |
+| `audio_output_spectral_bypass` | core | The nearest-sample bypass is rejected by the same judge at `-30.371 dB` at 15004.194 Hz. Marker `AUDIO_OUTPUT_SPECTRAL_BYPASS_PASS`. |
+| `libretro_audio_parity` | libretro | One combined lane drives the real SDL3 host source and the real dlopened module from the same frames and compares the int16 PCM sample-exact (64 publications, 54 dropped anchor samples, 51,246 samples). Marker `LIBRETRO_AUDIO_PARITY_PASS`. |
+| `libretro_audio_parity_wrong_sample` | libretro | A perturbed expected sample is rejected with the first differing index and both values (`index=25623 sdl3=4439 libretro=4438`). Marker `LIBRETRO_AUDIO_PARITY_WRONG_SAMPLE_PASS`. |
+
+The arithmetic is eight Phase 39 core lanes (the six 39-01 stage lanes,
+including the source guard, plus the two 39-06 spectral lanes) and two libretro
+lanes. They raise the core inventory from 190 to 198 and the libretro inventory
+from 81 to 83; the installed consumer and host inventory stays at 131. The live
+fail-closed lists are therefore 201/201 core, 131/131 installed consumer and
+host, and 101/101 libretro; at the Phase 39 close the libretro list was 83/83, and
+that count remains the Phase 39 observation. Every Phase 39 lane is registered
+exactly once in the fail-closed inventory, and the canonical check rejects a
+missing, extra, duplicated, disabled, skipped or inverted lane.
+
+The 39-06 parity lane compiles the real SDL3 host sources against a test-only
+SDL3 shim because the pinned Linux libretro image has no SDL3 development
+package. The shim supplies only file-lifecycle and scancode names, no
+audio-path behavior, and the compared audio path is the real host accessor
+copy. The Linux x86_64 lane is build and qualification evidence only and is
+never performance evidence, and the sanitized module is never loaded into
+RetroArch.
+
+### Phase 39 measured evidence
+
+The paired regular and ASan+UBSan canonical runs below are the final Phase 39
+tree. The documentation-only gate re-checked this record at the commit that
+records these results, whose only delta from the tested tree is this evidence
+text.
+
+| Field | Observed value |
+|---|---|
+| Run token | `728e0ae234dfa0c70bb81164` |
+| Source commit | `e4af973` (the relocated-fixture staging fix); source tree SHA-256 `36045595af603edfdd5673d6c6078109d84178e2c989f615cc6c6a589c3e6cf3`, identical in both transcripts |
+| Regular | `FULL_HOST_CHECK_PASSED`; 198/198 core lanes (5.60 s CTest) and 131/131 installed consumer/host lanes (10.88 s CTest); relocated consumer build 8.6245 s; whole mode 36.5755 s |
+| ASan + UBSan | `FULL_HOST_CHECK_PASSED`; 198/198 core lanes (21.18 s CTest) and 131/131 installed consumer/host lanes (28.06 s CTest); relocated consumer build 11.9381 s; whole mode 75.4873 s; no sanitizer finding |
+| Paired completion | The outer driver printed `QUALIFICATION_PASSED: regular and ASan+UBSan canonical runs` and exited 0; both modes stayed inside the 180-second bound |
+| Phase 39 core lanes | All eight pass in both modes, including `audio_output_spectral` at the measured `-95.049 dB` worst case against the documented `-80 dB` limit and `audio_output_spectral_bypass` rejecting the nearest-sample bypass at `-30.371 dB` |
+| Libretro lanes | This Darwin run does not build the Linux libretro module. The two Phase 39 libretro lanes were measured in the pinned Linux x86_64 release lane: `LIBRETRO_AUDIO_PARITY_PASS: publications=64 dropped=54 samples=51246` and `LIBRETRO_AUDIO_PARITY_WRONG_SAMPLE_PASS` with the first differing index; the sanitized parity lane is part of the paired libretro lane run, not this Darwin pair |
+| Transcripts | `build/qualification-728e0ae234dfa0c70bb81164/regular.log` and `asan-ubsan.log`; per-mode build roots were removed by the driver |
+
+## Phase 40 libretro savestate, run-ahead and latency matrix
+
+Phase 40 replaces the v0.8 stub savestates with the real 561-byte native
+format-5 snapshot and proves run-ahead determinism, the four broken-host
+controls and same-call latency. The current inventory is 201 required core
+lanes, 131 installed consumer and host lanes and 101 required libretro lanes.
+Phase 40 adds 16 libretro lanes: four savestate, two core-info controls, three
+latency, three run-ahead depths and four run-ahead controls. The live
+fail-closed lists are therefore 201/201 core, 131/131 installed consumer and
+host, and 101/101 libretro. Phase 41 later raised the core list from 198 to 201
+and the libretro list from 99 to 101.
+
+| Lane | Kind | Registration and named control |
+|---|---|---|
+| `libretro_savestate` | libretro | `retro_serialize_size` is 0 with no content and 561 after load; the serialized prefix is byte-equal to a direct native save, a 16-byte canary past it is untouched, and a re-save after restore is byte-identical. Marker `LIBRETRO_SAVESTATE_PASS`. |
+| `libretro_savestate_refusal` | libretro | Named control: short buffers, wrong-size payloads and malformed payloads are refused with the live machine and caller buffer unchanged. Marker `LIBRETRO_SAVESTATE_REFUSAL_PASS`. |
+| `libretro_savestate_context` | libretro | Contexts 0, 1, 2 and 4 are accepted; netplay rollback (3) and unknown values are refused with one fixed path-free literal before the machine is touched. Marker `LIBRETRO_SAVESTATE_CONTEXT_PASS`. |
+| `libretro_savestate_preservation` | libretro | Named control: a restored payload's machine-equivalent publishes the same frame, and every refusal leaves the machine unchanged. Marker `LIBRETRO_SAVESTATE_PRESERVATION_PASS`. |
+| `libretro_core_info_contract_missing_savestate_features` | libretro | Named control: the metadata contract rejects a missing `savestate_features`. Marker `LIBRETRO_INFO_CONTROL_MISSING_SAVESTATE_FEATURES_PASS`. |
+| `libretro_core_info_contract_wrong_savestate_features` | libretro | Named control: the metadata contract rejects a non-`deterministic` `savestate_features` value. Marker `LIBRETRO_INFO_CONTROL_WRONG_SAVESTATE_FEATURES_PASS`. |
+| `libretro_latency` | libretro | The authored `latency-probe` guest samples the switches on the raster line after the VSYNC fall; the first guest sample change and the first changed output frame occur on the press call, measured at `first_guest_clock=60648` and `first_changed_clock=120384`. Marker `LIBRETRO_LATENCY_PASS`. |
+| `libretro_latency_neutral` | libretro | Named control: with no press the sampled byte and the published released code never change. Marker `LIBRETRO_LATENCY_NEUTRAL_PASS released=0x7f`. |
+| `libretro_latency_one_frame_late` | libretro | Named control: a press applied one call later first changes the sample and the frame on C+1. Marker `LIBRETRO_LATENCY_ONE_FRAME_LATE_PASS first_changed_call=3`. |
+| `libretro_runahead_depth1` | libretro | The RetroArch single-instance model at depth 1: save, one speculative call, restore, real call; the real call's frame, audio batch and 561-byte state equal an uninterrupted reference and a second rollback reproduces them. Marker `LIBRETRO_RUNAHEAD_DEPTH1_PASS calls=8 video=bc81b1be1eee8065 audio_frames=807 state=e1420c85765ff672`. |
+| `libretro_runahead_depth2` | libretro | The same model at depth 2; the speculative depth does not leak into the real call. Marker `LIBRETRO_RUNAHEAD_DEPTH2_PASS`. |
+| `libretro_runahead_depth3` | libretro | The same model at depth 3; the speculative depth does not leak into the real call. Marker `LIBRETRO_RUNAHEAD_DEPTH3_PASS`. |
+| `libretro_runahead_omitted_load` | libretro | Named broken host: the restore after the speculative frame is omitted, so the real call runs from the post-speculative state; the frame and 561-byte state must differ from the reference, and the correct depth-1 model must match. Marker `LIBRETRO_RUNAHEAD_OMITTED_LOAD_PASS`. |
+| `libretro_runahead_stale_load` | libretro | Named broken host: the previous call's snapshot is restored for the current real call; the frame and state must differ, and the current-snapshot model must match. Marker `LIBRETRO_RUNAHEAD_STALE_LOAD_PASS`. |
+| `libretro_runahead_late_input` | libretro | Named broken host: the previous call's released snapshot is applied to the press call; the frame and state must differ, and the on-time model must match. Marker `LIBRETRO_RUNAHEAD_LATE_INPUT_PASS`. |
+| `libretro_runahead_leaked_audio` | libretro | Named broken host: the anchor call's accumulated PCM is prepended to the next publishing batch; the lane's own audio comparison must reject that batch while accepting the correct model's batch, and the discarded model must match the reference frame and state. The input-probe's audio is silent, so the count, not the sample values, is the discriminator. Marker `LIBRETRO_RUNAHEAD_LEAKED_AUDIO_PASS`. |
+
+The three state-model controls reject on the published frame and the 561-byte
+state, never on the silent fixture's audio stream. The leaked-audio control
+builds the leak explicitly, with the anchor call's PCM prepended to the real
+batch, and requires the lane's audio comparison to reject it, so the control
+proves the comparison is sensitive rather than restating the positive model.
+Every control carries the correct model at the same depth as its positive
+sibling, so a control cannot pass by asserting only that some output exists.
+The Linux x86_64 lane is build and qualification evidence only and is never
+performance evidence, and the sanitized module is never loaded into RetroArch.
+
+## Phase 41 playable-title unblocks matrix
+
+Phase 41 adds the bounded title-replay machinery: an opt-in PC ring trace, a
+silent-loop classifier over the retained ring tail, a bounded path-free replay
+manifest reader, the libretro-path control-12 proof, and the triage record's
+cartridge-byte control. The first three are core lanes; the last two are
+Linux-only libretro lanes. The current inventory is 201 required core lanes,
+131 installed consumer and host lanes and 101 required libretro lanes.
+
+| Lane | Kind | Registration and named control |
+|---|---|---|
+| `title_pc_trace` | core | The opt-in PC ring records a bounded oldest-to-newest window with read and write coverage, saturates at capacity by overwriting the oldest entry, refuses out-of-range indices, and exposes a bounded snapshot; the trace compiles out unless `TWX_ENABLE_PC_TRACE` is set. Marker `TITLE_PC_TRACE_PASS: records=<n>`. |
+| `title_silent_loop_classifier` | core | The classifier labels a write-bearing ring tail as a logic loop and a read-only tail as a wait loop, and labels an empty ring, a frame-bearing run and a single-write tail separately. Markers `TITLE_SILENT_LOOP_LOGIC_PASS`, `TITLE_SILENT_LOOP_WAIT_PASS`, `TITLE_SILENT_LOOP_EMPTY_PASS`, `TITLE_SILENT_LOOP_SYNCING_PASS` and `TITLE_SILENT_LOOP_SINGLE_WRITE_PASS`. |
+| `title_replay_manifest` | core | The bounded manifest reader admits a valid field and input schedule and refuses every malformed, path-bearing, duplicated and oversized manifest with a path-free diagnostic and an untouched output buffer. Markers `TITLE_REPLAY_MANIFEST_PASS: fields=7 inputs=2` and `TITLE_REPLAY_MANIFEST_REFUSALS_PASS: cases=<n>`. |
+| `libretro_title_control_12` | libretro | The real dlopened module drives an authored guest that latches control 12 at volume 8; one anchor call precedes eight counted calls, each publishing exactly one complete frame with one nonzero audio batch and no adapter diagnostic. Marker `LIBRETRO_TITLE_CONTROL_12_PASS: anchor=1 calls=8 frames=8 audio_batches=8`. |
+| `libretro_triage_contract_content_byte` | libretro | Named control: appending a six-or-more-pair hex byte run to a copy of the record is rejected with the cartridge-byte diagnostic for both the uppercase and lowercase shapes, proving the byte-run rule fires; the precondition and postcheck prove each fixture carried the run. Marker `LIBRETRO_TRIAGE_CONTROL_CONTENT_BYTE_PASS`. |
+
+The arithmetic is three Phase 41 core lanes and two libretro lanes. They raise
+the core inventory from 198 to 201 and the libretro inventory from 99 to 101;
+the installed consumer and host inventory stays at 131. The live fail-closed
+lists are therefore 201/201 core, 131/131 installed consumer and host, and
+101/101 libretro. The record contract now reports
+`LIBRETRO_TRIAGE_PASS: sections=8 evidence_classes=3 mappers=f8-8k,unbanked-4k`.
+Every Phase 41 lane is registered exactly once in the fail-closed inventory, and
+the canonical check rejects a missing, extra, duplicated, disabled, skipped or
+inverted lane.
+
+The private replay driver and its receipts are not part of the CTest inventory;
+they run only against an owner-supplied private fixture directory and write
+path-free receipts under the ignored local build tree. The Linux x86_64 lane is
+build and qualification evidence only and is never performance evidence, and the
+sanitized module is never loaded into RetroArch.
 

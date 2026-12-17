@@ -19,7 +19,7 @@ if(TWX_ENABLE_SDL3_HOST)
   endif()
 endif()
 if(DEFINED TWX_HOST_FOCUSED_LANE)
-  if(NOT TWX_HOST_FOCUSED_LANE MATCHES "^(installed_sdl3_tracer|installed_sdl3_build_controls|installed_sdl3_presentation|installed_sdl3_source_pixels|installed_sdl3_video|installed_sdl3_files|installed_sdl3_controls|installed_sdl3_events|installed_sdl3_pcm|installed_sdl3_pacing|installed_sdl3_audio_queue|installed_sdl3_perf_controls|installed_sdl3_inventory_controls|installed_sdl3_f8game|installed_sdl3_object_picture|installed_sdl3_first_fault|installed_sdl3_owner_launch_controls)$")
+  if(NOT TWX_HOST_FOCUSED_LANE MATCHES "^(installed_sdl3_tracer|installed_sdl3_build_controls|installed_sdl3_presentation|installed_sdl3_source_pixels|installed_sdl3_palette|installed_sdl3_video|installed_sdl3_files|installed_sdl3_controls|installed_sdl3_events|installed_sdl3_pcm|installed_sdl3_pacing|installed_sdl3_audio_queue|installed_sdl3_perf_controls|installed_sdl3_inventory_controls|installed_sdl3_f8game|installed_sdl3_object_picture|installed_sdl3_first_fault|installed_sdl3_owner_launch_controls)$")
     message(FATAL_ERROR "HOST_SELECTOR_INVALID: unknown focused lane")
   endif()
   set(TWX_BUILD_HOST ON)
@@ -345,6 +345,12 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "`twx_machine_reset(machine)`"
     "`twx_machine_advance(machine, input, budget, output, result)`"
     "`twx_machine_read_riot_ram(machine, offset, out, count)`"
+    "`twx_machine_audio_read(machine, out, capacity, written, info)`"
+    "`twx_machine_audio_read`"
+    "twx_audio_output_info"
+    "preclamp_peak"
+    "preclamp_clip_count"
+    "TWX_OUTPUT_TOO_SMALL"
     "`twx_diagnostics_init(diagnostics, events, capacity)`"
     "`twx_machine_set_diagnostics(machine, diagnostics)`"
     "`twx_diagnostics_corrupt(diagnostics)`"
@@ -626,6 +632,31 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "102 installed consumer lanes"
     "29 SDL3 host lanes"
     "131 installed consumer and host lanes"
+    "## Phase 39 band-limited audio output stage matrix"
+    "`audio_output_resampler`"
+    "`audio_output_coefficients`"
+    "`audio_output_continuity`"
+    "`audio_output_blocker`"
+    "`audio_output_clip_control`"
+    "`audio_output_source_guard`"
+    "`audio_output_spectral`"
+    "`audio_output_spectral_bypass`"
+    "`libretro_audio_parity`"
+    "`libretro_audio_parity_wrong_sample`"
+    "AUDIO_OUTPUT_RESAMPLER_PASS"
+    "AUDIO_OUTPUT_COEFFICIENTS_PASS"
+    "AUDIO_OUTPUT_CONTINUITY_PASS"
+    "AUDIO_OUTPUT_BLOCKER_PASS"
+    "AUDIO_OUTPUT_CLIP_CONTROL_PASS"
+    "AUDIO_OUTPUT_SOURCE_GUARD_PASS"
+    "AUDIO_OUTPUT_SPECTRAL_PASS"
+    "AUDIO_OUTPUT_SPECTRAL_BYPASS_PASS"
+    "LIBRETRO_AUDIO_PARITY_PASS"
+    "LIBRETRO_AUDIO_PARITY_WRONG_SAMPLE_PASS"
+    "## Phase 41 playable-title unblocks matrix"
+    "201 required core lanes"
+    "201/201 core"
+    "101/101 libretro"
     "## Phase 30 libretro build lane and control matrix"
     "`libretro_api_contract`"
     "`libretro_dlopen_lifecycle`"
@@ -651,11 +682,13 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "`installed_sdl3_first_fault`"
     "SDL3_FIRST_FAULT_PASS"
     "131 core plus 82"
-    "186 required core lanes"
+    "201 required core lanes"
     "102 installed consumer lanes"
     "29 SDL3 host lanes"
     "131 installed consumer and host lanes"
-    "186/186 core and 131/131")
+    "201/201 core and 131/131"
+    "101 required libretro lanes"
+    "101/101 libretro")
   twx_require_document_fields("${TWX_PROJECT_ROOT}/docs/libfuturo-extension-request.md"
     libfuturo-extension-request
     "# LibFuturo extension request"
@@ -725,6 +758,9 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "## Space Invaders"
     "## Ms. Pac-Man"
     "## Missile Command"
+    "## Phase 41 title outcomes"
+    "Phase 41"
+    "Evidence class"
     "owner-observed"
     "measured"
     "derived"
@@ -735,10 +771,8 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "canonical cartridge list"
     "Stella Programmer's Guide"
     "AUDC"
-    "mode 0:"
-    "mode 1:"
-    "mode 4:"
-    "mode 8:"
+    "documented 16-control"
+    "audio-domain stop is retired"
     "control=5"
     "volume=0"
     "zero volume mutes"
@@ -874,7 +908,18 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "late-HMOVE artifacts"
     "FIX-09 re-derivation ledger"
     "all HBLANK"
-    "68 normal, 76 combed")
+    "68 normal, 76 combed"
+    "Band-limited integer output stage"
+    "39,375,000"
+    "528,000"
+    "64 phases"
+    "16 taps"
+    "8,388,608"
+    "1,070,934,451"
+    "612"
+    "-80 dB"
+    "-95.049 dB"
+    "nearest-sample bypass")
   twx_require_document_fields("${TWX_PROJECT_ROOT}/docs/oracle-provenance.md" oracle-provenance
     "# CPU oracle provenance and update burden"
     "2f6980a2d95757486c7bee24355c360e40e2a224"
@@ -899,6 +944,23 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "Explanation"
     "not a realtime"
     "no hardware")
+  twx_require_document_fields("${TWX_PROJECT_ROOT}/docs/video-presentation.md"
+    video-presentation
+    "# Video presentation policy"
+    "3579545/59736"
+    "59.922743"
+    "4/3"
+    "4:3"
+    "39375000/11"
+    "528000/39375000"
+    "160x192"
+    "68"
+    "38"
+    "229"
+    "project-authored"
+    "no third-party"
+    "not a measured composite"
+    "No PAL profile")
   execute_process(
     COMMAND "${CMAKE_COMMAND}"
       "-DTWX_OPCODE_HEADER=${TWX_PROJECT_ROOT}/tests/oracle/sst_expected_opcodes.h"
@@ -910,6 +972,17 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     ERROR_VARIABLE twx_opcode_doc_err)
   if(NOT twx_opcode_doc_result EQUAL 0)
     message(FATAL_ERROR "${twx_opcode_doc_out}${twx_opcode_doc_err}")
+  endif()
+  execute_process(
+    COMMAND "${CMAKE_COMMAND}"
+      "-DTWX_PALETTE_HEADER=${TWX_PROJECT_ROOT}/tests/fixtures/palette_expectations.h"
+      "-DTWX_PALETTE_DOC=${TWX_PROJECT_ROOT}/docs/video-presentation.md"
+      -P "${TWX_PROJECT_ROOT}/scripts/palette-doc-check.cmake"
+    RESULT_VARIABLE twx_palette_doc_result
+    OUTPUT_VARIABLE twx_palette_doc_out
+    ERROR_VARIABLE twx_palette_doc_err)
+  if(NOT twx_palette_doc_result EQUAL 0)
+    message(FATAL_ERROR "${twx_palette_doc_out}${twx_palette_doc_err}")
   endif()
   # Control matrix: every named lane must be in the matrix section of the
   # qualification record and in the fail-closed required inventory.
@@ -1516,12 +1589,19 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
   list(LENGTH TWX_REQUIRED_LIBRETRO_TESTS TWX_REQUIRED_LIBRETRO_COUNT)
   # Phase 35 added 25 lanes (nine core-info, nine packaging, seven
   # release-workflow), raising the inventory from 49 to 74. Phase 36 adds seven
-  # triage lanes, raising it to 81. The Phase 34 section keeps its historical
-  # 49-lane statement; the live count is asserted here and again by the Phase 35
-  # and Phase 36 blocks.
-  if(NOT TWX_REQUIRED_LIBRETRO_COUNT EQUAL 81)
+  # triage lanes, raising it to 81. Phase 39 adds the combined SDL3/libretro
+  # audio parity lane and its wrong-sample control, raising it to 83. Phase 40
+  # adds 16 lanes (four savestate, two core-info controls, three latency, three
+  # run-ahead depth and four run-ahead controls), raising it to 99. Phase 41
+  # adds two lanes (the title control-12 proof and the triage content-byte
+  # control), raising it to 101. Phase 42 adds three lanes (the palette option
+  # lane and its pal-value and machine-changed controls), raising it to 104.
+  # The Phase 34 section keeps its historical
+  # 49-lane statement; the live count is asserted here and again by the Phase
+  # 35, Phase 36 and Phase 41 blocks.
+  if(NOT TWX_REQUIRED_LIBRETRO_COUNT EQUAL 104)
     message(FATAL_ERROR
-      "INVENTORY_MATRIX_MISSING: required libretro inventory has ${TWX_REQUIRED_LIBRETRO_COUNT}, expected 81")
+      "INVENTORY_MATRIX_MISSING: required libretro inventory has ${TWX_REQUIRED_LIBRETRO_COUNT}, expected 104")
   endif()
   foreach(TWX_PHASE34_FIELD IN ITEMS
       "7 Phase 34 lanes"
@@ -1615,9 +1695,9 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
       "INVENTORY_MATRIX_MISSING: Phase 35 lane list has ${TWX_PHASE35_LANE_COUNT}, expected 25")
   endif()
   list(LENGTH TWX_REQUIRED_LIBRETRO_TESTS TWX_REQUIRED_LIBRETRO_COUNT)
-  if(NOT TWX_REQUIRED_LIBRETRO_COUNT EQUAL 81)
+  if(NOT TWX_REQUIRED_LIBRETRO_COUNT EQUAL 104)
     message(FATAL_ERROR
-      "INVENTORY_MATRIX_MISSING: required libretro inventory has ${TWX_REQUIRED_LIBRETRO_COUNT}, expected 81")
+      "INVENTORY_MATRIX_MISSING: required libretro inventory has ${TWX_REQUIRED_LIBRETRO_COUNT}, expected 104")
   endif()
   foreach(TWX_PHASE35_FIELD IN ITEMS
       "25 Phase 35 lanes"
@@ -1700,9 +1780,9 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
       "INVENTORY_MATRIX_MISSING: Phase 36 lane list has ${TWX_PHASE36_LANE_COUNT}, expected 7")
   endif()
   list(LENGTH TWX_REQUIRED_LIBRETRO_TESTS TWX_REQUIRED_LIBRETRO_COUNT)
-  if(NOT TWX_REQUIRED_LIBRETRO_COUNT EQUAL 81)
+  if(NOT TWX_REQUIRED_LIBRETRO_COUNT EQUAL 104)
     message(FATAL_ERROR
-      "INVENTORY_MATRIX_MISSING: required libretro inventory has ${TWX_REQUIRED_LIBRETRO_COUNT}, expected 81")
+      "INVENTORY_MATRIX_MISSING: required libretro inventory has ${TWX_REQUIRED_LIBRETRO_COUNT}, expected 104")
   endif()
   foreach(TWX_PHASE36_FIELD IN ITEMS
       "7 Phase 36 lanes"
@@ -1722,6 +1802,70 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     if(TWX_PHASE36_FIELD_POSITION EQUAL -1)
       message(FATAL_ERROR
         "DOCUMENTATION_FIELD_MISSING: qualification Phase 36 section lacks '${TWX_PHASE36_FIELD}'")
+    endif()
+  endforeach()
+
+  # Phase 41 playable-title unblocks lanes have their own matrix section so no
+  # other section can satisfy them. Every lane must be backticked there and
+  # registered in the fail-closed inventory. The section must also state the
+  # current 201/131/101 inventory, so a stale count fails closed here.
+  set(TWX_PHASE41_MATRIX_LANES
+    title_pc_trace
+    title_silent_loop_classifier
+    title_replay_manifest
+    libretro_title_control_12
+    libretro_triage_contract_content_byte)
+  file(READ "${TWX_PROJECT_ROOT}/docs/qualification.md"
+    TWX_PHASE41_MATRIX_DOCUMENT)
+  string(FIND "${TWX_PHASE41_MATRIX_DOCUMENT}"
+    "## Phase 41 playable-title unblocks matrix"
+    TWX_PHASE41_MATRIX_START)
+  if(TWX_PHASE41_MATRIX_START EQUAL -1)
+    message(FATAL_ERROR
+      "DOCUMENTATION_FIELD_MISSING: qualification lacks the Phase 41 matrix section")
+  endif()
+  string(SUBSTRING "${TWX_PHASE41_MATRIX_DOCUMENT}"
+    ${TWX_PHASE41_MATRIX_START} -1 TWX_PHASE41_MATRIX_SECTION)
+  string(SUBSTRING "${TWX_PHASE41_MATRIX_SECTION}" 3 -1
+    TWX_PHASE41_MATRIX_TAIL)
+  string(FIND "${TWX_PHASE41_MATRIX_TAIL}" "\n## " TWX_PHASE41_MATRIX_NEXT)
+  if(NOT TWX_PHASE41_MATRIX_NEXT EQUAL -1)
+    math(EXPR TWX_PHASE41_MATRIX_NEXT "${TWX_PHASE41_MATRIX_NEXT} + 3")
+    string(SUBSTRING "${TWX_PHASE41_MATRIX_SECTION}" 0
+      ${TWX_PHASE41_MATRIX_NEXT} TWX_PHASE41_MATRIX_SECTION)
+  endif()
+  foreach(TWX_PHASE41_LANE IN LISTS TWX_PHASE41_MATRIX_LANES)
+    string(FIND "${TWX_PHASE41_MATRIX_SECTION}" "`${TWX_PHASE41_LANE}`"
+      TWX_PHASE41_IN_DOC)
+    if(TWX_PHASE41_IN_DOC EQUAL -1)
+      message(FATAL_ERROR
+        "INVENTORY_MATRIX_MISSING: ${TWX_PHASE41_LANE} is not named in the Phase 41 matrix")
+    endif()
+    if("${TWX_PHASE41_LANE}|core" IN_LIST TWX_REQUIRED_TESTS OR
+       TWX_PHASE41_LANE IN_LIST TWX_REQUIRED_LIBRETRO_TESTS)
+      set(TWX_PHASE41_IN_INVENTORY TRUE)
+    else()
+      set(TWX_PHASE41_IN_INVENTORY FALSE)
+    endif()
+    if(NOT TWX_PHASE41_IN_INVENTORY)
+      message(FATAL_ERROR
+        "INVENTORY_MATRIX_MISSING: ${TWX_PHASE41_LANE} is not in the required inventory")
+    endif()
+  endforeach()
+  list(LENGTH TWX_PHASE41_MATRIX_LANES TWX_PHASE41_LANE_COUNT)
+  if(NOT TWX_PHASE41_LANE_COUNT EQUAL 5)
+    message(FATAL_ERROR
+      "INVENTORY_MATRIX_MISSING: Phase 41 lane list has ${TWX_PHASE41_LANE_COUNT}, expected 5")
+  endif()
+  foreach(TWX_PHASE41_FIELD IN ITEMS
+      "201 required core lanes"
+      "131 installed consumer and host lanes"
+      "101 required libretro lanes")
+    string(FIND "${TWX_PHASE41_MATRIX_SECTION}" "${TWX_PHASE41_FIELD}"
+      TWX_PHASE41_FIELD_POSITION)
+    if(TWX_PHASE41_FIELD_POSITION EQUAL -1)
+      message(FATAL_ERROR
+        "DOCUMENTATION_FIELD_MISSING: qualification Phase 41 section lacks '${TWX_PHASE41_FIELD}'")
     endif()
   endforeach()
 
@@ -2453,7 +2597,7 @@ set(TWX_EXPECTED_PROBE_VARIANTS
   boot boot-variant input input-variant console console-variant
   riot-ports riot-ports-variant riot-timer riot-timer-variant
   timed-wsync timed-wsync-variant audio audio-variant stack edge
-  object-probe frame-probe audio-probe frame-stall input-probe
+  object-probe frame-probe audio-probe frame-stall input-probe latency-probe
   f8-reset-any f8 f6-reset-any f6 f4-reset-any f4)
 if(NOT TWX_DISCOVERED_VARIANTS STREQUAL TWX_EXPECTED_PROBE_VARIANTS)
   message(FATAL_ERROR
@@ -2506,6 +2650,7 @@ set(TWX_EXPECTED_PROBE_FILES
   riot-timer-variant.bin timed-wsync.bin timed-wsync-variant.bin
   audio.bin audio-variant.bin stack.bin edge.bin object-probe.bin
   frame-probe.bin audio-probe.bin frame-stall.bin input-probe.bin
+  latency-probe.bin
   f8-reset-any.bin f8.bin
   f6-reset-any.bin f6.bin f4-reset-any.bin f4.bin)
 list(SORT TWX_EXPECTED_PROBE_FILES)
@@ -2647,7 +2792,9 @@ twx_run_timed_stage("independent oracle and fixture copy"
   "${TWX_PROJECT_ROOT}/tests/fixtures/f8game_oracle.h"
   "${TWX_PROJECT_ROOT}/tests/fixtures/game2048_video_expectations.h"
   "${TWX_PROJECT_ROOT}/tests/fixtures/game2048_host_expectations.h"
+  "${TWX_PROJECT_ROOT}/tests/fixtures/palette_expectations.h"
   "${TWX_PROJECT_ROOT}/tests/fixtures/game2048_scenario_expectations.h"
+  "${TWX_PROJECT_ROOT}/tests/fixtures/tia_audio_model.h"
   "${TWX_EXTERNAL_SOURCE}/fixtures"
 )
 file(MAKE_DIRECTORY "${TWX_EXTERNAL_SOURCE}/fixtures/beacon_relay")
@@ -2737,6 +2884,14 @@ if(TWX_BUILD_HOST)
   if(IS_DIRECTORY "${TWX_PROJECT_ROOT}/tests/host")
     file(COPY "${TWX_PROJECT_ROOT}/tests/host" DESTINATION "${TWX_EXTERNAL_SOURCE}/tests")
   endif()
+  # The SDL3 host's PCM lane builds the authored fixture recipe so its host
+  # advance runs over the real "audio-probe" guest. Stage that recipe and its
+  # two headers into the relocated tree at the path the host project includes.
+  file(MAKE_DIRECTORY "${TWX_EXTERNAL_SOURCE}/tests/fixtures")
+  file(COPY "${TWX_PROJECT_ROOT}/tests/fixtures/diagnostic_recipe.c"
+    "${TWX_PROJECT_ROOT}/tests/fixtures/diagnostic_recipe_internal.h"
+    "${TWX_PROJECT_ROOT}/tests/fixtures/diagnostic_expectations.h"
+    DESTINATION "${TWX_EXTERNAL_SOURCE}/tests/fixtures")
   file(MAKE_DIRECTORY "${TWX_EXTERNAL_SOURCE}/tests/perf")
   file(COPY "${TWX_PROJECT_ROOT}/tests/perf/game2048_perf.c" "${TWX_PROJECT_ROOT}/tests/perf/game2048_controls.cmake" "${TWX_PROJECT_ROOT}/tests/perf/launch_probe.c"
     DESTINATION "${TWX_EXTERNAL_SOURCE}/tests/perf")

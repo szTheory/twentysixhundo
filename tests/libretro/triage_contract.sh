@@ -12,7 +12,8 @@
 # all three evidence classes, places the section-scoped mapper token in the
 # right section, keeps each title's `Evidence needed` bullet, cites the
 # canonical cartridge list and the Stella Programmer's Guide, contains no
-# private machine path or planning-directory locator, and agrees with the live
+# private machine path, planning-directory locator or copied cartridge byte
+# run, and agrees with the live
 # adapter and core: the mapper source holds all five explicit values and no
 # `auto`, the cartridge source holds the exact board-to-extent rows, the
 # record's per-title extent claims match those rows, the record's wrong-mapper
@@ -176,6 +177,7 @@ check_positive() {
         "## Space Invaders" \
         "## Ms. Pac-Man" \
         "## Missile Command" \
+        "## Phase 41 title outcomes" \
         "## Evidence limits"
     do
         grep -qxF -- "$heading" "$doc" || fail "missing heading: $heading"
@@ -268,30 +270,45 @@ check_positive() {
         || fail "section ## Space Invaders lacks refusal message"
 
     # The bounded adapter chunk constants the record will cite must hold.
-    grep -qF -- "TWX_LIBRETRO_CHUNK 4096u" "$video_h" \
-        || fail "video header lacks TWX_LIBRETRO_CHUNK 4096u"
-    grep -qF -- "TWX_LIBRETRO_MAX_CHUNKS 32u" "$video_h" \
-        || fail "video header lacks TWX_LIBRETRO_MAX_CHUNKS 32u"
+    grep -qF -- "TWX_LIBRETRO_CHUNK 228u" "$video_h" \
+        || fail "video header lacks TWX_LIBRETRO_CHUNK 228u"
+    grep -qF -- "TWX_LIBRETRO_MAX_CHUNKS 352u" "$video_h" \
+        || fail "video header lacks TWX_LIBRETRO_MAX_CHUNKS 352u"
 
     # The measured pacing table must carry the exact harness and av_info
     # literals, scoped to that section so a stray digit elsewhere cannot satisfy
     # the check. Each token is exact, so a rounded value fails closed.
-    for pacing in 59.922743 48000 768 824 801.031314 4096 32; do
+    for pacing in 59.922743 48000 768 824 801.031314 228 352; do
         section "## Measured libretro pacing" | grep -qF -- "$pacing" \
             || fail "section ## Measured libretro pacing lacks pacing literal: $pacing"
     done
 
-    # The audio-frame harness must still hold the exact sample-count literals,
-    # so the record's measured values cannot drift from the harness.
-    for token in 801.031314 768u 824u; do
-        grep -qF -- "$token" "$audio_frame" \
-            || fail "audio-frame source lacks pacing literal: $token"
+    # Each measured value is attributed to its real harness identifier, scoped
+    # to the pacing section, so the attribution cannot drift to a name that does
+    # not exist.
+    for pacing_id in TWX_AUDIO_MIN_CALL TWX_AUDIO_MAX_CALL \
+        TWX_AUDIO_NOMINAL_MEAN; do
+        section "## Measured libretro pacing" | grep -qF -- "$pacing_id" \
+            || fail "section ## Measured libretro pacing lacks source identifier: $pacing_id"
     done
 
-    # The adapter av_info must still declare the exact frame rate and sample
-    # rate the record cites.
-    grep -qF -- "59.922743" "$av_info" \
-        || fail "av-info source lacks pacing literal: 59.922743"
+    # The audio-frame harness must still hold the exact sample-count literals
+    # and their identifier names, so the record's measured values and their
+    # attribution cannot drift from the harness.
+    for token in 801.031314 768u 824u TWX_AUDIO_MIN_CALL TWX_AUDIO_MAX_CALL \
+        TWX_AUDIO_NOMINAL_MEAN; do
+        grep -qF -- "$token" "$audio_frame" \
+            || fail "audio-frame source lacks pacing literal or identifier: $token"
+    done
+
+    # The adapter av_info must declare the exact rational frame rate and sample
+    # rate the record cites. The published decimal 59.922743 is documentation
+    # derived from the rational, so the adapter source must carry the rational
+    # tokens rather than a rounded literal.
+    grep -qF -- "TWX_NTSC_FRAME_RATE_NUM" "$av_info" \
+        || fail "av-info source lacks the rational frame-rate declaration"
+    grep -qF -- "TWX_NTSC_FRAME_RATE_DEN" "$av_info" \
+        || fail "av-info source lacks the rational frame-rate declaration"
     grep -qF -- "48000.0" "$av_info" \
         || fail "av-info source lacks pacing literal: 48000.0"
 
@@ -301,18 +318,16 @@ check_positive() {
     fi
 
     # The Ms. Pac-Man AUDC classification tokens must be present, so the audio
-    # classification cannot be dropped. The colon-suffixed mode tokens cannot be
-    # satisfied by the candidate "mode 13".
+    # classification cannot be dropped. The list mirrors the corrected
+    # scripts/check.cmake required-field list: the retired four-mode labels are
+    # replaced by the documented 16-control model and the retired audio stop.
     for token in \
         "AUDC" \
-        "mode 0:" \
-        "mode 1:" \
-        "mode 4:" \
-        "mode 8:" \
+        "documented 16-control" \
+        "audio-domain stop is retired" \
         "control=5" \
         "volume=0" \
         "zero volume mutes" \
-        "AUDV" \
         "TWX_DIAG_DOMAIN_AUDIO" \
         "src/tia.c"
     do
@@ -320,20 +335,21 @@ check_positive() {
             || fail "record lacks AUDC token: $token"
     done
 
-    # The TIA source must still hold the four AUDIO_MODE defines and the
-    # AUDIO-domain stop branch the record relies on, so a doc claim cannot
-    # outrun the core.
+    # The TIA source must still hold the documented 16-control generator and
+    # must not reintroduce the retired four-mode audio-domain stop, so a doc
+    # claim cannot outrun the core.
     for token in \
-        "AUDIO_MODE_SILENT" \
-        "AUDIO_MODE_POLY4" \
-        "AUDIO_MODE_PURE_TONE" \
-        "AUDIO_MODE_POLY9" \
-        "TWX_DIAG_DOMAIN_AUDIO" \
-        "TWX_STOP_UNSUPPORTED_EXECUTION"
+        "TIA_AUDC0" \
+        "TIA_AUDV0" \
+        "audio_gate" \
+        "audio_phase_a"
     do
         grep -qF -- "$token" "$tia" \
             || fail "tia source lacks token: $token"
     done
+    if grep -qF -- "AUDIO_MODE_SILENT" "$tia"; then
+        fail "tia source reintroduced the retired four-mode generator"
+    fi
 
     # The record is public: no private machine path and no planning locator.
     if grep -Eq '/Users/|/private/|/home/[^ /]+' "$doc"; then
@@ -343,7 +359,16 @@ check_positive() {
         fail "planning locator in record"
     fi
 
-    printf 'LIBRETRO_TRIAGE_PASS: sections=7 evidence_classes=3 mappers=f8-8k,unbanked-4k\n'
+    # The record is public: no copied cartridge byte run. Six or more hex pairs
+    # separated by whitespace or commas, in either case and with optional 0x
+    # prefixes, are the shapes a copied excerpt takes. A single derived value
+    # such as $F65A, $85 or control=5 does not match, so the rule rejects
+    # content without rejecting a diagnostic token.
+    if grep -Eqi '(0x)?[0-9a-f]{2}([[:space:],]+(0x)?[0-9a-f]{2}){5,}' "$doc"; then
+        fail "cartridge byte run in record"
+    fi
+
+    printf 'LIBRETRO_TRIAGE_PASS: sections=8 evidence_classes=3 mappers=f8-8k,unbanked-4k\n'
 }
 
 if [ -z "$control" ]; then
@@ -400,6 +425,32 @@ case "$control" in
             || fail "control private_path mutation did not append the path"
         expect_fail private_path "private machine path in record" \
             check_positive "$work/private_path.md" "$mapper" "$cartridge" \
+                "$audio_frame" "$av_info" "$tia" "$video_h"
+        ;;
+    content_byte)
+        grep -qF -- "A9 00 85 02" "$doc" \
+            && fail "control content_byte precondition: source already has the byte run"
+        cp "$doc" "$work/content_byte.md" \
+            || fail "control content_byte fixture copy failed"
+        printf '\nA9 00 85 02 8D 00 02\n' >> "$work/content_byte.md" \
+            || fail "control content_byte fixture mutation failed"
+        grep -qF -- "A9 00 85 02 8D 00 02" "$work/content_byte.md" \
+            || fail "control content_byte mutation did not append the byte run"
+        expect_fail content_byte "cartridge byte run in record" \
+            check_positive "$work/content_byte.md" "$mapper" "$cartridge" \
+                "$audio_frame" "$av_info" "$tia" "$video_h"
+        # The same excerpt in lowercase is a second common shape; the broadened
+        # rule must reject it too, or the gate only enforces one hexdump form.
+        grep -qF -- "a9 00 85 02" "$doc" \
+            && fail "control content_byte precondition: source already has a lowercase run"
+        cp "$doc" "$work/content_byte_lower.md" \
+            || fail "control content_byte lowercase fixture copy failed"
+        printf '\na9 00 85 02 8d 00 02\n' >> "$work/content_byte_lower.md" \
+            || fail "control content_byte lowercase mutation failed"
+        grep -qF -- "a9 00 85 02 8d 00 02" "$work/content_byte_lower.md" \
+            || fail "control content_byte lowercase mutation did not append the run"
+        expect_fail content_byte "cartridge byte run in record" \
+            check_positive "$work/content_byte_lower.md" "$mapper" "$cartridge" \
                 "$audio_frame" "$av_info" "$tia" "$video_h"
         ;;
     wrong_mapper)

@@ -58,7 +58,7 @@ int main(int argc,char **argv)
     REQUIRE(twx_machine_read_riot_ram(h.machine,0,ram,128)==TWX_OK,"read active RAM");
     REQUIRE(twx_host_key(&h,SDL_SCANCODE_R,true,false,15)&&twx_host_key(&h,SDL_SCANCODE_S,true,false,15)&&h.guest_cc==cc,"R/S are levels without native reset");
     REQUIRE(twx_host_key(&h,SDL_SCANCODE_P,true,false,20)&&h.paused,"pause edge");
-    REQUIRE(!memcmp(&h.input,&empty,sizeof empty)&&!h.presentation.pcm_count&&!h.debt&&!h.remainder,"pause clears held PCM debt");
+    REQUIRE(!memcmp(&h.input,&empty,sizeof empty)&&!h.audio_pcm_count&&!h.debt&&!h.remainder,"pause clears held PCM debt");
     REQUIRE(twx_host_key(&h,SDL_SCANCODE_P,true,true,20)&&h.paused,"pause repeat ignored");
     for(unsigned k=0;k<7;++k) REQUIRE(twx_host_key(&h,codes[k],true,false,21)&&!*held[k],"paused presses ignored");
     REQUIRE(twx_host_clock(&h,1000000)&&twx_host_advance(&h,4096)&&h.guest_cc==cc,"paused time frozen");
@@ -71,7 +71,7 @@ int main(int argc,char **argv)
     h.input.joystick_fire=true; h.debt=100; h.presentation.written=10;
     REQUIRE(twx_host_key(&h,SDL_SCANCODE_F5,true,true,1000005)&&h.guest_cc==cc,"F5 repeat ignored");
     REQUIRE(twx_host_key(&h,SDL_SCANCODE_F5,true,false,1000006)&&!h.guest_cc&&!h.native_boundaries&&
-        !h.presentation.boundaries&&!h.presentation.written&&!h.presentation.pcm_count&&!h.debt&&
+        !h.presentation.boundaries&&!h.presentation.written&&!h.audio_pcm_count&&!h.debt&&
         h.presentation.frames==frames&&!memcmp(before.pixels,h.presentation.pixels,sizeof before.pixels),"native reboot clears epoch retains front");
     twx_host peer;
     REQUIRE(twx_host_open(&peer,argv[1],TWX_CART_UNBANKED_2K),"independent peer");

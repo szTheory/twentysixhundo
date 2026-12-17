@@ -89,8 +89,8 @@ int main(void)
         CHECK(twx_host_clock(&h,0),"debt threshold");
         CHECK(i==2?h.overruns==1&&!h.debt:h.overruns==0&&h.debt==357953+i,"debt threshold minus/exact/plus one");
     }
-    h=(twx_host){0};twx_host_rebase(&h,10);h.presentation.pcm_count=1;
-    CHECK(!twx_host_clock(&h,9)&&h.error==TWX_HOST_CLOCK_FAILURE&&h.stopped&&!h.presentation.pcm_count,"clock reversal clears and stops");
+    h=(twx_host){0};twx_host_rebase(&h,10);h.audio_pcm_count=1;h.audio_float[0]=0.25f;
+    CHECK(!twx_host_clock(&h,9)&&h.error==TWX_HOST_CLOCK_FAILURE&&h.stopped&&!h.audio_pcm_count,"clock reversal clears and stops");
     h=(twx_host){0};twx_host_rebase(&h,0);h.debt=UINT64_MAX;
     CHECK(!twx_host_clock(&h,280)&&h.stopped,"debt addition overflow");
     h=(twx_host){0};twx_host_rebase(&h,0);h.overruns=UINT64_MAX;
@@ -119,7 +119,7 @@ int main(void)
         twx_host_error error=mode==1?TWX_HOST_UNSUPPORTED:mode==2?TWX_HOST_FAULT:
             mode==3?TWX_HOST_NO_PROGRESS:mode==9?TWX_HOST_HARNESS_FAILURE:TWX_HOST_ORACLE_MISMATCH;
         CHECK(!twx_host_turn(&h,&ops)&&h.stopped&&h.error==error,"native fault or malformed prefix category");
-        CHECK(h.presentation.frames==7&&h.presentation.pixels[0]==0xff123456&&!h.presentation.pcm_count&&!h.presentation.pcm_phase&&!h.presentation.previous_z&&f.clears,"fatal PCM cleared complete front preserved");
+        CHECK(h.presentation.frames==7&&h.presentation.pixels[0]==0xff123456&&!h.audio_pcm_count&&f.clears,"fatal PCM cleared complete front preserved");
         if(mode<=2)CHECK(h.guest_cc==50&&h.presentation.clocks_since_sync==50,"truthful stopped prefix consumed exactly once");
     }
     ops=setup(&h,&f);h.guest_cc=UINT64_MAX-99;

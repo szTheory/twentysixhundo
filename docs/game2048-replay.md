@@ -195,20 +195,22 @@ the intended immediate GridColor value. The cartridge remains unchanged.
 For audio, TurnNoiseSetup's Right path takes817CPU cycles from the SWCHA
 read to AUDC0: prefix89 + outer checks240 + advances321 + push149 + noise18.
 The Up path takes932: prefix75 + checks245 + advances321 + first push39 +
-merging push233 + noise19. AUDF0 follows5 cycles later;90 masks to26.
-Both writes precede the same next114CC reference edge. Mode1 starts at that
-edge with literal15-bit sequence `111100010011010`; later mode4 retains
-waveform/divider and toggles at the existing3078CC cadence. No output-derived
-phase is used.
+merging push233 + noise19. AUDF0 follows5 cycles later;90 masks to26. Under
+the documented 456-tick epoch, AUDC/AUDF latch at the next A phase (color
+clocks0/72) while AUDV takes effect immediately, and the documented poly4 and
+poly9 recurrences run from the zero start. The installed consumer replays the
+authored write clocks through the independent `tia_audio_model`; no expected
+sample is emulator output.
 
-G2..G12 and G15..G25 each write AUDV0 after65CPU cycles from the VBlank timer:
-VBLANK5 + no-spawn8 + RNG5 + switches15 + released fire15 + animation17.
-Thus the write is `visibleRelease-8187CC`; the next114CC edge applies the
-old animation counter shifted right twice. Every captured audio sample,
-including volume edges and muted tails, is checked; channel1 remains silent.
-The assertions cover6600 tile pixels,1200 digit pixels and five complete
-191-line visibility masks. Initial VSYNC pulses are [5454,5940) and
-[7236,7764), independently following the two StartFrame phases above.
+G2..G12 and G15..G25 each write AUDV0 after63CPU cycles from the VBlank timer:
+VBLANK5 + no-spawn8 + RNG5 + switches15 + released fire13 (INPT4/INPT5 are
+zero-page loads) + animation17. Thus the write is `visibleRelease-8193CC`, and
+the immediate-AUDV order makes the new level visible at that clock. Every
+captured audio sample, including volume edges and muted tails, is checked;
+channel1 remains silent. The assertions cover6600 tile pixels,1200 digit
+pixels and five complete191-line visibility masks. Initial VSYNC pulses are
+[5454,5940) and [7236,7764), independently following the two StartFrame phases
+above.
 
 ## Automated evidence and limitations
 

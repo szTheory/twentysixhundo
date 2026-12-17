@@ -12,17 +12,48 @@ static void start_session(twx_machine *machine)
     machine->input_snapshot = (twx_input){0};
     machine->guest_color_clock = 0u;
     machine->cpu_divider_phase = 0u;
+    machine->audio_output = (twx_audio_output_state){0};
+    machine->audio_pcm_count = 0u;
 }
 
 void twx_machine_restart_internal(twx_machine *machine)
 {
     start_session(machine);
+#ifdef TWX_ENABLE_PC_TRACE
+    /* A reset or cartridge commit starts a fresh deterministic capture. The
+     * production library without the option has no ring state to clear. */
+    twx_pc_trace_clear(machine);
+#endif
+}
+
+/* The documented per-channel level predicate: mode 0 is silent at any volume,
+ * volume 0 mutes any mode, AUDV is read live, AUDC/AUDF were latched at phase
+ * A, and the documented output bit is the pulse register's top stage. */
+static void current_audio_channels(const twx_machine *machine,
+                                   uint8_t *channel_0,
+                                   uint8_t *channel_1)
+{
+    const twx_tia_audio_channel *audio_0 = &machine->tia_audio_channels[0];
+    const twx_tia_audio_channel *audio_1 = &machine->tia_audio_channels[1];
+
+    *channel_0 =
+        (audio_0->effective_control == 0u || audio_0->pending_volume == 0u)
+            ? 0u
+            : (uint8_t)(audio_0->pending_volume *
+                        ((audio_0->pulse_register >> 3u) & 1u));
+    *channel_1 =
+        (audio_1->effective_control == 0u || audio_1->pending_volume == 0u)
+            ? 0u
+            : (uint8_t)(audio_1->pending_volume *
+                        ((audio_1->pulse_register >> 3u) & 1u));
 }
 
 static void capture_requested_sample(const twx_machine *machine,
                                      twx_av_sample *sample,
                                      bool capture_video,
-                                     bool capture_audio)
+                                     bool capture_audio,
+                                     uint8_t channel_0,
+                                     uint8_t channel_1)
 {
     sample->color_code = 0u;
     sample->video_flags = 0u;
@@ -48,15 +79,8 @@ static void capture_requested_sample(const twx_machine *machine,
         }
     }
     if (capture_audio) {
-        const twx_tia_audio_channel *channel_0 =
-            &machine->tia_audio_channels[0];
-        const twx_tia_audio_channel *channel_1 =
-            &machine->tia_audio_channels[1];
-
-        sample->audio_channel_0 =
-            channel_0->waveform ? channel_0->effective_volume : 0u;
-        sample->audio_channel_1 =
-            channel_1->waveform ? channel_1->effective_volume : 0u;
+        sample->audio_channel_0 = channel_0;
+        sample->audio_channel_1 = channel_1;
     }
 }
 
@@ -79,6 +103,11 @@ twx_status twx_machine_advance_internal(twx_machine *machine,
     /* The public facade validates the complete request before entering this
      * function. Copy values only: the machine must never retain caller memory. */
     machine->input_snapshot = *input;
+    /* Only the per-call scratch is reset. Clear it on every entry path, before
+     * the unsupported-execution return, so a successful advance that produces
+     * no samples never exposes the previous call's PCM. The persistent resample
+     * phase, ring, DC words and counters carry across calls and snapshots. */
+    machine->audio_pcm_count = 0u;
     if (machine->unsupported_execution) {
         completed.requested_color_clocks = color_clock_budget;
         completed.consumed_color_clocks = 0u;
@@ -91,12 +120,22 @@ twx_status twx_machine_advance_internal(twx_machine *machine,
         return TWX_OK;
     }
 
+    /* The per-call scratch was reset above; the persistent resample phase,
+     * ring, DC words and counters carry across calls and snapshots. */
     while (consumed < color_clock_budget) {
+        uint8_t channel_0;
+        uint8_t channel_1;
+
+        current_audio_channels(machine, &channel_0, &channel_1);
         if (capture_samples) {
             capture_requested_sample(machine,
                                      &output->samples[(size_t)consumed],
-                                     capture_video, capture_audio);
+                                     capture_video, capture_audio,
+                                     channel_0, channel_1);
         }
+        /* The output stage advances on every color clock, capture requested or
+         * not, at the same sample-before-tick point as the raw capture. */
+        twx_audio_output_push(machine, (uint32_t)channel_0 + channel_1);
         machine->guest_color_clock++;
         consumed++;
         twx_tia_tick(machine);

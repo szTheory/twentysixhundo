@@ -1,0 +1,187 @@
+name: platform
+
+# macOS and Windows are not required on every pull request (owner decision,
+# 2026-12-16). They run weekly when main has moved, on manual dispatch, and as
+# a gate the release publish job depends on. One aggregator job
+# (`platform-gate`) turns the per-OS results into a single pass/fail, so a
+# skipped or cancelled platform job can never read as success.
+on:
+  schedule:
+    # Weekly, Monday 06:00 UTC. The `changed` job skips the run when main has
+    # not moved since the last successful scheduled run.
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: platform-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  changed:
+    name: changed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          # A release call and a manual dispatch always run. Only the weekly
+          # schedule is skipped when main is unchanged.
+          if [ "${{ github.event_name }}" != "schedule" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          last=$(gh api \
+            "repos/${{ github.repository }}/actions/workflows/platform.yml/runs?branch=main&status=success&per_page=1" \
+            --jq '.workflow_runs[0].head_sha // empty' 2>/dev/null || true)
+          if [ -z "$last" ]; then
+            # No successful run yet, or the API was unavailable: run rather than
+            # skip, so a lookup failure can never hide a platform break.
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          elif [ "$last" = "$GITHUB_SHA" ]; then
+            echo "::notice::main is unchanged since the last successful platform run ($last); skipping"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  macos:
+    name: macos
+    needs: changed
+    if: needs.changed.outputs.run == 'true'
+    runs-on: macos-14
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: brew install cmake sdl3
+
+      - name: Fetch the pinned DASM archive
+        env:
+          DASM_URL: https://github.com/dasm-assembler/dasm/archive/e629d260b92dd8d2b5c2ff11cbbc6265ebb46946.tar.gz
+          DASM_SHA256: 7d10b78096ba7de0ca6f7a4efe42f5696cae015a1fee0980bb64dc8b29e819a1
+        run: |
+          mkdir -p build/inputs
+          curl -fsSL -o build/inputs/dasm.tar.gz "$DASM_URL"
+          echo "$DASM_SHA256  build/inputs/dasm.tar.gz" | shasum -a 256 -c -
+
+      - name: Canonical check (core + installed host)
+        run: |
+          cmake -DTWX_DASM_ARCHIVE="$PWD/build/inputs/dasm.tar.gz" \
+                -DTWX_ENABLE_SDL3_HOST=ON -P scripts/check.cmake
+
+  windows:
+    name: windows
+    needs: changed
+    if: needs.changed.outputs.run == 'true'
+    runs-on: windows-2022
+    timeout-minutes: 40
+    # Windows has never been built by CI. This job is the gate the owner asked
+    # for, so it runs the canonical check rather than an ad-hoc smoke: the same
+    # core, admission and hash gates as Linux, with the SDL3 host off (the host
+    # is a Linux/macOS deliverable today). It uses the MSYS2 UCRT64 toolchain
+    # because the pinned DASM provision needs `make`; that makes this a MinGW
+    # portability gate, not an MSVC gate. A red run blocks publishing until the
+    # port is fixed; it is not a tolerated background failure.
+    defaults:
+      run:
+        shell: msys2 {0}
+    env:
+      # scripts/check.cmake does not forward a generator to its nested
+      # configure, so select MSYS Makefiles through the environment variable
+      # CMake reads when no -G is given. Without this the nested configure can
+      # pick the wrong generator and fail.
+      CMAKE_GENERATOR: MSYS Makefiles
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-make
+            make
+            tar
+            curl
+
+      - name: Fetch the pinned DASM archive
+        env:
+          DASM_URL: https://github.com/dasm-assembler/dasm/archive/e629d260b92dd8d2b5c2ff11cbbc6265ebb46946.tar.gz
+          DASM_SHA256: 7d10b78096ba7de0ca6f7a4efe42f5696cae015a1fee0980bb64dc8b29e819a1
+        run: |
+          mkdir -p build/inputs
+          curl -fsSL -o build/inputs/dasm.tar.gz "$DASM_URL"
+          echo "$DASM_SHA256  build/inputs/dasm.tar.gz" | sha256sum -c -
+
+      - name: Canonical check (core, SDL3 host off)
+        run: |
+          cmake -G "MSYS Makefiles" \
+                -DTWX_DASM_ARCHIVE="$PWD/build/inputs/dasm.tar.gz" \
+                -DTWX_ENABLE_SDL3_HOST=OFF -P scripts/check.cmake
+
+      - name: Upload failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: platform-windows-failure-logs
+          path: build/**/Testing/Temporary/LastTest.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+  platform-gate:
+    name: platform-gate
+    needs: [changed, macos, windows]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Aggregate platform results
+        env:
+          CHANGED: ${{ needs.changed.result }}
+          RAN: ${{ needs.changed.outputs.run }}
+          MACOS: ${{ needs.macos.result }}
+          WINDOWS: ${{ needs.windows.result }}
+        run: |
+          set -eu
+          echo "changed=$CHANGED run=$RAN macos=$MACOS windows=$WINDOWS"
+          # A failed or cancelled `changed` job leaves its output empty, which
+          # would otherwise read as "main unchanged" and pass the gate with no
+          # platform test at all. That is the item-16 trap: fail closed instead.
+          if [ "$CHANGED" != "success" ]; then
+            echo "::error::the change decision job ended '$CHANGED'; cannot prove a platform run"
+            exit 1
+          fi
+          # When the weekly schedule skipped an unchanged main, every platform
+          # job is legitimately 'skipped' and the gate passes without claiming
+          # a run. A release call or dispatch always sets RAN=true, so a skip
+          # there is a failure.
+          if [ "$RAN" != "true" ]; then
+            if [ "$MACOS" = "skipped" ] && [ "$WINDOWS" = "skipped" ]; then
+              echo "::notice::platform run skipped: main unchanged"
+              exit 0
+            fi
+            echo "::error::platform jobs ran without a scheduled change decision"
+            exit 1
+          fi
+          status=0
+          for pair in "macos:$MACOS" "windows:$WINDOWS"; do
+            name=${pair%%:*}; result=${pair#*:}
+            if [ "$result" != "success" ]; then
+              echo "::error::platform job '$name' ended '$result' (expected success)"
+              status=1
+            fi
+          done
+          exit "$status"

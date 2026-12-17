@@ -129,6 +129,10 @@ set(TWX_REQUIRED_TESTS
   "tia_object_model_freeze|core"
   "tia_object_model_controls|core"
   "tia_object_model_independence|core"
+  "tia_audio_model|core"
+  "tia_audio_model_freeze|core"
+  "tia_audio_model_controls|core"
+  "tia_audio_model_independence|core"
   "tia_object_compositor|core"
   "tia_object_compositor_controls|core"
   "api_lifecycle_refusal|core"
@@ -146,6 +150,14 @@ set(TWX_REQUIRED_TESTS
   "snapshot_domains|core"
   "sha256_known_answer|core"
   "audio_semantics|core"
+  "audio_output_resampler|core"
+  "audio_output_coefficients|core"
+  "audio_output_continuity|core"
+  "audio_output_blocker|core"
+  "audio_output_clip_control|core"
+  "audio_output_source_guard|core"
+  "audio_output_spectral|core"
+  "audio_output_spectral_bypass|core"
   "ram_copy|core"
   "negative_control_fixture|core"
   "negative_controls|core"
@@ -154,6 +166,10 @@ set(TWX_REQUIRED_TESTS
   "opcode_doc_drift_supported|core"
   "opcode_doc_drift_refused|core"
   "opcode_doc_drift_count|core"
+  "palette_doc_check|core"
+  "palette_doc_drift_entry|core"
+  "palette_doc_drift_count|core"
+  "palette_doc_drift_rgb|core"
   "required_inventory|core"
   "missingno_admission|core"
   "missingno_selftest|core"
@@ -287,6 +303,9 @@ set(TWX_REQUIRED_TESTS
   "libretro_include_guard_forbidden_include|core"
   "libretro_include_guard_baseline_drift|core"
   "libretro_include_guard_baseline_missing_file|core"
+  "title_pc_trace|core"
+  "title_silent_loop_classifier|core"
+  "title_replay_manifest|core"
 )
 
 # Host registrations are separate from the invariant headless inventory.
@@ -304,6 +323,11 @@ list(APPEND TWX_REQUIRED_HOST_TESTS
   installed_sdl3_object_picture_wrong_pixel
   installed_sdl3_object_picture_missing_readback
   installed_sdl3_object_picture_stale_frame)
+list(APPEND TWX_REQUIRED_HOST_TESTS
+  installed_sdl3_palette
+  installed_sdl3_palette_drift
+  installed_sdl3_palette_native_index
+  installed_sdl3_palette_machine_unchanged)
 
 # Marker identity is checked against the matching CTest numeric id, never adjacency.
 set(TWX_REQUIRED_HOST_MARKERS
@@ -335,6 +359,11 @@ list(APPEND TWX_REQUIRED_HOST_MARKERS
   "installed_sdl3_object_picture_wrong_pixel|SDL3_OBJECT_PICTURE_WRONG_PIXEL_PASS"
   "installed_sdl3_object_picture_missing_readback|SDL3_OBJECT_PICTURE_MISSING_READBACK_PASS"
   "installed_sdl3_object_picture_stale_frame|SDL3_OBJECT_PICTURE_STALE_FRAME_PASS")
+list(APPEND TWX_REQUIRED_HOST_MARKERS
+  "installed_sdl3_palette|SDL3_PALETTE_PASS"
+  "installed_sdl3_palette_drift|SDL3_PALETTE_DRIFT_PASS"
+  "installed_sdl3_palette_native_index|SDL3_PALETTE_NATIVE_INDEX_PASS"
+  "installed_sdl3_palette_machine_unchanged|SDL3_PALETTE_MACHINE_UNCHANGED_PASS")
 
 # These integration tests exercise POSIX file semantics (O_NOFOLLOW, regular-file
 # admission, temporary staging, and atomic replacement) and POSIX `sh` launcher
@@ -372,6 +401,9 @@ set(TWX_REQUIRED_LIBRETRO_TESTS
   libretro_mapper_options_auto_present
   libretro_mapper_options_accepted_wrong_size
   libretro_mapper_options_applied_live_change
+  libretro_palette_option
+  libretro_palette_option_pal_value
+  libretro_palette_option_machine_changed
   libretro_video_frame
   libretro_video_frame_partial
   libretro_video_frame_two_frames
@@ -386,10 +418,23 @@ set(TWX_REQUIRED_LIBRETRO_TESTS
   libretro_audio_frame_dropped_sample
   libretro_audio_frame_duplicated_sample
   libretro_audio_frame_state_reset
+  libretro_audio_parity
+  libretro_audio_parity_wrong_sample
   libretro_audio_lifecycle
   libretro_audio_lifecycle_null_callback
   libretro_audio_lifecycle_missing_stop_silence
   libretro_audio_lifecycle_audio_after_stop
+  libretro_savestate
+  libretro_savestate_refusal
+  libretro_savestate_context
+  libretro_savestate_preservation
+  libretro_runahead_depth1
+  libretro_runahead_depth2
+  libretro_runahead_depth3
+  libretro_runahead_omitted_load
+  libretro_runahead_stale_load
+  libretro_runahead_late_input
+  libretro_runahead_leaked_audio
   libretro_input_contract
   libretro_input_contract_swapped_reset_select
   libretro_input_contract_extra_descriptor
@@ -400,6 +445,9 @@ set(TWX_REQUIRED_LIBRETRO_TESTS
   libretro_input_contract_none_device
   libretro_input_reset
   libretro_input_reset_start_reboots
+  libretro_latency
+  libretro_latency_neutral
+  libretro_latency_one_frame_late
   libretro_beacon_f6_route
   libretro_beacon_f4_route
   libretro_beacon_wrong_mapper_f6
@@ -413,6 +461,8 @@ set(TWX_REQUIRED_LIBRETRO_TESTS
   libretro_core_info_contract_wrong_license
   libretro_core_info_contract_wrong_core_options_version
   libretro_core_info_contract_wrong_savestate
+  libretro_core_info_contract_missing_savestate_features
+  libretro_core_info_contract_wrong_savestate_features
   libretro_core_info_contract_duplicate_key
   libretro_core_info_contract_unquoted_value
   libretro_core_info_contract_adapter_drift
@@ -439,6 +489,8 @@ set(TWX_REQUIRED_LIBRETRO_TESTS
   libretro_triage_contract_missing_evidence_class
   libretro_triage_contract_missing_citation
   libretro_triage_contract_stale_pacing
+  libretro_title_control_12
+  libretro_triage_contract_content_byte
 )
 
 # The declared, explicit definition of what the Linux-only observed set must

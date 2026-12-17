@@ -82,7 +82,32 @@ enum {
     SNAP_OFF_TIA_BALL_NEW_ENABLE = 388,
     SNAP_OFF_TIA_BALL_OLD_ENABLE = 389,
     SNAP_OFF_TIA_COLLISION_MASK = 390,
-    SNAP_OFF_TIA_HBLANK_CLOCKS = 392
+    SNAP_OFF_TIA_HBLANK_CLOCKS = 392,
+
+    /* Format 5 appends named fields to the format-4 payload. Group A is the
+     * documented TIA audio-generator state (six whole bytes per channel);
+     * Group B is the core-owned presentation output-stage state. Every byte is
+     * a named field: there is no reserved tail and no padding. */
+    SNAP_OFF_V5_AUDIO_STATE = 393,
+    SNAP_OFF_V5_AUDIO_CH0_DIVIDER_COUNT = 393,
+    SNAP_OFF_V5_AUDIO_CH0_NOISE_REGISTER = 394,
+    SNAP_OFF_V5_AUDIO_CH0_PULSE_REGISTER = 395,
+    SNAP_OFF_V5_AUDIO_CH0_DIVIDER_PRERES = 396,
+    SNAP_OFF_V5_AUDIO_CH0_DIVIDER_RES = 397,
+    SNAP_OFF_V5_AUDIO_CH0_AUDC_LATCH = 398,
+    SNAP_OFF_V5_AUDIO_CH1_DIVIDER_COUNT = 399,
+    SNAP_OFF_V5_AUDIO_CH1_NOISE_REGISTER = 400,
+    SNAP_OFF_V5_AUDIO_CH1_PULSE_REGISTER = 401,
+    SNAP_OFF_V5_AUDIO_CH1_DIVIDER_PRERES = 402,
+    SNAP_OFF_V5_AUDIO_CH1_DIVIDER_RES = 403,
+    SNAP_OFF_V5_AUDIO_CH1_AUDC_LATCH = 404,
+    SNAP_OFF_V5_OUTPUT_STAGE = 405,
+    SNAP_OFF_V5_RESAMPLE_PHASE = 405,
+    SNAP_OFF_V5_FILTER_HISTORY = 409,
+    SNAP_OFF_V5_DC_PREVIOUS_INPUT = 537,
+    SNAP_OFF_V5_DC_PREVIOUS_OUTPUT = 545,
+    SNAP_OFF_V5_PRECLAMP_PEAK = 553,
+    SNAP_OFF_V5_PRECLAMP_CLIP_COUNT = 557
 };
 
 static const uint8_t snapshot_magic[8] = {
@@ -98,6 +123,8 @@ _Static_assert(SNAP_OFF_TIA_BALL + 4 == TWX_SNAPSHOT_V3_SIZE,
                "snapshot v3 field extents must fill the fixed wire size");
 _Static_assert(SNAP_OFF_TIA_HBLANK_CLOCKS + 1 == TWX_SNAPSHOT_V4_SIZE,
                "snapshot v4 field extents must fill the fixed wire size");
+_Static_assert(SNAP_OFF_V5_PRECLAMP_CLIP_COUNT + 4 == TWX_SNAPSHOT_V5_SIZE,
+               "snapshot v5 field extents must fill the fixed wire size");
 _Static_assert(SNAP_OFF_TIA_AUDIO_PHASE + 1 == SNAP_OFF_CPU,
                "TIA snapshot group must end at the CPU group");
 _Static_assert(SNAP_OFF_CPU_CYCLE_COUNT + 8 == SNAP_OFF_GUEST_CLOCK,
@@ -150,6 +177,24 @@ static uint64_t get_u64(const uint8_t *bytes)
     for (i = 0u; i < 8u; ++i) {
         value |= (uint64_t)bytes[i] << (8u * (unsigned int)i);
     }
+    return value;
+}
+
+/* int64 wire fields convert through uint64_t with memcpy in both directions so
+ * INT64_MIN and INT64_MAX round-trip exactly without implementation-defined
+ * signed conversions. */
+static void put_i64(uint8_t *out, int64_t value)
+{
+    uint64_t bits;
+    memcpy(&bits, &value, sizeof(bits));
+    put_u64(out, bits);
+}
+
+static int64_t get_i64(const uint8_t *bytes)
+{
+    const uint64_t bits = get_u64(bytes);
+    int64_t value;
+    memcpy(&value, &bits, sizeof(value));
     return value;
 }
 
@@ -242,6 +287,35 @@ static void encode_audio(uint8_t *out,
     out[11] = channel->waveform ? 1u : 0u;
 }
 
+/* Group A: six named whole-byte fields per channel. */
+static void encode_audio_state(uint8_t *out,
+                               const twx_tia_audio_channel *channel)
+{
+    out[0] = channel->divider_count;
+    out[1] = channel->noise_register;
+    out[2] = channel->pulse_register;
+    out[3] = channel->divider_preres ? 1u : 0u;
+    out[4] = channel->divider_res ? 1u : 0u;
+    out[5] = channel->audc_latch ? 1u : 0u;
+}
+
+/* Group B: the persistent output-stage accumulator, filter history, DC-blocker
+ * words and pre-clamp counters. */
+static void encode_output_stage(uint8_t *out,
+                                const twx_audio_output_state *state)
+{
+    size_t i;
+
+    put_u32(out, state->resample_phase);
+    for (i = 0u; i < 16u; ++i) {
+        put_i64(out + 4u + i * 8u, state->filter_history[i]);
+    }
+    put_i64(out + 4u + 128u, state->dc_previous_input);
+    put_i64(out + 4u + 136u, state->dc_previous_output);
+    put_u32(out + 4u + 144u, state->preclamp_peak);
+    put_u32(out + 4u + 148u, state->preclamp_clip_count);
+}
+
 static void encode_player(uint8_t *out, const twx_tia_player *player)
 {
     out[0] = player->phase;
@@ -268,7 +342,7 @@ static void decode_object(const uint8_t *bytes, twx_tia_object *object)
 }
 
 bool twx_snapshot_encode(const twx_machine *machine,
-                         uint8_t out[TWX_SNAPSHOT_V4_SIZE])
+                         uint8_t out[TWX_SNAPSHOT_V5_SIZE])
 {
     uint32_t profile_wire;
     uint32_t board_wire;
@@ -304,14 +378,14 @@ bool twx_snapshot_encode(const twx_machine *machine,
         return false;
     }
 
-    memset(out, 0, TWX_SNAPSHOT_V4_SIZE);
+    memset(out, 0, TWX_SNAPSHOT_V5_SIZE);
     memcpy(out + SNAP_OFF_MAGIC, snapshot_magic, sizeof(snapshot_magic));
-    put_u16(out + SNAP_OFF_VERSION, 4u);
-    put_u16(out + SNAP_OFF_HEADER_SIZE, TWX_SNAPSHOT_V4_HEADER_SIZE);
+    put_u16(out + SNAP_OFF_VERSION, 5u);
+    put_u16(out + SNAP_OFF_HEADER_SIZE, TWX_SNAPSHOT_V5_HEADER_SIZE);
     put_u32(out + SNAP_OFF_PROFILE, profile_wire);
     put_u32(out + SNAP_OFF_BOARD, board_wire);
     put_u32(out + SNAP_OFF_IMAGE_SIZE, (uint32_t)machine->cartridge_size);
-    put_u32(out + SNAP_OFF_PAYLOAD_SIZE, TWX_SNAPSHOT_V4_PAYLOAD_SIZE);
+    put_u32(out + SNAP_OFF_PAYLOAD_SIZE, TWX_SNAPSHOT_V5_PAYLOAD_SIZE);
     memcpy(out + SNAP_OFF_DIGEST, machine->cartridge_digest, 32u);
 
     memcpy(out + SNAP_OFF_RIOT_RAM, machine->riot_ram,
@@ -356,6 +430,13 @@ bool twx_snapshot_encode(const twx_machine *machine,
     out[SNAP_OFF_TIA_BALL_OLD_ENABLE] = machine->tia_ball.old_enable;
     put_u16(out + SNAP_OFF_TIA_COLLISION_MASK, machine->tia_collisions);
     out[SNAP_OFF_TIA_HBLANK_CLOCKS] = machine->tia_hblank_clocks;
+
+    encode_audio_state(out + SNAP_OFF_V5_AUDIO_STATE,
+                       &machine->tia_audio_channels[0]);
+    encode_audio_state(out + SNAP_OFF_V5_AUDIO_STATE + 6u,
+                       &machine->tia_audio_channels[1]);
+    encode_output_stage(out + SNAP_OFF_V5_OUTPUT_STAGE,
+                        &machine->audio_output);
 
     out[SNAP_OFF_CPU_ACCUMULATOR] = cpu.accumulator;
     out[SNAP_OFF_CPU_X] = cpu.x_register;
@@ -462,6 +543,36 @@ static void decode_audio(const uint8_t *bytes,
     channel->waveform = bytes[11] == 1u;
 }
 
+static void decode_audio_state(const uint8_t *bytes,
+                               twx_tia_audio_channel *channel)
+{
+    /* Keep the raw wire bytes here so format5_state_valid can refuse a
+     * non-canonical boolean (2..255) rather than silently normalizing it to
+     * zero. The encoder writes the canonical 0/1 form for every accepted
+     * record, so the candidate only reaches the live machine after validation. */
+    channel->divider_count = bytes[0];
+    channel->noise_register = bytes[1];
+    channel->pulse_register = bytes[2];
+    channel->divider_preres = bytes[3];
+    channel->divider_res = bytes[4];
+    channel->audc_latch = bytes[5];
+}
+
+static void decode_output_stage(const uint8_t *bytes,
+                                twx_audio_output_state *state)
+{
+    size_t i;
+
+    state->resample_phase = get_u32(bytes);
+    for (i = 0u; i < 16u; ++i) {
+        state->filter_history[i] = get_i64(bytes + 4u + i * 8u);
+    }
+    state->dc_previous_input = get_i64(bytes + 4u + 128u);
+    state->dc_previous_output = get_i64(bytes + 4u + 136u);
+    state->preclamp_peak = get_u32(bytes + 4u + 144u);
+    state->preclamp_clip_count = get_u32(bytes + 4u + 148u);
+}
+
 static void decode_player(const uint8_t *bytes, twx_tia_player *player)
 {
     player->phase = bytes[0];
@@ -503,6 +614,7 @@ static bool decode_candidate(const uint8_t *bytes,
                              bool has_graphics_latches,
                              bool has_object_state,
                              bool has_format4_state,
+                             bool has_format5_state,
                              twx_snapshot_candidate *candidate)
 {
     if (!canonical_boolean_fields(bytes, has_object_state)) {
@@ -532,6 +644,39 @@ static bool decode_candidate(const uint8_t *bytes,
                  &candidate->tia_audio_channels[0]);
     decode_audio(bytes + SNAP_OFF_TIA_AUDIO_1,
                  &candidate->tia_audio_channels[1]);
+    /* Formats 1-4 do not serialize Group A/B; the else branch below assigns
+     * their documented all-zero reset values explicitly. Every read of an
+     * appended offset is gated on has_format5_state: a legacy record is
+     * shorter than 393 bytes, so an ungated read would run past the caller's
+     * buffer (T-37-01). */
+    if (has_format5_state) {
+        decode_audio_state(bytes + SNAP_OFF_V5_AUDIO_STATE,
+                           &candidate->tia_audio_channels[0]);
+        decode_audio_state(bytes + SNAP_OFF_V5_AUDIO_STATE + 6u,
+                           &candidate->tia_audio_channels[1]);
+        decode_output_stage(bytes + SNAP_OFF_V5_OUTPUT_STAGE,
+                            &candidate->audio_output);
+    } else {
+        /* Documented legacy reset table for formats 1-4: both appended groups
+         * seed all-zero, matching the physical-TIA zero-start policy. Group A
+         * starts with divider/noise/pulse counts and delay latches clear; the
+         * output stage starts at resample phase zero with empty filter and DC
+         * history and clear pre-clamp counters. The candidate is already
+         * zero-initialized, so this is a value no-op written out so the legacy
+         * reset values are explicit and auditable. */
+        size_t channel;
+        for (channel = 0u; channel < 2u; ++channel) {
+            twx_tia_audio_channel *audio =
+                &candidate->tia_audio_channels[channel];
+            audio->divider_count = 0u;
+            audio->noise_register = 0u;
+            audio->pulse_register = 0u;
+            audio->divider_preres = 0u;
+            audio->divider_res = 0u;
+            audio->audc_latch = 0u;
+        }
+        candidate->audio_output = (twx_audio_output_state){0};
+    }
     decode_player(bytes + SNAP_OFF_TIA_PLAYER_0,
                   &candidate->tia_players[0]);
     decode_player(bytes + SNAP_OFF_TIA_PLAYER_1,
@@ -659,20 +804,6 @@ static bool timer_state_valid(const twx_snapshot_candidate *candidate)
             candidate->riot_timer_phase == 1u);
 }
 
-static bool audio_mode_supported(twx_profile_id profile,
-                                 uint8_t control,
-                                 uint8_t volume)
-{
-    if (control == 0u) {
-        return volume == 0u;
-    }
-    if (control == 4u) {
-        return true;
-    }
-    return profile == TWX_PROFILE_NTSC_COLOR &&
-           (control == 1u || control == 8u);
-}
-
 static bool audio_channel_state_valid(twx_profile_id profile,
                                       size_t index,
                                       const twx_snapshot_candidate *candidate)
@@ -779,17 +910,118 @@ static bool format4_producible_state_valid(
            candidate->tia_registers[0x1fu];
 }
 
+/* Group B accepted domains. Each bound sits far above the proven
+ * encoder-produced magnitude: the integrated Q23 ring stays below 2^38, the
+ * derived `x = dc_previous_input / 128 + ring[0]` stays below 2^45 and `y`
+ * stays below 2^47. Every clock-reachable save is therefore accepted, while an
+ * adversarial full-width word that could overflow
+ * `x = (dc_previous_input / 128 + ring[0]) * 128` or the Q30 feedback is
+ * refused before the candidate reaches the live machine.
+ *
+ * The bounds alone are not closed under one push: a crafted in-bound ring can
+ * reconstruct a huge previous level, whose delta moves a slot far outside the
+ * decode bound on the next clock. audio_output_state_valid therefore also
+ * requires the exact ring identity, which bounds the reconstructed level (and
+ * the next delta) to the reachable push domain. */
+static const int64_t snapshot_filter_history_bound = INT64_C(1) << 40;
+static const int64_t snapshot_dc_input_bound = INT64_C(1) << 46;
+static const int64_t snapshot_dc_output_bound = INT64_C(1) << 48;
+
+static bool audio_output_state_valid(const twx_audio_output_state *state)
+{
+    int64_t ring_sum = 0;
+    int64_t level_q23;
+    int64_t level;
+    size_t i;
+
+    if (state->resample_phase >= TWX_AUDIO_RESAMPLE_DENOMINATOR) {
+        return false;
+    }
+    for (i = 0u; i < 16u; ++i) {
+        if (state->filter_history[i] < -snapshot_filter_history_bound ||
+            state->filter_history[i] > snapshot_filter_history_bound) {
+            return false;
+        }
+        ring_sum += state->filter_history[i];
+    }
+    if (state->dc_previous_input < -snapshot_dc_input_bound ||
+        state->dc_previous_input > snapshot_dc_input_bound ||
+        state->dc_previous_output < -snapshot_dc_output_bound ||
+        state->dc_previous_output > snapshot_dc_output_bound) {
+        return false;
+    }
+    /* Encoder-impossible relation: the clip counter increments only for a
+     * sample whose pre-clamp magnitude exceeded INT16_MAX, and the peak
+     * records that magnitude before the clamp. A nonzero count with a peak at
+     * or below 32767 is therefore unreachable. */
+    if (state->preclamp_clip_count != 0u && state->preclamp_peak <= 32767u) {
+        return false;
+    }
+
+    /* Ring identity. The stage maintains
+     *   dc_previous_input / 128 + sum(filter_history) == current * Q23
+     * exactly, where `current` is the last pushed level times the level gain,
+     * and dc_previous_input is always a multiple of 128 (x = integrator * 128).
+     * Requiring it bounds the reconstructed previous level, and therefore the
+     * next push's delta, to the reachable domain. Without it, a crafted ring of
+     * all sixteen slots at 2^40 with a 2^46 input reconstructs a level near
+     * 2.16e6 and moves a slot far outside the 2^40 bound on the next clock, so
+     * the accepted and re-encodable state sets would diverge. */
+    if (state->dc_previous_input % 128 != 0) {
+        return false;
+    }
+    level_q23 = state->dc_previous_input / 128 + ring_sum;
+    if (level_q23 < 0 || level_q23 % (int64_t)TWX_AUDIO_Q23 != 0) {
+        return false;
+    }
+    level = level_q23 / (int64_t)TWX_AUDIO_Q23;
+    if (level % (int64_t)TWX_AUDIO_LEVEL_GAIN != 0 ||
+        level > (int64_t)TWX_AUDIO_LEVEL_MAX * (int64_t)TWX_AUDIO_LEVEL_GAIN) {
+        return false;
+    }
+    return true;
+}
+
+/* Format 5 domain validation. Every appended field has a named domain; Group B
+ * bounds the ring and DC words to the proven overflow-safe ranges above and
+ * requires the exact ring identity so an accepted state cannot poison the next
+ * save.
+ * Phase 38 adds the one reachable Group A relation: the compare-first
+ * recurrence always zeroes the divider count on a match and sets the reset
+ * latch, so a set reset latch with a nonzero count is unreachable. No
+ * counter-versus-frequency relation is enforced: a documented mid-run AUDF
+ * decrease (20 to 5 with count 12) legally leaves the counter above the new
+ * frequency while it wraps, and that relation would refuse clock-reachable
+ * states. Formats 1-4 seed both groups at zero, which satisfies every rule
+ * below. */
+static bool format5_state_valid(const twx_snapshot_candidate *candidate)
+{
+    size_t i;
+
+    for (i = 0u; i < 2u; ++i) {
+        const twx_tia_audio_channel *channel =
+            &candidate->tia_audio_channels[i];
+        if (channel->divider_count > 31u ||
+            channel->noise_register > 31u ||
+            channel->pulse_register > 15u ||
+            channel->divider_preres > 1u ||
+            channel->divider_res > 1u ||
+            channel->audc_latch > 1u ||
+            (channel->divider_res != 0u && channel->divider_count != 0u)) {
+            return false;
+        }
+    }
+    return audio_output_state_valid(&candidate->audio_output);
+}
+
 static bool candidate_state_valid(const twx_machine *machine,
                                   const twx_cartridge_board *board,
                                   const twx_snapshot_candidate *candidate)
 {
-    const bool audio_stop = candidate->unsupported_execution &&
-                            candidate->cpu.stage != TWX_CPU_STOPPED;
     const size_t window_size =
         board->image_size < TWX_ROM_SIZE ? board->image_size : TWX_ROM_SIZE;
     const size_t bank_offset = (size_t)candidate->active_bank * TWX_ROM_SIZE;
     size_t i;
-    bool any_unsupported_effective_audio = false;
 
     if (!timer_state_valid(candidate) ||
         candidate->horizontal_clock >= TWX_COLOR_CLOCKS_PER_LINE ||
@@ -809,13 +1041,12 @@ static bool candidate_state_valid(const twx_machine *machine,
         !twx_cpu_snapshot_valid(&candidate->cpu,
                                 candidate->unsupported_execution) ||
         !observer_state_valid(machine->profile_id, candidate) ||
-        !format4_producible_state_valid(machine->profile_id, candidate)) {
+        !format4_producible_state_valid(machine->profile_id, candidate) ||
+        !format5_state_valid(candidate)) {
         return false;
     }
 
     for (i = 0u; i < 2u; ++i) {
-        const twx_tia_audio_channel *channel =
-            &candidate->tia_audio_channels[i];
         if (!audio_channel_state_valid(machine->profile_id, i, candidate) ||
             !player_state_valid(machine->profile_id,
                                 &candidate->tia_players[i]) ||
@@ -823,42 +1054,19 @@ static bool candidate_state_valid(const twx_machine *machine,
                                 &candidate->tia_missiles[i])) {
             return false;
         }
-        if (!audio_mode_supported(machine->profile_id,
-                                  channel->effective_control,
-                                  channel->effective_volume)) {
-            any_unsupported_effective_audio = true;
-        }
     }
     if (!object_state_valid(machine->profile_id, &candidate->tia_ball)) {
         return false;
     }
 
-    if (audio_stop) {
-        if (!any_unsupported_effective_audio ||
-            candidate->guest_color_clock < 114u ||
-            candidate->guest_color_clock % 114u != 0u ||
-            candidate->cpu_divider_phase != 2u ||
-            candidate->tia_audio_reference_phase != 0u ||
-            candidate->cpu.cycle_count !=
-                candidate->guest_color_clock / 3u - 1u) {
-            return false;
-        }
-        for (i = 0u; i < 2u; ++i) {
-            const twx_tia_audio_channel *channel =
-                &candidate->tia_audio_channels[i];
-            if (channel->effective_control != channel->pending_control ||
-                channel->effective_frequency != channel->pending_frequency ||
-                channel->effective_volume != channel->pending_volume) {
-                return false;
-            }
-        }
-    } else {
-        if (any_unsupported_effective_audio ||
-            candidate->cpu_divider_phase !=
-                candidate->guest_color_clock % 3u ||
-            candidate->cpu.cycle_count != candidate->guest_color_clock / 3u) {
-            return false;
-        }
+    /* The audio-domain unsupported stop is retired: every legal AUDC value
+     * runs. The only remaining stop is a CPU fault, validated by
+     * twx_cpu_snapshot_valid, so the non-stopped clock relations hold for
+     * every record. */
+    if (candidate->cpu_divider_phase !=
+            candidate->guest_color_clock % 3u ||
+        candidate->cpu.cycle_count != candidate->guest_color_clock / 3u) {
+        return false;
     }
 
     /* These constants are reset seeds and remain unchanged in Diagnostic;
@@ -904,6 +1112,12 @@ static void apply_candidate(twx_machine *machine,
     machine->tia_collisions = candidate->tia_collisions;
     machine->tia_audio_reference_phase =
         candidate->tia_audio_reference_phase;
+    /* The whole-struct channel copy above carries the appended Group A
+     * members; the output-stage carrier is copied here. */
+    machine->audio_output = candidate->audio_output;
+    /* The restore replaces the output stage, so the per-call scratch produced
+     * by the pre-restore state no longer describes this machine. */
+    machine->audio_pcm_count = 0u;
 
     machine->accumulator = candidate->cpu.accumulator;
     machine->x_register = candidate->cpu.x_register;
@@ -957,13 +1171,15 @@ twx_snapshot_result twx_snapshot_decode(twx_machine *machine,
     bool has_graphics_latches;
     bool has_object_state;
     bool has_format4_state;
+    bool has_format5_state;
     uint32_t wire_profile;
     uint32_t wire_board;
 
     /* Extent is the first format gate; do not inspect a shorter or longer
      * caller span. */
     if (size != TWX_SNAPSHOT_V1_SIZE && size != TWX_SNAPSHOT_V2_SIZE &&
-        size != TWX_SNAPSHOT_V3_SIZE && size != TWX_SNAPSHOT_V4_SIZE) {
+        size != TWX_SNAPSHOT_V3_SIZE && size != TWX_SNAPSHOT_V4_SIZE &&
+        size != TWX_SNAPSHOT_V5_SIZE) {
         return TWX_SNAPSHOT_RESULT_INVALID;
     }
     if (machine == NULL || bytes == NULL) {
@@ -982,6 +1198,7 @@ twx_snapshot_result twx_snapshot_decode(twx_machine *machine,
         has_graphics_latches = false;
         has_object_state = false;
         has_format4_state = false;
+        has_format5_state = false;
     } else if (version == 2u) {
         if (size != TWX_SNAPSHOT_V2_SIZE) {
             return TWX_SNAPSHOT_RESULT_INVALID;
@@ -990,6 +1207,7 @@ twx_snapshot_result twx_snapshot_decode(twx_machine *machine,
         has_graphics_latches = true;
         has_object_state = false;
         has_format4_state = false;
+        has_format5_state = false;
     } else if (version == 3u) {
         if (size != TWX_SNAPSHOT_V3_SIZE) {
             return TWX_SNAPSHOT_RESULT_INVALID;
@@ -998,6 +1216,7 @@ twx_snapshot_result twx_snapshot_decode(twx_machine *machine,
         has_graphics_latches = true;
         has_object_state = true;
         has_format4_state = false;
+        has_format5_state = false;
     } else if (version == 4u) {
         if (size != TWX_SNAPSHOT_V4_SIZE) {
             return TWX_SNAPSHOT_RESULT_INVALID;
@@ -1006,6 +1225,19 @@ twx_snapshot_result twx_snapshot_decode(twx_machine *machine,
         has_graphics_latches = true;
         has_object_state = true;
         has_format4_state = true;
+        has_format5_state = false;
+    } else if (version == 5u) {
+        if (size != TWX_SNAPSHOT_V5_SIZE) {
+            return TWX_SNAPSHOT_RESULT_INVALID;
+        }
+        expected_payload = TWX_SNAPSHOT_V5_PAYLOAD_SIZE;
+        /* A format-5 record carries the entire format-4 prefix on the wire, so
+         * every prefix flag is true; otherwise the legacy seeding would
+         * overwrite fields the record actually stores. */
+        has_graphics_latches = true;
+        has_object_state = true;
+        has_format4_state = true;
+        has_format5_state = true;
     } else {
         return TWX_SNAPSHOT_RESULT_UNSUPPORTED_VERSION;
     }
@@ -1035,7 +1267,8 @@ twx_snapshot_result twx_snapshot_decode(twx_machine *machine,
     }
     if (board->image_size != machine->cartridge_size ||
         !decode_candidate(bytes, snapshot_profile, has_graphics_latches,
-                          has_object_state, has_format4_state, &candidate)) {
+                          has_object_state, has_format4_state,
+                          has_format5_state, &candidate)) {
         return TWX_SNAPSHOT_RESULT_INVALID;
     }
     if (!candidate_state_valid(machine, board, &candidate)) {

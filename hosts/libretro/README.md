@@ -58,9 +58,9 @@ The call returns false and leaves no partial machine.
 
 ## Video
 
-Each `retro_run` advances the native machine in bounded 4096-color-clock chunks,
-capped at 32 chunks per call, and stops at the first new complete frame or frame
-boundary. It submits at most one 160x192 frame per call from the presentation's
+Each `retro_run` advances the native machine in one-line 228-color-clock chunks,
+capped at 352 chunks per call, and stops at the first new complete frame or
+frame boundary. It submits at most one 160x192 frame per call from the presentation's
 stable published front; the in-progress assembly buffer is never submitted. The
 core declares 160x192 base and maximum geometry, a 4:3 aspect ratio, 59.922743
 fps and a 48000 Hz sample rate.
@@ -76,9 +76,8 @@ below.
 
 The adapter and the presentation path contain no sleep, host-clock read or
 self-pacing call; the frontend owns timing. A guest that never asserts VSYNC is
-stopped by the presentation's own 72,960-color-clock no-sync refusal at or
-before chunk 18, well before the 32-chunk cap, which remains the outer safety
-bound. The stop emits exactly one bounded, path-free diagnostic carrying the
+stopped by the presentation's own 72,960-color-clock no-sync refusal at chunk
+321, well before the 352-chunk cap, which remains the outer safety bound. The stop emits exactly one bounded, path-free diagnostic carrying the
 numeric `native_boundaries=` and `published_frames=` counters, and later
 `retro_run` calls return immediately while still polling input once. The
 `native_boundaries - published_frames <= 1` invariant is enforced after every
@@ -93,36 +92,41 @@ baseline captured at reset), so a content reload cannot weaken the bound.
 Each `retro_run` that publishes a new complete frame submits exactly one
 `audio_batch_cb` batch of 48 kHz interleaved int16 stereo samples. `frames` is
 the number of mono samples the presentation produced for that call, and the
-buffer holds `2 * frames` int16 values. A 262-line frame produces 768-824
-samples per publishing call with a nominal average of 801.03, because the
-bounded loop stops after the 4096-color-clock chunk that contains the frame
-boundary. A call that publishes no new frame submits no audio.
+buffer holds `2 * frames` int16 values. A 262-line frame produces a per-call
+batch near 801 samples, because the bounded loop stops after the 228-color-clock
+chunk that contains the frame boundary. A call that publishes no new frame
+submits no audio.
 
 Each mono sample is duplicated into the left and right channels, so every left
-value equals its right. The presentation emits mono floats in [-0.5, 0.5]; the
-adapter converts them with a libm-free round-to-nearest at the `value * 32767`
-scale, clamped to [-32768, 32767], so the native 0.5 peak maps to 16384, the
-same amplitude the SDL3 host submits. The adapter's conversion is
-math-header-free, and the release artifact has no `libm` `NEEDED` entry (its
-only library entry is `libc.so.6`).
+value equals its right. The core's band-limited output stage emits int16 mono
+PCM through `twx_machine_audio_read`; the adapter copies those integers
+unchanged, so a full-scale `32767` stays `32767`. There is no adapter
+conversion, resampler, filter or `libm` call. The SDL3 host copies the same
+int16 stream once and scales it to its float32 device format with
+`sample / 32768.0f`; libretro does not scale. The release artifact has no
+`libm` `NEEDED` entry (its only library entry is `libc.so.6`).
 
 A stop that publishes no frame submits exactly one all-zero batch of 801 frames
 and no later stopped call submits audio, so the frontend cannot underrun. A
 call that publishes and stops submits its real PCM batch and skips the silence.
-Reset, unload and reload clear the presentation resampler and DC-blocker state
-plus the adapter accumulator, and a NULL `audio_batch_cb` is skipped without a
-failure or a single-sample fallback.
+The core's output-stage state is cleared by the machine reset that reset, unload
+and reload perform; the same lifecycle funnel clears the adapter accumulator
+(and a full reset also zeroes the interleaved scratch). The presentation holds
+no PCM, resampler or DC-blocker state. A NULL `audio_batch_cb` is skipped
+without a failure or a single-sample fallback.
 
 The audio lanes and their named controls are:
 
 | Lane | Proves |
 |---|---|
-| `libretro_audio_frame` | One batch per publishing call with the live reference's per-call count, none on the anchor call, `L == R`, exact parity with the SDL3 conversion and the independent mode-4 model, the scale literals and the 801.03 average. |
+| `libretro_audio_frame` | One batch per publishing call with the live reference's per-call count, none on the anchor call, `L == R`, exact parity with the native int16 accessor and the independent mode-4 model, and the 801.03 average. |
 | `libretro_audio_frame_duplicated_swap` | Named control: a channel-swapped stream is rejected. |
-| `libretro_audio_frame_wrong_scale` | Named control: a doubled scale is rejected. |
+| `libretro_audio_frame_wrong_scale` | Named control: a doubled sample scale is rejected. |
 | `libretro_audio_frame_dropped_sample` | Named control: a chunk-boundary sample loss is rejected. |
 | `libretro_audio_frame_duplicated_sample` | Named control: a chunk-boundary sample repeat is rejected. |
 | `libretro_audio_frame_state_reset` | Named control: a per-call filter reset is rejected. |
+| `libretro_audio_parity` | The real SDL3 host and the dlopened module produce sample-exact int16 PCM from the same authored frames; a mismatch names the first differing sample index and both values. |
+| `libretro_audio_parity_wrong_sample` | Named control: a one-sample perturbation is rejected with that same first-difference report. |
 | `libretro_audio_lifecycle` | Reset, unload and reload clear PCM state against fresh references; a stop submits exactly one 801-frame zero batch and nothing later. |
 | `libretro_audio_lifecycle_missing_stop_silence` | Named control: a stop with no silent batch is rejected. |
 | `libretro_audio_lifecycle_audio_after_stop` | Named control: a repeated silent batch after the stop is rejected. |
@@ -171,13 +175,35 @@ guest execution, clears RIOT RAM, the switch latches and the TIA registers, and
 retains the cartridge. The `libretro_input_contract` lane proves the seven
 controls end to end against a live reference.
 
+## Savestates
+
+`retro_serialize_size` returns 0 with no content loaded and exactly 561 bytes
+after a load. `retro_serialize` and `retro_unserialize` delegate to the native
+format-5 snapshot (`twx_machine_save_snapshot` / `twx_machine_restore_snapshot`),
+so the payload is the frozen native wire, including the Phase 39 output-stage
+state; there is no libretro-specific header, version or audio blob. A short
+buffer, a wrong-size payload, a malformed payload or an unsupported
+`RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT` (netplay rollback or unknown) is a
+bounded refusal that leaves the live machine and the caller buffer unchanged. A
+successful restore discards the per-call audio accumulator and marks the cached
+guest clock for re-anchor; the presentation is deliberately not reset. The
+one-line chunk fixed point is the run-ahead foundation: with the presentation
+phase invariant at each call boundary, the machine-only 561-byte payload is
+sufficient. The Linux lane proves the run-ahead model at depths 1-3 against a
+live uninterrupted reference, and each of the four broken-host controls carries
+the correct model as its positive sibling: omitted and stale restores and a
+one-call-late input must change the published frame and the 561-byte state,
+while the leaked-audio control builds the batch with the anchor call's PCM
+prepended and requires the lane's own audio comparison to reject it. The shipped
+`.info` advertises `savestate = "true"` and
+`savestate_features = "deterministic"`.
+
 ## Safe stubs
 
-Savestates are out of scope for this prerelease. `retro_serialize_size` returns
-0, `retro_serialize` and `retro_unserialize` return false, `retro_cheat_reset`
-and `retro_cheat_set` are no-ops, `retro_get_memory_data` returns `NULL` with
-size 0, `retro_load_game_special` returns false, and `retro_get_region` reports
-NTSC. These are asserted by the lifecycle harness, not left untested.
+`retro_cheat_reset` and `retro_cheat_set` are no-ops, `retro_get_memory_data`
+returns `NULL` with size 0, `retro_load_game_special` returns false, and
+`retro_get_region` reports NTSC. These are asserted by the lifecycle harness,
+not left untested.
 
 ## Sanitizer rule
 
@@ -202,7 +228,11 @@ The lane runs `ctest --verbose` so each passing lane's marker is visible. It
 covers the release artifact contract and its seven named negative controls, the
 real-dlopen lifecycle and its oracle control, the `twx_mapper` lanes and their
 three controls, the video and audio frame/lifecycle lanes with their named
-controls, the include-guard lanes, and the fail-closed Linux-only lane
+controls, the four savestate lanes (round-trip, refusal, context and
+preservation) over the native 561-byte format-5 snapshot, the three latency
+lanes (same-call, neutral and one-frame-late), the seven run-ahead lanes (depths
+1-3 plus the omitted-load, stale-load, late-input and leaked-audio broken-host
+controls), the include-guard lanes, and the fail-closed Linux-only lane
 inventory. The inventory passes only when every required Linux-only lane is
 registered exactly once and is neither disabled nor skipped.
 

@@ -48,6 +48,11 @@ These are automated harness results from the published prerelease, reported by
 the owner. They are owner-observed and do not establish physical playability,
 perceived audio or perceived pacing.
 
+Everything in this section and its subsections through the receipt detail is
+pre-Phase-38 history. It records the measured `v0.8.0-preview.1` behavior with
+the retired four-mode audio generator and its audio-domain stop. It is evidence
+about that build, not a statement of current core behavior.
+
 | Title | Mapper | Result | Control |
 |---|---|---|---|
 | Beamrider | `f8-8k` | Admitted; presentation refused on harness call 1 | Wrong-mapper control refused with a path-free size diagnostic |
@@ -76,13 +81,13 @@ Reset at calls 31-35 while the no-input control completes.
 | Ms. Pac-Man | call 277 (no input) | `pc=$F0D1`, `opcode=$85`, AUDIO/FETCH | `control=5`, `volume=0` |
 | Missile Command | call 32 after Reset | `pc=$F66A`, `opcode=$C9`, AUDIO/EXECUTE | `control=2`, `volume=0` |
 
-The two audio stops are unsupported AUDC modes **at volume 0**. The core's stop
-branch fires whenever the control is outside {0,1,4,8} even when the volume is
-zero (`src/tia.c:567-574`), while documented TIA behavior mutes at volume 0
-regardless of control. `AUDC0=$0D` is therefore not supported by this trace: the
-observed controls are 5 and 2, both silent. The owner approved the narrow
-`src/tia.c` change; it is applied and covered by a regression (see the audio-fix
-section below).
+The two audio stops are unsupported AUDC modes **at volume 0**. The then-current
+core's stop branch fired whenever the control was outside {0,1,4,8} even when
+the volume was zero (`src/tia.c:567-574` at that revision), while documented
+TIA behavior mutes at volume 0 regardless of control. `AUDC0=$0D` is therefore
+not supported by this trace: the observed controls are 5 and 2, both silent.
+The owner approved the narrow `src/tia.c` change; it was applied in that build
+and covered by a regression (see the audio-fix section below).
 
 Beamrider and Space Invaders stop because the guest produces no VSYNC within the
 228x320-clock bound; their diagnostics record no guest fault, so the cause is a
@@ -126,6 +131,21 @@ the key is collected, then press each direction and fire once. Report the
 recorded input state per call and whether the guest responded, plus any
 path-free RetroArch log line. That trace is the only remaining Deck-only item;
 everything else in this record is automated or derived.
+
+### Phase 41 Adventure handoff outcome
+
+The owner-supplied 4096-byte Adventure image was run under the `unbanked-4k`
+mapper. The outcome is `measured` (automated harness evidence): the image boots
+and runs to the run bound with no guest fault. The owner-observed pass remains
+pending.
+
+The baseline does not exercise the key pickup. The exact input schedule was not
+retained, so the key-pickup freeze is explicitly **deferred**.
+
+Next action: the owner supplies the input-recorder capture as a private
+`adventure` manifest, after which the run is repeated and the measured outcome
+replaces this deferral. The deferral reason is the observation of the scan, not
+a measured cause.
 
 ### Receipt detail and first-pass mapping
 
@@ -214,22 +234,23 @@ Physical playability and perceived audio or pacing remain unverified.
 - Basis: the canonical cartridge list records Ms. Pac-Man as 8K F8; loaded under
   the default `unbanked-4k` it is refused before the audio stop can be
   classified.
-- Supported AUDC controls: the core implements exactly four audio modes from
-  `src/tia.c` lines 17-20: `AUDIO_MODE_SILENT` (mode 0:), `AUDIO_MODE_POLY4`
-  (mode 1:), `AUDIO_MODE_PURE_TONE` (mode 4:) and `AUDIO_MODE_POLY9` (mode 8:).
-  Mode 0 is accepted only when the channel volume is 0. On the NTSC Color
-  profile the libretro adapter uses, modes 1 and 8 are accepted at any volume;
-  mode 4 is accepted on any profile (`src/tia.c:548`); the NTSC Color guard at `src/tia.c:555` applies to modes 1 and 8.
-- Stop condition before the fix: any control outside {0, 1, 4, 8}, and control
-  0 at a nonzero volume, latched `TWX_DIAG_DOMAIN_AUDIO` with
-  `TWX_STOP_UNSUPPORTED_EXECUTION` at the next 114-clock reference edge, even
-  when the volume was zero. That diverged from the Stella Programmer's Guide,
-  which states AUDV 0 mutes the channel regardless of AUDC.
-- Observed control: the private replay and the instrumented first fault pin the
-  Ms. Pac-Man stop to `control=5`, `volume=0` at `pc=$F0D1`, `opcode=$85`
-  (AUDIO/FETCH). `AUDC0=$0D` is retired; it is not what the guest wrote.
-- Fix: `src/tia.c:567-575` now gates the stop on a nonzero volume, so a zero volume mutes the channel regardless of control; unsupported nonzero-volume modes still stop. The Ms. Pac-Man replay then runs 400 calls without a stop. A regression
-  covers modes 5 and 2 at zero volume and mode 5 at nonzero volume.
+- Current AUDC behavior: both profiles run the documented 16-control TIA
+  audio generator in `src/tia.c`. Mode 0 is silent at any volume, and
+  zero volume mutes any mode. A legal AUDC value never stops execution.
+- Stop condition: the audio-domain stop is retired for every legal AUDC value
+  after Phase 38. The `unsupported_execution` reason remains reserved for CPU
+  faults, not for audio controls.
+- Observed control (pre-Phase-38 history): the private replay and the
+  instrumented first fault pin the Ms. Pac-Man stop to `control=5`,
+  `volume=0` at `pc=$F0D1`, `opcode=$85` (AUDIO/FETCH). `AUDC0=$0D` is
+  retired; it is not what the guest wrote.
+- History: the pre-Phase-38 core implemented only four audio modes and
+  latched `TWX_DIAG_DOMAIN_AUDIO` with a stop at the next 114-clock reference
+  edge for any other control. Its intermediate fix gated the stop on a nonzero
+  volume, so a zero volume muted the channel regardless of control while
+  unsupported nonzero-volume modes still stopped. The Ms. Pac-Man replay then
+  ran 400 calls without a stop. Phase 38 replaced that generator with the
+  documented 16-control model and retired the audio stop entirely.
 - Observability limit: the current libretro log exposes neither the audio domain
   nor the AUDC value, so the stop was pinned by the private instrumented replay
   above, not by the log. The adapter maps both `TWX_STOP_UNSUPPORTED_EXECUTION`
@@ -239,6 +260,31 @@ Physical playability and perceived audio or pacing remain unverified.
   only confirm the documented mode mapping.
 - Next actor: none for the classification; the retired `$0D` candidate is not
   part of the record.
+
+### Phase 41 automated Deck comparison
+
+An unattended Deck run of the published `v0.8.0-preview.1` artifact supplies the
+published side; the current tree supplies the other side. Both run the same
+stimulus under the `f8-8k` mapper on an 8192-byte image extent. The owner reports
+that the installed core matches the release pin and that the image matches the
+Phase 36 image.
+
+Evidence class: `measured (automated Deck harness evidence)`. The published-side
+numbers are deterministic instrumented counts from the pinned published artifact,
+not a human observation, so they are not `owner-observed`. The owner-observed
+pass remains pending, TITLE-04 is not marked fully satisfied, and this automated
+evidence does not establish physical playability or perceived audio. Where the
+earlier `v0.8.0-preview.1` harness section labels its results `owner-observed`,
+this record applies the stricter reading: an unattended automated run is
+`measured`, and `owner-observed` is reserved for a human observation. The earlier
+section is left unchanged.
+
+- Outcome: the published build stops with a guest stop, while the current tree
+  completes the run with no guest fault.
+- The per-call counts, boundaries, audio-batch counts, input schedule and
+  first-divergence call are retained in the private phase record and receipts,
+  outside this public record.
+- No manual replay of the published build was requested or performed.
 
 ## Missile Command
 
@@ -256,8 +302,8 @@ Physical playability and perceived audio or pacing remain unverified.
   768-824 mono samples per call. An audio defect is possible only if the owner
   observes a specific wrong or missing sound; no such observation exists yet.
 - Pacing hypothesis (hypothesis, derived): the frontend owns the 59.922743 fps
-  cadence, while each `retro_run` advances the guest in bounded 4096-clock
-  chunks with a 32-chunk outer bound (`hosts/libretro/video.h`). A pacing defect
+  cadence, while each `retro_run` advances the guest in bounded 228-clock
+  chunks with a 352-chunk outer bound (`hosts/libretro/video.h`). A pacing defect
   is possible only if the owner observes a specific cadence fault; wall-clock
   timing is never performance evidence, so no pacing fix is made.
 - Fix status: the zero-volume audio defect was measured and fixed (see the
@@ -281,11 +327,11 @@ counts, not wall-clock timings.
 |---|---|---|
 | Frame rate | `59.922743` fps | `hosts/libretro/libretro.c` (`av_info` timing) |
 | Sample rate | `48000` Hz | `hosts/libretro/libretro.c` (`av_info` timing) |
-| Advance chunk | `4096` color clocks | `hosts/libretro/video.h` (`TWX_LIBRETRO_CHUNK`) |
-| Outer chunk bound | `32` chunks | `hosts/libretro/video.h` (`TWX_LIBRETRO_MAX_CHUNKS`) |
-| Minimum per-call samples | `768` | `tests/libretro/audio_frame.c` (`TWX_MODEL_MIN_CALL`) |
-| Maximum per-call samples | `824` | `tests/libretro/audio_frame.c` (`TWX_MODEL_MAX_CALL`) |
-| Nominal mean per-call samples | `801.031314` | `tests/libretro/audio_frame.c` (`TWX_MODEL_NOMINAL_MEAN`) |
+| Advance chunk | `228` color clocks | `hosts/libretro/video.h` (`TWX_LIBRETRO_CHUNK`) |
+| Outer chunk bound | `352` chunks | `hosts/libretro/video.h` (`TWX_LIBRETRO_MAX_CHUNKS`) |
+| Minimum per-call samples | `768` | `tests/libretro/audio_frame.c` (`TWX_AUDIO_MIN_CALL`) |
+| Maximum per-call samples | `824` | `tests/libretro/audio_frame.c` (`TWX_AUDIO_MAX_CALL`) |
+| Nominal mean per-call samples | `801.031314` | `tests/libretro/audio_frame.c` (`TWX_AUDIO_NOMINAL_MEAN`) |
 | Derived frame duration | about `16.688` ms | `801.031314` samples at `48000` Hz |
 
 The measured frame duration is the deterministic `801.031314` samples per
@@ -293,6 +339,27 @@ publishing call at `48000` Hz, about `16.688` ms. It is a count derived from the
 harness constants, not a wall-clock measurement. The adapter does not
 self-pace, so wall-clock timing is never performance evidence: only these
 deterministic sample and clock counts may support a pacing claim.
+
+## Phase 41 title outcomes
+
+Every outcome below came from a private replay whose manifest and image stay
+private; this public record names only each title, its mapper token and its byte
+extent, with one outcome statement and its evidence class. No manifest, image
+digest, save or cartridge byte is published here.
+
+| Title | Mapper | Byte extent | Outcome | Evidence class |
+|---|---|---|---|---|
+| Beamrider | `f8-8k` | 8192-byte standard dump | Explicit limit: the private replay stops on the presentation bound before any completed frame with no guest fault, and the wait condition stays unidentified. | measured (private replay); the wait hypothesis is derived |
+| Space Invaders | `unbanked-4k` | 4096-byte standard dump | Explicit limit: the private replay stops on the presentation bound after a run of completed frames with no guest fault; a held Select extends the run, but a later no-sync wait stays unidentified. | measured (private replay); the wait hypothesis is derived |
+| Ms. Pac-Man | `f8-8k` | 8192-byte standard dump | Measured automated Deck comparison: the published build stops with a guest stop while the current tree completes the run with no guest fault. The owner-observed pass remains pending. | measured (automated Deck harness evidence); owner-observed pending |
+| Missile Command | `unbanked-4k` | 4096-byte standard dump | The private replay with the scripted Reset runs past the old control-12 stop with no diagnostics. The libretro-path control-12 proof is the current-tree `libretro_title_control_12` lane, not the published artifact. | measured (private replay and current-tree lane) |
+| Adventure | `unbanked-4k` | 4096-byte standard dump | Measured neutral baseline completes the run with no diagnostics. The key-pickup repro is explicitly deferred, with the input-recorder manifest named as the next action. | measured baseline; the repro is deferred |
+
+Beamrider, Space Invaders and Missile Command carry the TITLE-02 and TITLE-03
+evidence. The Ms. Pac-Man row is TITLE-04 automated evidence, not an
+owner-observed pass. Adventure records a measured baseline and an explicit
+deferral. No outcome here is a compatibility claim, and no commercial content is
+reproduced.
 
 ## Evidence limits
 
@@ -305,3 +372,9 @@ deterministic sample and clock counts may support a pacing claim.
 - No compatibility claim beyond these titles is made. No commercial content is
   committed or redistributed. The Linux x86_64 libretro lane is build and
   qualification evidence only, never performance evidence.
+- Phase 41 adds no compatibility claim: the per-title outcomes describe only the
+  five carried titles, and every private manifest and image stays local, outside
+  this record and outside the repository.
+- The Phase 41 core lanes and the libretro control lane are deterministic
+  harness evidence; the Linux x86_64 lane remains build and qualification
+  evidence only and is never performance evidence.

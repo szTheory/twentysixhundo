@@ -11,7 +11,25 @@ enum {
     TWX_TIA_REGISTER_COUNT = 64,
     TWX_COLOR_CLOCKS_PER_LINE = 228,
     TWX_HBLANK_COLOR_CLOCKS = 68,
-    TWX_MAX_ADVANCE_COLOR_CLOCKS = 65536
+    TWX_MAX_ADVANCE_COLOR_CLOCKS = 65536,
+    /* Exact-rational audio resampler denominator (528,000 per color clock).
+     * The format-5 resample_phase accumulator stays below this value. */
+    TWX_AUDIO_RESAMPLE_DENOMINATOR = 39375000,
+    /* Phase 39 output-stage constants. One authoritative definition site: the
+     * core and its tests read these here; no translation unit redefines them. */
+    TWX_AUDIO_RESAMPLE_STEP = 528000,
+    TWX_AUDIO_RESAMPLE_PHASES = 64,
+    TWX_AUDIO_RESAMPLE_TAPS = 16,
+    /* Q23 kernel/ring scale and the per-channel level gain. A push level is
+     * the sum of the two 4-bit TIA channel levels, so production passes 0..30;
+     * the internal clip-control lane drives the seam at 60. push() clamps
+     * above TWX_AUDIO_LEVEL_MAX so a future caller cannot overflow int64. */
+    TWX_AUDIO_Q23 = 8388608,
+    TWX_AUDIO_LEVEL_GAIN = 612,
+    TWX_AUDIO_LEVEL_MAX = 60,
+    /* Per-call PCM scratch capacity. ceil(65,536 * 528,000 / 39,375,000) is
+     * 879; 1,024 leaves margin and is asserted in src/audio_output.c. */
+    TWX_AUDIO_PCM_CAPACITY = 1024
 };
 
 /* Ownership canary for caller-supplied diagnostics storage. The core owns the
@@ -35,7 +53,11 @@ enum {
     TWX_SNAPSHOT_V4_HEADER_SIZE = 64,
     TWX_SNAPSHOT_V4_PAYLOAD_SIZE = 329,
     TWX_SNAPSHOT_V4_SIZE =
-        TWX_SNAPSHOT_V4_HEADER_SIZE + TWX_SNAPSHOT_V4_PAYLOAD_SIZE
+        TWX_SNAPSHOT_V4_HEADER_SIZE + TWX_SNAPSHOT_V4_PAYLOAD_SIZE,
+    TWX_SNAPSHOT_V5_HEADER_SIZE = 64,
+    TWX_SNAPSHOT_V5_PAYLOAD_SIZE = 497,
+    TWX_SNAPSHOT_V5_SIZE =
+        TWX_SNAPSHOT_V5_HEADER_SIZE + TWX_SNAPSHOT_V5_PAYLOAD_SIZE
 };
 _Static_assert(TWX_SNAPSHOT_V1_SIZE == 372,
                "snapshot format 1 extent is fixed at 372 bytes");
@@ -45,6 +67,8 @@ _Static_assert(TWX_SNAPSHOT_V3_SIZE == 386,
                "snapshot format 3 extent is fixed at 386 bytes");
 _Static_assert(TWX_SNAPSHOT_V4_SIZE == 393,
                "snapshot format 4 extent is fixed at 393 bytes");
+_Static_assert(TWX_SNAPSHOT_V5_SIZE == 561,
+               "snapshot format 5 extent is fixed at 561 bytes");
 
 typedef enum twx_cpu_stage {
     TWX_CPU_RESET,
@@ -68,6 +92,23 @@ typedef struct twx_bus_trace_record {
     bool write;
 } twx_bus_trace_record;
 
+/* Phase 41 opt-in PC ring bus trace. This is deliberately a separate switch
+ * and record from TWX_TEST_TRACE: the linear 4,096-entry test trace keeps its
+ * exact-count semantics and is never modified. The ring retains the newest
+ * TWX_PC_TRACE_CAPACITY accesses and returns them oldest-to-newest through the
+ * accessors. It is transient test state, never read by emulation logic and
+ * never serialized into the format-5 snapshot wire. */
+#define TWX_PC_TRACE_CAPACITY 8192u
+
+typedef struct twx_pc_trace_record {
+    uint64_t guest_color_clock;
+    uint16_t pc;
+    uint16_t address;
+    uint8_t value;
+    twx_bus_device device;
+    bool write;
+} twx_pc_trace_record;
+
 typedef struct twx_tia_audio_channel {
     uint8_t pending_control;
     uint8_t pending_frequency;
@@ -75,11 +116,50 @@ typedef struct twx_tia_audio_channel {
     uint8_t effective_control;
     uint8_t effective_frequency;
     uint8_t effective_volume;
+    /* Format-4 compatibility state. The documented generator no longer drives
+     * these; they stay at their reset seeds and are serialized unchanged. */
     uint8_t divider;
     uint16_t poly4_state;
     uint16_t poly9_state;
     bool waveform;
+    /* Format-5 documented TIA audio-generator state (Phase 38 populates).
+     * Whole-byte domains: 5-bit divider count and noise register, 4-bit pulse
+     * register, canonical boolean delay bits and the AUDC-selected latch.
+     *
+     * divider_count: 5-bit modulo-32 AUDF counter. Updated at phase A:
+     *   compare-first; clear on equality with effective_frequency, else
+     *   (divider_count + 1) & 31.
+     * noise_register: 5-bit poly5 register. Updated at an enabled phase B:
+     *   ((noise_register << 1) | noise_input) & 31, inputs read pre-shift.
+     * pulse_register: 4-bit poly4 register, output bit 3. Updated at an
+     *   enabled phase B: ((pulse_register << 1) | pulse_input) & 15 when
+     *   audc_latch is set; otherwise unchanged. Inputs read pre-shift.
+     * divider_preres: divider pre-reset latch. Updated at phase A to the
+     *   previous divider_res value (a one-A delay).
+     * divider_res: divider reset latch and the "following B is enabled" bit.
+     *   Updated at phase A to (divider_count == effective_frequency) using the
+     *   value before this A's increment.
+     * audc_latch: the AUDC-selected pulse gate D1(X). Updated at phase A from
+     *   the pre-shift noise/pulse registers and effective_control. */
+    uint8_t divider_count;
+    uint8_t noise_register;
+    uint8_t pulse_register;
+    uint8_t divider_preres;
+    uint8_t divider_res;
+    uint8_t audc_latch;
 } twx_tia_audio_channel;
+
+/* Format-5 core-owned presentation output-stage state (Phase 39 populates).
+ * Fixed width, integer only, pointer free: the wire encodes these members as
+ * named fields and the C struct's alignment padding is not part of the wire. */
+typedef struct twx_audio_output_state {
+    uint32_t resample_phase;
+    int64_t filter_history[16];
+    int64_t dc_previous_input;
+    int64_t dc_previous_output;
+    uint32_t preclamp_peak;
+    uint32_t preclamp_clip_count;
+} twx_audio_output_state;
 
 typedef struct twx_tia_player {
     uint8_t phase; /* 0..159 visible counter clocks, independent of capture */
@@ -138,6 +218,7 @@ typedef struct twx_snapshot_candidate {
     bool riot_timer_underflow_this_tick;
     uint8_t tia_registers[TWX_TIA_REGISTER_COUNT];
     twx_tia_audio_channel tia_audio_channels[2];
+    twx_audio_output_state audio_output;
     twx_tia_player tia_players[2];
     twx_tia_object tia_missiles[2];
     twx_tia_object tia_ball;
@@ -205,6 +286,11 @@ struct twx_machine {
     bool riot_timer_underflow_this_tick;
     uint8_t tia_registers[TWX_TIA_REGISTER_COUNT];
     twx_tia_audio_channel tia_audio_channels[2];
+    twx_audio_output_state audio_output;
+    /* Per-call PCM scratch produced by the most recent advance. It is never
+     * serialized; only the persistent audio_output words are wire state. */
+    size_t audio_pcm_count;
+    int16_t audio_pcm[TWX_AUDIO_PCM_CAPACITY];
     twx_tia_player tia_players[2];
     twx_tia_object tia_missiles[2];
     twx_tia_object tia_ball;
@@ -265,6 +351,13 @@ struct twx_machine {
     size_t test_trace_capacity;
     bool test_trace_overflow;
 #endif
+
+#ifdef TWX_ENABLE_PC_TRACE
+    twx_pc_trace_record pc_trace_records[TWX_PC_TRACE_CAPACITY];
+    size_t pc_trace_next;
+    size_t pc_trace_count;
+    uint64_t pc_trace_overwrites;
+#endif
 };
 
 void twx_cpu_restart(twx_machine *machine);
@@ -284,6 +377,15 @@ void twx_riot_tick(twx_machine *machine);
 void twx_riot_write(twx_machine *machine, uint16_t address, uint8_t value);
 uint8_t twx_riot_read(twx_machine *machine, uint16_t address);
 
+/* Phase 39 core output stage. push() advances the persistent resampler/blocker
+ * by one color clock and appends any emitted int16 to the per-call scratch;
+ * row() exposes the interpolated Q23 coefficient row for tests; kernel_data()
+ * returns the frozen 64x16 table in row-major canonical int32 order. */
+void twx_audio_output_push(twx_machine *machine, uint32_t level);
+void twx_audio_output_row(uint32_t phase,
+                          int32_t out[TWX_AUDIO_RESAMPLE_TAPS]);
+const int32_t *twx_audio_output_kernel_data(void);
+
 /* Seams reserved for the next facade/content extraction. */
 twx_status twx_cartridge_validate(twx_cartridge_id cartridge,
                                   const uint8_t *bytes,
@@ -298,7 +400,7 @@ void twx_sha256(const uint8_t *bytes, size_t size, uint8_t digest[32]);
 bool twx_cpu_snapshot_valid(const twx_cpu_snapshot *cpu,
                             bool unsupported_execution);
 bool twx_snapshot_encode(const twx_machine *machine,
-                         uint8_t out[TWX_SNAPSHOT_V4_SIZE]);
+                         uint8_t out[TWX_SNAPSHOT_V5_SIZE]);
 twx_snapshot_result twx_snapshot_decode(twx_machine *machine,
                                         const uint8_t *bytes,
                                         size_t size);
@@ -331,6 +433,15 @@ size_t twx_test_trace_count(const twx_machine *machine);
 bool twx_test_trace_get(const twx_machine *machine,
                         size_t index,
                         twx_bus_trace_record *record);
+#endif
+
+#ifdef TWX_ENABLE_PC_TRACE
+void twx_pc_trace_clear(twx_machine *machine);
+size_t twx_pc_trace_count(const twx_machine *machine);
+uint64_t twx_pc_trace_overwrites(const twx_machine *machine);
+bool twx_pc_trace_get(const twx_machine *machine,
+                      size_t index,
+                      twx_pc_trace_record *record);
 #endif
 
 #endif

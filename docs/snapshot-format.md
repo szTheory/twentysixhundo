@@ -1,8 +1,9 @@
 # Native snapshot format 1 (legacy)
 
 This page specifies the original format-1 wire record. The current API writes
-format 4 and still reads valid format-1, format-2, and format-3 records; see the
-[format-4 specification](snapshot-format-v4.md) for current saves.
+format 5 and still reads valid format-1, format-2, format-3, and format-4
+records; see the [format-5 specification](snapshot-format-v5.md) for current
+saves.
 
 Format 1 is a fixed-width, little-endian encoding of the mutable state of one
 loaded `twentysixhundo` machine. Its extent is exactly **372 bytes**: a 64-byte
@@ -162,7 +163,7 @@ The CPU stage wire values are `RESET=0`, `FETCH=1`, `EXECUTE=2`, and
 
 Validation applies to the complete candidate before any live state changes.
 The current decoder requires exactly one of the version/extent pairs
-`(1,372)`, `(2,374)`, `(3,386)` or `(4,393)`, then checks framing, known IDs,
+`(1,372)`, `(2,374)`, `(3,386)`, `(4,393)` or `(5,561)`, then checks framing, known IDs,
 the loaded identity tuple, canonical booleans, field domains, and source-backed
 cross-field relationships. Any refusal leaves the target machine unchanged.
 

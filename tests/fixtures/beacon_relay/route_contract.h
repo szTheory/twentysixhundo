@@ -42,9 +42,24 @@ enum {
     TWX_BEACON_CROP_CLOCK_LAST = 227,
     TWX_BEACON_CROP_ROW_FIRST = 38,
     TWX_BEACON_CROP_ROW_LAST = 229,
-    TWX_BEACON_AUDIO_DIVIDER_CC = 114,
+    TWX_BEACON_AUDIO_EPOCH_CC = 456,
     TWX_BEACON_AUDIO_WINDOW_ROW = 140,
     TWX_BEACON_AUDIO_WINDOW_CC = 456,
+    /* Documented 456-tick horizontal epoch: A at color clocks 0/72 and B at
+     * 32/144. The beacon kernel writes AUDC0=4 and AUDF0=0 every frame, so
+     * AUDF=0 matches at every A and every following B is enabled; mode 4 then
+     * shifts the pulse register at each B. The first AUDC0=4/AUDF0=0 writes
+     * complete on line 26 at h=33 (the kernel body runs on line 22 and the
+     * Logic call spans to line 25), so the first A latch is that line's h=72
+     * A, not the next line's h=0. From all ones the mode-4 output settles to
+     * high on the B144->B32 half of each line, so the high interval wraps the
+     * line boundary: [144,228) and [0,32). Lines 26-27 are the settling
+     * transient; the steady state is exact from line 28. The six-frame cue is
+     * zero until the first collection, far later, so no checked sample
+     * depends on the transient. */
+    TWX_BEACON_AUDIO_HIGH_START = 144,
+    TWX_BEACON_AUDIO_HIGH_END = 32,
+    TWX_BEACON_AUDIO_FIRST_HIGH_LINE = 28,
     TWX_BEACON_MAX_ROUTE_FRAMES = 80,
     TWX_BEACON_INPUT_LEFT = 1u << 0,
     TWX_BEACON_INPUT_RIGHT = 1u << 1,
@@ -158,7 +173,11 @@ typedef struct twx_beacon_audio_anchor {
 
 /* First collection: the cursor reaches F6 cell 3 or F4 cell 2.  Collection
  * advances to stage 2 while retaining that cursor; these are hand-derived
- * literals for the visible result, not values sampled from a guest. */
+ * literals for the visible result, not values sampled from a guest.  The
+ * audio anchors are the derived mode-4 transitions of the documented 456-tick
+ * schedule across the 456-sample window that starts at row 140 clock 68: the
+ * level is low at relative 0 (h68), rises at 76 (B144), falls at 192 (next
+ * B32), rises at 304 (next B144) and falls at 420 (next B32). */
 typedef struct twx_beacon_first_collection_anchor {
     uint8_t board_id;
     uint8_t mode;
@@ -170,7 +189,7 @@ typedef struct twx_beacon_first_collection_anchor {
     uint8_t pixel_count;
     struct { uint8_t x, y, color; } pixels[8];
     uint8_t audio_count;
-    twx_beacon_audio_anchor audio[6];
+    twx_beacon_audio_anchor audio[5];
 } twx_beacon_first_collection_anchor;
 
 #define TWX_BEACON_ROW140_START_CC \
@@ -184,22 +203,25 @@ static const twx_beacon_first_collection_anchor
          {{16 + 4 * 3, 80, 0x0F}, {96 + 4 * 3, 80, 0x0F},
           {16 + 4 * 1, 120, 0x2F}, {96 + 4 * 1, 120, 0x2F},
           {74, 35, 0x47}, {77, 35, 0x00}, {94, 34, 0x00}, {67, 55, 0x00}},
-         6, {{0, 0, 0}, {45, 0, 0}, {46, 8, 0},
-             {159, 8, 0}, {160, 0, 0}, {273, 0, 0}}},
+         5, {{0, 0, 0}, {76, 8, 0}, {192, 0, 0},
+             {304, 8, 0}, {420, 0, 0}}},
         {TWX_BEACON_BOARD_F4_32K, TWX_BEACON_MODE_ACTIVE, 2, 1, 1, 0x41, 6,
          8,
          {{16 + 4 * 2, 80, 0x0F}, {96 + 4 * 2, 80, 0x0F},
           {16 + 4 * 1, 120, 0x2F}, {96 + 4 * 1, 120, 0x2F},
           {74, 35, 0x47}, {77, 35, 0x00}, {94, 34, 0x00}, {51, 55, 0x00}},
-         6, {{0, 0, 0}, {45, 0, 0}, {46, 8, 0},
-             {159, 8, 0}, {160, 0, 0}, {273, 0, 0}}},
+         5, {{0, 0, 0}, {76, 8, 0}, {192, 0, 0},
+             {304, 8, 0}, {420, 0, 0}}},
 };
 
 _Static_assert(TWX_BEACON_CELL_COUNT == 7, "the route contract owns seven RAM cells");
 _Static_assert(TWX_BEACON_FRAME_CC ==
                    TWX_BEACON_LINES_PER_FRAME * TWX_BEACON_CLOCKS_PER_LINE,
                "NTSC Color frame shape is fixed");
-_Static_assert(TWX_BEACON_AUDIO_WINDOW_CC == 4 * TWX_BEACON_AUDIO_DIVIDER_CC,
-               "PCM capture spans four divider periods");
+_Static_assert(TWX_BEACON_AUDIO_WINDOW_CC == TWX_BEACON_AUDIO_EPOCH_CC,
+               "PCM capture spans one documented 456-tick horizontal epoch");
+_Static_assert(TWX_BEACON_AUDIO_HIGH_END <= TWX_BEACON_AUDIO_HIGH_START &&
+                   TWX_BEACON_AUDIO_HIGH_START <= TWX_BEACON_CLOCKS_PER_LINE,
+               "mode-4 high interval wraps the line boundary");
 
 #endif

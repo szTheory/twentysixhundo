@@ -58,9 +58,9 @@ if(NOT TWX_BOOT_A_SHA256 STREQUAL
   message(FATAL_ERROR "ORACLE_MISMATCH: generated fixture bytes differ from the admitted identities")
 endif()
 if(NOT TWX_AUDIO_A_SHA256 STREQUAL
-       "414e6e6017dc34a5cecb3ec8f0dc57fa3d6adaba13e729debedf3bacad3097dd" OR
+       "e56286f30b64a943619eab034c03972996ba810c41928ed8aebe5f310f821969" OR
    NOT TWX_AUDIO_VARIANT_A_SHA256 STREQUAL
-       "eef326e832ca7486b23d070954d1a5bafc2adb2ea9c220af34c455867cce7eb2")
+       "e8cff42e5f55b2cafc63ad3785dab6395c8fbfb3198868d13f2b9183a38d5ea3")
   message(FATAL_ERROR "ORACLE_MISMATCH: audio fixture bytes differ from the admitted identities")
 endif()
 

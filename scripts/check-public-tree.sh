@@ -35,6 +35,19 @@ if git rev-parse --verify HEAD >/dev/null 2>&1; then
     fi
 fi
 
+# 4. No tracked public file may carry a real absolute home path or a private
+#    workspace locator. The gate regexes and negative-control fixtures use the
+#    literal `/Users/example/...` and the bare pattern `/Users/`, which are not
+#    real paths; anything else is a leak. `git grep` scans the tracked content,
+#    so a new file carrying a path fails here without needing a build.
+path_hits=$(git grep -nE '/Users/[A-Za-z0-9._-]+/|/home/[A-Za-z0-9._-]+/|[A-Za-z]:\\\\?Users\\\\?[A-Za-z0-9._-]+|private-playtests|steam-deck' \
+    -- . ':!.planning' ':!scripts/check-public-tree.sh' 2>/dev/null | grep -v '/Users/example/' || true)
+if [ -n "$path_hits" ]; then
+    echo "error: a tracked public file carries an absolute home or private path:" >&2
+    printf '%s\n' "$path_hits" | head -20 >&2
+    fail=1
+fi
+
 if [ "$fail" -ne 0 ]; then
     exit 1
 fi

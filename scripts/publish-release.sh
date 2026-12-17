@@ -3,6 +3,7 @@
 #
 # Usage:
 #   scripts/publish-release.sh v0.8.0-preview.1
+#   scripts/publish-release.sh --snapshot-only
 #
 # The working repository keeps the full local history, including the era when
 # planning records were still in the public tree. The public repository must not
@@ -10,17 +11,34 @@
 # tested HEAD on top of the public branch, tags it, and pushes both. The tag
 # triggers the release workflow.
 #
+# --snapshot-only pushes the snapshot commit and stops: no tag, no release. Use
+# it to land changes that must exist on the public branch before a release,
+# such as CI configuration. It is the same sanitized tree, so it is safe to run
+# more than once; each run adds one fast-forward snapshot commit.
+#
 # One directory, one command. No mirror checkout.
 set -eu
 
-version=${1:?usage: $0 <version>}
+snapshot_only=0
+if [ "${1:-}" = "--snapshot-only" ]; then
+    snapshot_only=1
+    shift
+fi
+
+if [ "$snapshot_only" -eq 1 ]; then
+    version="snapshot"
+else
+    version=${1:?usage: $0 <version> | --snapshot-only}
+fi
 remote=${TWX_PUBLIC_REMOTE:-public}
 branch=${TWX_PUBLIC_BRANCH:-main}
 
-case "$version" in
-    v*) ;;
-    *) echo "publish-release: version must start with 'v': $version" >&2; exit 2 ;;
-esac
+if [ "$snapshot_only" -eq 0 ]; then
+    case "$version" in
+        v*) ;;
+        *) echo "publish-release: version must start with 'v': $version" >&2; exit 2 ;;
+    esac
+fi
 
 git rev-parse --verify "HEAD^{commit}" >/dev/null
 # Fetch the base unconditionally so the snapshot commit is built on the current
@@ -39,14 +57,25 @@ tree=$(GIT_INDEX_FILE=$index git write-tree)
 
 base=$(git rev-parse "$remote/$branch")
 subject=$(git log -1 --format=%s HEAD)
-commit=$(printf 'Sync through release %s\n\nSource: %s %s\n' \
-    "$version" "$(git rev-parse --short=12 HEAD)" "$subject" |
-    git commit-tree "$tree" -p "$base")
+if [ "$snapshot_only" -eq 1 ]; then
+    commit=$(printf 'Sync snapshot %s\n\nSource: %s %s\n' \
+        "$(date -u +%Y-%m-%d)" "$(git rev-parse --short=12 HEAD)" "$subject" |
+        git commit-tree "$tree" -p "$base")
+else
+    commit=$(printf 'Sync through release %s\n\nSource: %s %s\n' \
+        "$version" "$(git rev-parse --short=12 HEAD)" "$subject" |
+        git commit-tree "$tree" -p "$base")
+fi
 
 # Push the snapshot commit first. The base was fetched above and the commit is
 # built on it, so this is a fast-forward; if it still fails (branch protection,
 # or a concurrent advance), a previously published tag is left intact.
 git push "$remote" "$commit:refs/heads/$branch" || exit 1
+
+if [ "$snapshot_only" -eq 1 ]; then
+    echo "published snapshot: $commit (no tag, no release)"
+    exit 0
+fi
 
 # The commit is now confirmed on the branch, so replacing the tag cannot strand
 # a prior release. A failed workflow leaves the tag behind with no release;

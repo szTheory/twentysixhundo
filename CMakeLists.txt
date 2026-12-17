@@ -8,6 +8,14 @@ option(TWX_ENABLE_SANITIZERS
   "Build the core and test executables with AddressSanitizer and UBSan"
   OFF
 )
+option(TWX_ENABLE_PC_TRACE
+  "Build the core PC ring bus trace into the production library"
+  OFF
+)
+option(TWX_BUILD_TITLE_REPLAY_HARNESS
+  "Build the out-of-band private title replay harness"
+  OFF
+)
 set(TWX_SANITIZER_COMPILE_OPTIONS "")
 set(TWX_SANITIZER_LINK_OPTIONS "")
 if(TWX_ENABLE_SANITIZERS)
@@ -42,6 +50,7 @@ set(TWX_CORE_SOURCES
   src/bus.c
   src/tia.c
   src/riot.c
+  src/audio_output.c
   src/snapshot.c
   src/diagnostics.c
 )
@@ -63,6 +72,9 @@ if(TWX_ENABLE_SANITIZERS)
   target_compile_options(twentysixhundo PRIVATE
     ${TWX_SANITIZER_COMPILE_OPTIONS})
 endif()
+if(TWX_ENABLE_PC_TRACE)
+  target_compile_definitions(twentysixhundo PRIVATE TWX_ENABLE_PC_TRACE=1)
+endif()
 
 if(BUILD_TESTING)
   add_library(twx_test_core STATIC ${TWX_CORE_SOURCES})
@@ -76,6 +88,25 @@ if(BUILD_TESTING)
       ${TWX_SANITIZER_COMPILE_OPTIONS})
   endif()
   set_target_properties(twx_test_core PROPERTIES
+    C_STANDARD 17
+    C_STANDARD_REQUIRED YES
+    C_EXTENSIONS NO
+  )
+
+  # Phase 41 opt-in PC ring trace. A separate library so the shared
+  # twx_test_core keeps its TWX_TEST_TRACE definitions byte-for-byte and the
+  # ring never enters the linear test trace.
+  add_library(twx_title_core STATIC ${TWX_CORE_SOURCES})
+  target_include_directories(twx_title_core PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+  )
+  target_compile_definitions(twx_title_core PRIVATE TWX_ENABLE_PC_TRACE=1)
+  if(TWX_ENABLE_SANITIZERS)
+    target_compile_options(twx_title_core PRIVATE
+      ${TWX_SANITIZER_COMPILE_OPTIONS})
+  endif()
+  set_target_properties(twx_title_core PROPERTIES
     C_STANDARD 17
     C_STANDARD_REQUIRED YES
     C_EXTENSIONS NO

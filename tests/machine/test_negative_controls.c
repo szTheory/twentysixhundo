@@ -1,5 +1,6 @@
 #include "twentysixhundo/twentysixhundo.h"
 #include "diagnostic_expectations.h"
+#include "audio_probe_expectations.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -256,22 +257,25 @@ static bool test_missing_capture_refusal_preserves_state(
 static bool test_wrong_audio_expectation(void)
 {
     uint8_t image[TWX_DIAG_FIXTURE_SIZE];
-    twx_av_sample samples[180u];
+    twx_av_sample *samples = NULL;
     twx_machine *machine = NULL;
     twx_advance_result result;
     const twx_input input = {0};
-    twx_output_buffers output = {
-        samples, 180u, (uint32_t)TWX_CAPTURE_AUDIO
-    };
+    twx_output_buffers output;
+    const size_t captured = (size_t)TWX_AUDIO_PROBE_FIRST_HIGH + 1u;
+    const size_t retired_edge = 114u;
+    const uint8_t independently_expected = 14u;
     size_t index = 0u;
     uint16_t loop_address;
-    const uint8_t independently_expected = 14u;
-    bool ok;
+    bool ok = false;
 
     /* Source-authored guest timing: reset takes seven CPU cycles; the three
-     * immediate store sequences make AUDC/AUDF/AUDV effective at reference
-     * edge 114. Sampling occurs before the tick, so the first high sample is
-     * 115. This is the selected model schedule, not hardware qualification. */
+     * immediate store sequences complete at clocks 36, 51 and 66, before the
+     * first processed A at clock 72. Under the documented 456-tick schedule
+     * the first high is sample 14,624 and the retired 114-clock index is
+     * silent. The capture must reach the anchor, so the buffer and budget are
+     * TWX_AUDIO_PROBE_FIRST_HIGH + 1 samples/clocks. This is the documented
+     * model schedule, not hardware qualification. */
     memset(image, 0xeau, sizeof(image));
     image[index++] = 0xa9u; image[index++] = 0x04u; /* LDA #4 */
     image[index++] = 0x85u; image[index++] = 0x15u; /* STA AUDC0 */
@@ -286,45 +290,64 @@ static bool test_wrong_audio_expectation(void)
     image[0xffcu] = 0x00u;
     image[0xffdu] = 0xf0u;
 
+    samples = (twx_av_sample *)malloc(captured * sizeof(*samples));
+    if (samples == NULL) {
+        return false;
+    }
+    output = (twx_output_buffers){samples, captured,
+                                  (uint32_t)TWX_CAPTURE_AUDIO};
     ok = begin_machine(&machine, image) &&
-         twx_machine_advance(machine, &input, 180u, &output, &result) ==
+         twx_machine_advance(machine, &input, captured, &output, &result) ==
              TWX_OK &&
-         result.requested_color_clocks == 180u &&
-         result.consumed_color_clocks == 180u &&
-         result.guest_color_clock_after == 180u &&
+         result.requested_color_clocks == captured &&
+         result.consumed_color_clocks == captured &&
+         result.guest_color_clock_after == captured &&
          result.stop_reason == TWX_STOP_BUDGET_EXHAUSTED &&
          result.valid_channels == (uint32_t)TWX_CAPTURE_AUDIO &&
-         result.samples_written == 180u &&
-         samples[115u].audio_channel_0 == 15u &&
-         samples[115u].audio_channel_1 == 0u &&
-         samples[115u].audio_channel_0 != independently_expected;
+         result.samples_written == captured &&
+         samples[TWX_AUDIO_PROBE_FIRST_HIGH].audio_channel_0 == 15u &&
+         samples[TWX_AUDIO_PROBE_FIRST_HIGH - 1u].audio_channel_0 == 0u &&
+         samples[retired_edge].audio_channel_0 == 0u &&
+         samples[TWX_AUDIO_PROBE_FIRST_HIGH].audio_channel_0 !=
+             independently_expected;
     twx_machine_destroy(machine);
+    free(samples);
     if (ok) {
-        (void)printf("ORACLE_MISMATCH: wrong audio expectation at sample 115; expected %u, observed 15\n",
-                     (unsigned int)independently_expected);
+        (void)printf("ORACLE_MISMATCH: wrong audio expectation at sample %u; "
+                     "expected %u, observed 15, retired index %u is 0\n",
+                     (unsigned int)TWX_AUDIO_PROBE_FIRST_HIGH,
+                     (unsigned int)independently_expected,
+                     (unsigned int)retired_edge);
     }
     return ok;
 }
 
-static bool test_unsupported_audio_prefix(void)
+static bool test_audio_stop_retired(void)
 {
+    enum { AUDIO_RETIRED_CLOCKS = 3000u };
     uint8_t image[TWX_DIAG_FIXTURE_SIZE];
-    twx_av_sample samples[228u];
+    twx_av_sample samples[AUDIO_RETIRED_CLOCKS + 1u];
+    twx_diagnostic_event events[8u];
+    twx_diagnostics ring;
     twx_machine *machine = NULL;
     twx_advance_result result;
     const twx_input input = {0};
     twx_output_buffers output = {
-        samples, 228u, (uint32_t)TWX_CAPTURE_AUDIO
+        samples, AUDIO_RETIRED_CLOCKS, (uint32_t)TWX_CAPTURE_AUDIO
     };
     size_t index = 0u;
     uint16_t loop_address;
     bool ok;
 
+    /* A legal AUDC=2 guest at nonzero volume must run to its budget. The
+     * retired audio-domain stop used to end this guest at the next reference
+     * edge with a diagnostics event; the extra sentinel slot proves no sample
+     * is written beyond the consumed prefix. */
     memset(image, 0xeau, sizeof(image));
-    image[index++] = 0xa9u; image[index++] = 0x01u; /* Unsupported AUDC. */
-    image[index++] = 0x85u; image[index++] = 0x15u;
-    image[index++] = 0xa9u; image[index++] = 0x08u; /* Nonzero AUDV0. */
-    image[index++] = 0x85u; image[index++] = 0x19u;
+    image[index++] = 0xa9u; image[index++] = 0x02u; /* LDA #2 legal AUDC */
+    image[index++] = 0x85u; image[index++] = 0x15u; /* STA AUDC0 */
+    image[index++] = 0xa9u; image[index++] = 0x01u; /* LDA #1 nonzero AUDV */
+    image[index++] = 0x85u; image[index++] = 0x19u; /* STA AUDV0 */
     loop_address = (uint16_t)(0xf000u + index);
     image[index++] = 0x4cu;
     image[index++] = (uint8_t)(loop_address & 0xffu);
@@ -333,17 +356,80 @@ static bool test_unsupported_audio_prefix(void)
     image[0xffdu] = 0xf0u;
     memset(samples, 0xa5, sizeof(samples));
 
-    ok = begin_machine(&machine, image) &&
-         twx_machine_advance(machine, &input, 228u, &output, &result) ==
-             TWX_OK &&
-         result.requested_color_clocks == 228u &&
-         result.consumed_color_clocks == 114u &&
-         result.guest_color_clock_after == 114u &&
-         result.stop_reason == TWX_STOP_UNSUPPORTED_EXECUTION &&
-         result.valid_channels == (uint32_t)TWX_CAPTURE_AUDIO &&
-         result.samples_written == 114u &&
-         samples[113u].audio_channel_0 == 0u &&
-         samples[114u].audio_channel_0 == 0xa5u;
+    ok = twx_diagnostics_init(&ring, events,
+                              sizeof(events) / sizeof(events[0])) == TWX_OK &&
+         begin_machine(&machine, image);
+    if (ok) {
+        twx_machine_set_diagnostics(machine, &ring);
+        ok = twx_machine_advance(machine, &input, AUDIO_RETIRED_CLOCKS,
+                                 &output, &result) == TWX_OK &&
+             result.requested_color_clocks == AUDIO_RETIRED_CLOCKS &&
+             result.consumed_color_clocks == AUDIO_RETIRED_CLOCKS &&
+             result.guest_color_clock_after == AUDIO_RETIRED_CLOCKS &&
+             result.stop_reason == TWX_STOP_BUDGET_EXHAUSTED &&
+             result.valid_channels == (uint32_t)TWX_CAPTURE_AUDIO &&
+             result.samples_written == AUDIO_RETIRED_CLOCKS &&
+             twx_diagnostics_sequence(&ring) == 0u &&
+             twx_diagnostics_count(&ring) == 0u &&
+             samples[AUDIO_RETIRED_CLOCKS].audio_channel_0 == 0xa5u;
+    }
+    twx_machine_destroy(machine);
+    return ok;
+}
+
+static bool test_audio_control_12_retired(void)
+{
+    enum { AUDIO_CONTROL_12_CLOCKS = 3000u };
+    uint8_t image[TWX_DIAG_FIXTURE_SIZE];
+    twx_av_sample samples[AUDIO_CONTROL_12_CLOCKS + 1u];
+    twx_diagnostic_event events[8u];
+    twx_diagnostics ring;
+    twx_machine *machine = NULL;
+    twx_advance_result result;
+    const twx_input input = {0};
+    twx_output_buffers output = {
+        samples, AUDIO_CONTROL_12_CLOCKS, (uint32_t)TWX_CAPTURE_AUDIO
+    };
+    size_t index = 0u;
+    uint16_t loop_address;
+    bool ok;
+
+    /* Control 12 is AUDC 0xC at volume 8, not a controller button. Phase 38
+     * retired the audio-domain stop; this seeded guest is the shape that used
+     * to end at the next reference edge with a diagnostics event, so reaching
+     * the budget with an empty ring proves the stop cannot silently recur.
+     * The extra sentinel slot proves no sample is written past the consumed
+     * prefix. */
+    memset(image, 0xeau, sizeof(image));
+    image[index++] = 0xa9u; image[index++] = 0x0cu; /* LDA #$0C control 12 */
+    image[index++] = 0x85u; image[index++] = 0x15u; /* STA AUDC0 */
+    image[index++] = 0xa9u; image[index++] = 0x08u; /* LDA #8 volume 8 */
+    image[index++] = 0x85u; image[index++] = 0x19u; /* STA AUDV0 */
+    loop_address = (uint16_t)(0xf000u + index);
+    image[index++] = 0x4cu;
+    image[index++] = (uint8_t)(loop_address & 0xffu);
+    image[index++] = (uint8_t)(loop_address >> 8);
+    image[0xffcu] = 0x00u;
+    image[0xffdu] = 0xf0u;
+    memset(samples, 0xa5, sizeof(samples));
+
+    ok = twx_diagnostics_init(&ring, events,
+                              sizeof(events) / sizeof(events[0])) == TWX_OK &&
+         begin_machine(&machine, image);
+    if (ok) {
+        twx_machine_set_diagnostics(machine, &ring);
+        ok = twx_machine_advance(machine, &input, AUDIO_CONTROL_12_CLOCKS,
+                                 &output, &result) == TWX_OK &&
+             result.requested_color_clocks == AUDIO_CONTROL_12_CLOCKS &&
+             result.consumed_color_clocks == AUDIO_CONTROL_12_CLOCKS &&
+             result.guest_color_clock_after == AUDIO_CONTROL_12_CLOCKS &&
+             result.stop_reason == TWX_STOP_BUDGET_EXHAUSTED &&
+             result.valid_channels == (uint32_t)TWX_CAPTURE_AUDIO &&
+             result.samples_written == AUDIO_CONTROL_12_CLOCKS &&
+             twx_diagnostics_sequence(&ring) == 0u &&
+             twx_diagnostics_count(&ring) == 0u &&
+             samples[AUDIO_CONTROL_12_CLOCKS].audio_channel_0 == 0xa5u;
+    }
     twx_machine_destroy(machine);
     return ok;
 }
@@ -396,6 +482,22 @@ static int run_named_control(const char *name, const char *image_path)
     if (strcmp(name, "wrong-audio") == 0) {
         return test_wrong_audio_expectation() ? 3 : 44;
     }
+    if (strcmp(name, "audio-stop-retired") == 0) {
+        if (test_audio_stop_retired()) {
+            (void)puts("AUDIO_STOP_RETIRED: legal AUDC=2 guest reached its "
+                       "3000-clock budget with zero diagnostics events");
+            return 7;
+        }
+        return 44;
+    }
+    if (strcmp(name, "title-audio-control-12") == 0) {
+        if (test_audio_control_12_retired()) {
+            (void)puts("TITLE_AUDIO_CONTROL_12_RETIRED: AUDC=0x0C volume=8 "
+                       "reached its 3000-clock budget with zero diagnostics events");
+            return 9;
+        }
+        return 44;
+    }
     if (image_path == NULL || !load_image(image_path, image)) {
         (void)puts("HARNESS_FAILURE: control fixture could not be loaded");
         return 2;
@@ -445,13 +547,6 @@ static int run_named_control(const char *name, const char *image_path)
         if (test_unsupported_instruction_stops_truthfully(image)) {
             (void)puts("GUEST_UNSUPPORTED_OPCODE: explicit stopped prefix");
             return 6;
-        }
-        return 44;
-    }
-    if (strcmp(name, "unsupported-audio") == 0) {
-        if (test_unsupported_audio_prefix()) {
-            (void)puts("GUEST_UNSUPPORTED_AUDIO: stop at next reference edge with a 114-sample prefix");
-            return 7;
         }
         return 44;
     }

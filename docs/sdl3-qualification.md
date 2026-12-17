@@ -23,18 +23,21 @@ cmake -DTWX_DASM_ARCHIVE=build/inputs/dasm-v2.20.18.tar.gz \
   -DTWX_ENABLE_SDL3_HOST=ON -P scripts/qualify.cmake
 ```
 
-Full mode requires installed SDL3 CONFIG discovery and all 186 required core lanes
+Full mode requires installed SDL3 CONFIG discovery and all 201 required core lanes
 plus 131 installed consumer and host lanes: 102 installed consumer lanes and
 29 SDL3 host lanes. That inventory is 172 pre-Phase-26 core lanes plus 10 Phase 26
-core lanes plus 4 Phase 30 core lanes, 102 installed consumer lanes unchanged,
-and 28 pre-Phase-26 SDL3 host lanes plus one Phase 26 host lane. Only this route emits `FULL_HOST_CHECK_PASSED`. The paired driver
+core lanes plus 4 Phase 30 core lanes plus 4 Phase 38 core lanes
+(`tia_audio_model_freeze`, `tia_audio_model`, `tia_audio_model_controls`,
+`tia_audio_model_independence`) plus 8 Phase 39 core lanes plus 3 Phase 41 core
+lanes, 102 installed consumer lanes unchanged, and 28 pre-Phase-26 SDL3 host
+lanes plus one Phase 26 host lane. The required libretro inventory is 101 lanes. Only this route emits `FULL_HOST_CHECK_PASSED`. The paired driver
 requires that completion marker independently in fresh regular and ASan+UBSan
 runs and retains both transcripts under
 `build/qualification-<run-id>/{regular.log,asan-ubsan.log}`. Every mode uses one
 pinned tool provision, one admitted baseline/scenario set, one core build and
 one relocated external consumer build. It never installs or downloads SDL.
 
-Omitting the flag, or explicitly passing `OFF`, retains the SDL-free 186 core
+Omitting the flag, or explicitly passing `OFF`, retains the SDL-free 201 core
 and 102 consumer headless check and its `CHECK PASSED` marker. `ON` and `OFF` are the only
 accepted spellings. Full mode rejects focused, documentation, control and
 performance-handoff selectors; paired qualification owns both sanitizer modes.
@@ -56,7 +59,7 @@ load-insensitive.
 | `installed_sdl3_state_files` | Current-format bounded state admission and transactional write failures; interleaved replacement publishes complete snapshots. The 2026-12-04 historical receipt covered format-1 372-byte states |
 | `installed_sdl3_controls` | Guest snapshots, repeats, pause/focus/fresh presses, guest switches versus native lifecycle |
 | `installed_sdl3_events` | Zero initialization/window attempts before validation, positive startup spy control, exact bounded borrowed-drop/init recovery, pushed-event failures, bounded drain and partial cleanup; refused F7 preserves the current machine/session and continued guest execution |
-| `installed_sdl3_pcm` | Independent rational integration/count/filter/mix, literal intervals, split continuity and wrong-result controls |
+| `installed_sdl3_pcm` | The core int16 accessor count and exact `sample / 32768.0f` scale, the first nonzero window, split continuity, short-output refusal and the rate/mix/sample/missing wrong-result controls. Phase 39 removed the host-side float filter; the presentation module is video-only |
 | `installed_sdl3_pacing` | Integer entitlement/debt, reversal/overflow, four bounded chunks, event/sleep and truthful stop prefixes |
 | `installed_sdl3_audio_queue` | Exact 19200-byte cap ±1, fake queue failures, real dummy copied submission, clear and teardown |
 | `installed_sdl3_perf_controls` | Six short board/score/RNG/progress/pixel/audio wrong-expectation cases plus exact snapshot-report parsing controls; no sustained timing |
@@ -97,16 +100,26 @@ computer. Queue bytes describe stream input, never device latency.
 
 | Field | Observed value |
 |---|---|
-| Run token and UTC date | `2892550bc95af3a168e47cd4`; 2026-12-11 |
-| Source identity | Base `ed6912fb2e11365ee434a713a4d0c0eeb045fbbb`; source tree SHA-256 `f80896372e6e5fbaaad9da7dd06b1f9392f4296c24f97365514a21d9fc74efda`, identical in both transcripts |
+| Run token and UTC date | `728e0ae234dfa0c70bb81164`; 2026-12-16 |
+| Source identity | Base `e4af973cbedc3284863ad6a6c679049fbd7202c8`; source tree SHA-256 `36045595af603edfdd5673d6c6078109d84178e2c989f615cc6c6a589c3e6cf3`, identical in both transcripts |
 | Target and toolchain | Darwin/arm64; CMake/CTest 4.4.3; AppleClang 21.0.0.21000101; Unix Makefiles, Release, C17; SDL SDK/runtime 3.4.22 |
 | Automated SDL output | `SDL_VIDEO_DRIVER=dummy`, `SDL_AUDIO_DRIVER=dummy`; `SDL3_DUMMY_READY` reported hidden software rendering |
-| Required inventory | 186/186 core and 131/131 installed consumer/host lanes per mode (102 consumer and 29 SDL3 host lanes) |
+| Required inventory | 201/201 core and 131/131 installed consumer/host lanes per mode (102 consumer and 29 SDL3 host lanes) plus 101/101 libretro lanes. This Darwin run does not build the Linux libretro module; the libretro count is the live fail-closed inventory and the two Phase 39 parity lanes are measured in the pinned Linux lane |
 | Beacon routes | F6: 49 frames, 4 stages, 6 pictures, 5 cue samples; F4: 75 frames, 8 stages, 10 pictures, 5 cue samples; both receipts include `boundary_controls=pass` |
-| Regular | `FULL_HOST_CHECK_PASSED`; core CTest 5.55 s, consumer/host CTest 10.82 s, external build 9.21426 s, complete mode 38.004 s |
-| ASan + UBSan | `FULL_HOST_CHECK_PASSED`; core CTest 27.08 s, consumer/host CTest 32.65 s, external build 13.8062 s, complete mode 88.6528 s; no sanitizer finding |
+| Regular | `FULL_HOST_CHECK_PASSED`; core CTest 5.60 s, consumer/host CTest 10.88 s, external build 8.6245 s, complete mode 36.5755 s |
+| ASan + UBSan | `FULL_HOST_CHECK_PASSED`; core CTest 21.18 s, consumer/host CTest 28.06 s, external build 11.9381 s, complete mode 75.4873 s; no sanitizer finding |
 | Paired completion | The outer driver printed `QUALIFICATION_PASSED: regular and ASan+UBSan canonical runs` and exited 0; both modes stayed within the 180-second cap. That driver output and exit status were observed at the terminal, not written to the retained per-mode transcripts, whose last check line is `FULL_HOST_CHECK_PASSED` |
-| Retained transcripts | `build/qualification-2892550bc95af3a168e47cd4/regular.log` and `build/qualification-2892550bc95af3a168e47cd4/asan-ubsan.log` |
+| Retained transcripts | `build/qualification-728e0ae234dfa0c70bb81164/regular.log` and `build/qualification-728e0ae234dfa0c70bb81164/asan-ubsan.log` |
+
+The `7c193be5a23e98e5a4170f90` pair of 2026-12-16 remains historical: it
+recorded 190/190 core and 131/131 installed consumer/host lanes at base commit
+`77264c5a9dcf6c0bb6e8b1cfd380dafd6618a800`, before the eight Phase 39 core
+lanes were added; those counts remain that run's observation.
+
+The `2892550bc95af3a168e47cd4` pair of 2026-12-11 remains historical: it
+recorded 186/186 core and 131/131 installed consumer/host lanes at base commit
+`ed6912fb2e11365ee434a713a4d0c0eeb045fbbb`, before the four Phase 38 core lanes
+were added; those counts remain that run's observation.
 
 The `1337e84033d03aae7e56b4aa` pair of 2026-12-10 remains historical: it
 recorded 172/129 core and installed lanes (102 consumer and 27 SDL3 host) with
@@ -125,8 +138,14 @@ lanes) and the nine Phase 24 installed lanes; its 149/120 counts remain that
 run's observation. The 2026-12-10 pair predates the Phase 25 owner-launch host
 lane and the Phase 26 diagnostics lanes; its 172/129 counts remain that run's
 observation (102 consumer and 27 SDL3 host). The exact current
-inventory is 186 required core lanes and 131 installed consumer and host lanes
-(102 consumer and 29 SDL3 host).
+inventory is 201 required core lanes and 131 installed consumer and host lanes
+(102 consumer and 29 SDL3 host), with 101 required libretro lanes. The eight
+Phase 39 core lanes are the six stage/accessor lanes and the two spectral
+acceptance lanes; the two Phase 39 libretro lanes are the combined parity lane
+and its wrong-sample control. The three Phase 41 core lanes are the PC ring
+trace, the silent-loop classifier and the replay-manifest reader; the two
+Phase 41 libretro lanes are the control-12 proof and the triage content-byte
+control.
 
 Both transcripts include the Beacon model and F6/F4 core routes, installed
 native routes and mutation controls, the Phase 24 object-probe consumer and SDL3
@@ -153,7 +172,7 @@ skip-restore control, transactional state-file failures and F7 session
 preservation. The existing `installed_sdl3_perf_controls` lane also checked the
 historical snapshot report parser: one anchored report line had to contain the
 unique `status=PASS` and an exact format-1 372-byte size field. Six malformed
-report shapes were rejected. The current lane uses 393 bytes. Regular and ASan+UBSan canonical runs took 26.08 s and
+report shapes were rejected. The current lane uses 561 bytes. Regular and ASan+UBSan canonical runs took 26.08 s and
 54.92 s, inside the 180-second bound, with `FULL_HOST_CHECK_PASSED` in both and
 no sanitizer finding. Toolchain, whole-route and added-lane costs are in the
 [qualification record](qualification.md). The [snapshot API guide](native-api.md),

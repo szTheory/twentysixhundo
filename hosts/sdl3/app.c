@@ -56,7 +56,7 @@ bool twx_app_close(twx_app *a)
 }
 static bool audio_failure(twx_app *a,twx_host *h)
 {
-    a->failure="audio";twx_pcm_reset(&h->presentation);++h->audio_epoch;
+    a->failure="audio";h->audio_pcm_count=0u;++h->audio_epoch;
     h->debt=h->remainder=0;h->input=(twx_input){0};
     /* Every partial failure exits through the same owning cleanup. No
      * reopened device or physical backend fallback is attempted. */
@@ -71,11 +71,11 @@ bool twx_app_audio(twx_app *a,twx_host *h,bool submit)
         if(!paused || !cleared)return audio_failure(a,h);
         a->audio_epoch=h->audio_epoch;
     }
-    if(!submit || !h->presentation.pcm_count)return true;
-    const size_t count=h->presentation.pcm_count;
+    if(!submit || !h->audio_pcm_count)return true;
+    const size_t count=h->audio_pcm_count;
     if(count>64 || a->submitted>UINT64_MAX-count)return audio_failure(a,h);
     for(size_t i=0;i<count;++i)
-        if(!isfinite(h->presentation.pcm[i]) || h->presentation.pcm[i]<-0.5f || h->presentation.pcm[i]>0.5f)return audio_failure(a,h);
+        if(!isfinite(h->audio_float[i]) || h->audio_float[i]<-1.0f || h->audio_float[i]>1.0f)return audio_failure(a,h);
     const int bytes=(int)(count*sizeof(float));
     int queued=a->ops.queued_audio(a->audio);
     if(queued<0)return audio_failure(a,h);
@@ -85,19 +85,19 @@ bool twx_app_audio(twx_app *a,twx_host *h,bool submit)
         if(!a->ops.clear_audio(a->audio))return audio_failure(a,h);
         queued=0;
     }
-    if(!a->ops.put_audio(a->audio,h->presentation.pcm,bytes))return audio_failure(a,h);
+    if(!a->ops.put_audio(a->audio,h->audio_float,bytes))return audio_failure(a,h);
     a->submitted+=count;
     uint64_t input_bytes=(uint64_t)queued+(unsigned)bytes;
     if(input_bytes>a->queue_highwater)a->queue_highwater=input_bytes;
     /* The first successful copied block prefills the initially paused
      * stream. A subsequent lifecycle clear leaves it paused until new PCM. */
-    h->presentation.pcm_count=0;
+    h->audio_pcm_count=0;
     if(!a->ops.resume_audio(a->audio))return audio_failure(a,h);
     return true;
 }
 bool twx_app_audio_stop(twx_app *a,twx_host *h)
 {
-    twx_pcm_reset(&h->presentation);++h->audio_epoch;
+    h->audio_pcm_count=0u;++h->audio_epoch;
     h->debt=h->remainder=0;h->input=(twx_input){0};
     return !a->audio || twx_app_audio(a,h,false);
 }
