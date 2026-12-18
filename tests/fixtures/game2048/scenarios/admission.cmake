@@ -133,7 +133,7 @@ endfunction()
 
 function(twx_scenario_validate_output_root CANDIDATE ROOT OUT_REASON)
   string(REPLACE "\\" "/" NORMALIZED "${CANDIDATE}")
-  if(NORMALIZED MATCHES "[;\r\n]" OR NORMALIZED MATCHES "(^|/)\.\.(/|$)")
+  if(NORMALIZED MATCHES "[;\r\n]" OR NORMALIZED MATCHES "(^|/)[.][.](/|$)")
     set(${OUT_REASON} "SCENARIO_OUTPUT_ROOT_UNSAFE" PARENT_SCOPE)
     return()
   endif()

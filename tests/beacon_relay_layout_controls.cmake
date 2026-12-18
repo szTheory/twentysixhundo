@@ -22,7 +22,7 @@ foreach(REQUIRED IN ITEMS TWX_BEACON_CONTROL_ROOT TWX_BEACON_F6_IMAGE
 endforeach()
 if(NOT IS_ABSOLUTE "${TWX_BEACON_CONTROL_ROOT}" OR
    "${TWX_BEACON_CONTROL_ROOT}" MATCHES "[;\r\n]" OR
-   "${TWX_BEACON_CONTROL_ROOT}" MATCHES "(^|/)\.\.(/|$)")
+   "${TWX_BEACON_CONTROL_ROOT}" MATCHES "(^|/)[.][.](/|$)")
   beacon_control_fail("control root must be an absolute safe path")
 endif()
 if(EXISTS "${TWX_BEACON_CONTROL_ROOT}" OR IS_SYMLINK "${TWX_BEACON_CONTROL_ROOT}")
