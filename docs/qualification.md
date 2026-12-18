@@ -112,7 +112,7 @@ pinned Linux lane and only their live fail-closed count is recorded here.
 | Missingno cross-check | `MISSINGNO_ADMISSION_OK tests=14 selected=14` and `MISSINGNO_SELFTEST_PASS tests=14 selected=14`; admission and the differential runner remain part of the core CTest total |
 | SDL output | SDL SDK/runtime 3.4.22; both video and audio used dummy drivers; `SDL3_DUMMY_READY` confirmed a hidden software renderer |
 | Libretro lanes | This Darwin run does not build the Linux libretro module. The live fail-closed libretro inventory is 108/108 lanes, measured in the pinned Linux x86_64 release lane (`LIBRETRO_INVENTORY_PASS: lanes=108`); the Phase 42 palette option lane and its two controls pass there, the savestate PCM-vacuity control is now a required lane, and the Phase 40 savestate, latency and run-ahead lanes and their four broken-host controls, plus the Phase 43 determinism, work and pacing lanes, remain part of that pinned lane |
-| Transcripts | `regular.log` and `asan-ubsan.log` under `build/qualification-c06797fc8a676393781b989f/`; per-mode build roots were removed by the driver |
+| Transcripts | `regular.log` and `asan-ubsan.log` under `build/qualification-8359a224742f9f227ca830cf/`; per-mode build roots were removed by the driver |
 
 The `b34e84034c234e6d23876485` pair of 2026-12-17 remains historical. At base
 commit `529d641cf171910c4b80829203b1c356143b3221` and source tree SHA-256
@@ -279,9 +279,10 @@ trigger. No matrix or timeout change was needed. The separate Release receipt
 (sdl3-performance.md) reports save, restore and normal-advance observations
 without treating qualification time as runtime cost.
 
-Not run: other operating systems and compilers, the minimum supported CMake
-version, remote CI, physical Atari hardware, SDL versions other than 3.4.22,
-and any board or title beyond those named above. Real windows and audio devices
+Not run: the minimum supported CMake version, physical Atari hardware, and any
+board or title beyond those named above. Remote CI is recorded as executed in
+the Phase 44 evidence section, and the release workflow builds the Linux host
+against the pinned SDL3 3.2.8 while the local paired runs use SDL 3.4.22. Real windows and audio devices
 and human perception of picture and sound are recorded as `human_observed` in the
 [human observation attestation](human-observation-v0.7.md); they are never
 recorded as `passed`.
@@ -325,7 +326,7 @@ it is never recorded as `passed`.
 | `tests/required-tests.cmake` | `4db383dd9709249578f43bff9dc23825ad076fd48ed57ebcec84e6b197c4f2a6` |
 | `tests/fixtures/game2048/admission.cmake` | `80695e951d12a60f0be9d7639606bba713f3b8463d0af3110b17042ec56ac324` |
 | `tests/fixtures/game2048/NOTICE.md` | `8ffac06dd05137eb85028d3e20b557e20c14743f97c1c4c0b9121ff2bd7e24ec` |
-| `tests/fixtures/PROVENANCE.md` | `c841609655500d6f75abbf4b55ad2d711c356a88f1058506cc013b6ff7fe3e13` |
+| `tests/fixtures/PROVENANCE.md` | `53dfbe7ccb930b12d6dda8645b7083acce567b65e7221ba9d09cea7a71bac842` |
 | `tests/consumer/CMakeLists.txt` | `567dc52dda1687e9b25425a1f927b618bef5806b754cfc797cc77015193982ed` |
 | `tests/CMakeLists.txt` | `f9870538c5233688d9cb99236465653fd03c68daedb4504caa575c4c07827aa5` |
 | `tests/perf/diagnostic_perf.c` | `26731e283de565950439179dbcc5054c9fbeb7575d28f1947c7b439a76f3f10f` |
@@ -1081,7 +1082,7 @@ rate and sample rate cannot drift from the core the archive ships.
 | `libretro_packaging_contract_changed_epoch` | 35 | Named control: a changed epoch changes the measured archive SHA-256, proving the epoch is actually used. Marker `LIBRETRO_PACKAGING_CONTROL_CHANGED_EPOCH_PASS: sha256_a=<digest> sha256_b=<digest>`. |
 | `libretro_packaging_contract_tampered_member` | 35 | Named control: a mutated member fails `sha256sum -c SHA256SUMS`. Marker `LIBRETRO_PACKAGING_CONTROL_TAMPERED_MEMBER_PASS`. |
 | `libretro_packaging_contract_extra_member` | 35 | Named control: an extra archive member is reported by name as unexpected. Marker `LIBRETRO_PACKAGING_CONTROL_EXTRA_MEMBER_PASS`. |
-| `libretro_release_workflow` | 35 | The tracked `v*` workflow has exactly three jobs, both build jobs only upload artifacts, and one tag-guarded publish job creates or uploads the release once under a tag-keyed concurrency group. Marker `LIBRETRO_RELEASE_WORKFLOW_PASS: jobs=3 publishers=1 tag_guard=1 concurrency=1`. |
+| `libretro_release_workflow` | 35 | The tracked `v*` workflow has exactly five jobs (`release-test`, `platform-gate`, `build-host`, `build-libretro`, `publish`), both build jobs only upload artifacts, and one tag-guarded publish job depends on the test and platform gates plus both builds and creates or uploads the release once under a tag-keyed concurrency group. Marker `LIBRETRO_RELEASE_WORKFLOW_PASS: jobs=5 publishers=1 tag_guard=1 concurrency=1`. |
 | `libretro_release_workflow_two_publishers` | 35 | Named control: a second publisher is rejected. Marker `LIBRETRO_RELEASE_WORKFLOW_CONTROL_TWO_PUBLISHERS_PASS`. |
 | `libretro_release_workflow_missing_needs` | 35 | Named control: a publish job without `needs` is rejected. Marker `LIBRETRO_RELEASE_WORKFLOW_CONTROL_MISSING_NEEDS_PASS`. |
 | `libretro_release_workflow_missing_tag_guard` | 35 | Named control: a publish job without the tag guard is rejected. Marker `LIBRETRO_RELEASE_WORKFLOW_CONTROL_MISSING_TAG_GUARD_PASS`. |
@@ -1116,7 +1117,7 @@ commit.
 | Combined lane | `LIBRETRO_LANE_PASS: release=79 sanitized=62`, exit 0 |
 | Core info lane | `LIBRETRO_INFO_PASS: basename=twx_libretro license=Apache-2.0 core_options=2.0 display_version=0.8.0 geometry=160x192 fps=59.922743 sample_rate=48000` on the repository `.info`; the packaged `.info` reports `display_version=v0.8.0-preview.1` |
 | Packaging lane | `LIBRETRO_PACKAGING_PASS: members=8 deterministic=sha256:b76a446e473c3565dc0e5a60989304fb1c993294a14466474b54ba05d00089b4 display_version=v0.8.0-preview.1` |
-| Workflow lane | `LIBRETRO_RELEASE_WORKFLOW_PASS: jobs=3 publishers=1 tag_guard=1 concurrency=1` |
+| Workflow lane | `LIBRETRO_RELEASE_WORKFLOW_PASS: jobs=5 publishers=1 tag_guard=1 concurrency=1` |
 | Inventory | `LIBRETRO_INVENTORY_PASS: lanes=74` (both modes) |
 | Canonical check | `FULL_HOST_CHECK_PASSED`, exit 0; 186/186 core lanes and 131/131 installed consumer/host lanes passed |
 | Published release | `v0.8.0-preview.1` (GitHub prerelease) published by the `release-linux-x86_64` workflow from the public snapshot commit `ceac9b2cf923ee592433e784decd48bcf81b7f44`, built by the review-fixed workflow; run `49392920144` passed all three jobs |

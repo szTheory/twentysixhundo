@@ -111,16 +111,16 @@ run at its own observed counts.
 
 | Field | Observed value |
 |---|---|
-| Run token and UTC date | `c06797fc8a676393781b989f`; 2026-12-17 |
-| Source identity | Base `357b02b9f9aa0ad5f80586e41a568dab7cc8e067`; source tree SHA-256 `8b09b021ee795d0ee9b6b9e702dbe12489674fb940d244f4da50d7eff4088e62`, identical in both transcripts |
+| Run token and UTC date | `8359a224742f9f227ca830cf`; 2026-12-18 |
+| Source identity | Base `0946646`; source tree SHA-256 `b97d5dc0c40881c45b2621e4856bcbd217ab5b1b69e68350b319f1c52ffaba66`, identical in both transcripts |
 | Target and toolchain | Darwin/arm64; CMake/CTest 4.4.3; AppleClang 21.0.0.21000101; Unix Makefiles, Release, C17; SDL SDK/runtime 3.4.22 |
 | Automated SDL output | `SDL_VIDEO_DRIVER=dummy`, `SDL_AUDIO_DRIVER=dummy`; `SDL3_DUMMY_READY` reported hidden software rendering |
 | Required inventory | 217/217 core and 136/136 installed consumer/host lanes per mode (102 consumer and 34 SDL3 host lanes) plus 108/108 libretro lanes. This Darwin run does not build the Linux libretro module; the libretro count is the live fail-closed inventory measured in the pinned Linux release lane |
 | Beacon routes | F6: 49 frames, 4 stages, 6 pictures, 5 cue samples; F4: 75 frames, 8 stages, 10 pictures, 5 cue samples; both receipts include `boundary_controls=pass` |
-| Regular | `FULL_HOST_CHECK_PASSED`; core CTest 8.23 s, consumer/host CTest 11.48 s, external build 1.08533 s, complete mode 27.6763 s |
-| ASan + UBSan | `FULL_HOST_CHECK_PASSED`; core CTest 30.74 s, consumer/host CTest 31.83 s, external build 1.47374 s, complete mode 71.796 s; no sanitizer finding |
+| Regular | `FULL_HOST_CHECK_PASSED`; core CTest 11.40 s, consumer/host CTest 13.12 s, external build 1.88 s, complete mode 40.77 s |
+| ASan + UBSan | `FULL_HOST_CHECK_PASSED`; core CTest 37.18 s, consumer/host CTest 36.91 s, external build 1.55 s, complete mode 88.63 s; no sanitizer finding |
 | Paired completion | The outer driver printed `QUALIFICATION_PASSED: regular and ASan+UBSan canonical runs` and exited 0; both modes stayed within the 180-second cap. That driver output and exit status were observed at the terminal, not written to the retained per-mode transcripts, whose last check line is `FULL_HOST_CHECK_PASSED` |
-| Retained transcripts | `build/qualification-c06797fc8a676393781b989f/regular.log` and `build/qualification-c06797fc8a676393781b989f/asan-ubsan.log` |
+| Retained transcripts | `build/qualification-8359a224742f9f227ca830cf/regular.log` and `build/qualification-8359a224742f9f227ca830cf/asan-ubsan.log` |
 
 The `b34e84034c234e6d23876485` run of 2026-12-17 recorded 205/205 core and
 135/135 installed consumer and host lanes at base commit

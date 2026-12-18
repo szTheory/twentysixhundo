@@ -1058,7 +1058,7 @@ inventory and lane wiring inputs.
 
 ## Historical input identity — excluded from current admission
 
-An earlier record used recipe SHA-256 `22edb67cdd931fbffc8bcc88d750436bc18161c83f8002d3bbeb63211608028b` and generated input-image SHA-256 `911c5d62afb96e75bb8ced7c021df47944f57da915006e101106a14dbac7c931`. These exact recorded identities are retained for history; this row did not establish a source revision. They are not the current `input` image, are not an additional live variant, and do not supply current acceptance evidence. The twenty-seven-entry current inventory above is authoritative.
+An earlier record used recipe SHA-256 `22edb67cdd931fbffc8bcc88d750436bc18161c83f8002d3bbeb63211608028b` and generated input-image SHA-256 `911c5d62afb96e75bb8ced7c021df47944f57da915006e101106a14dbac7c931`. These exact recorded identities are retained for history; this row did not establish a source revision. They are not the current `input` image, are not an additional live variant, and do not supply current acceptance evidence. The twenty-eight-entry current inventory above is authoritative.
 
 ## Embedded Phase 4 CPU oracles
 
