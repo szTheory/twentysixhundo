@@ -3367,6 +3367,38 @@ foreach(TWX_CONSUMER_TARGET IN LISTS TWX_LINK_TARGETS)
     endif()
   endforeach()
   if(NOT TWX_LINK_METADATA)
+    # The MSYS Makefiles generator inlines the link command in build.make
+    # instead of writing a link.txt script. Keep the recipe lines that name
+    # this target; they carry the real link command line.
+    set(TWX_BUILD_MAKE
+      "${TWX_EXTERNAL_CONSUMER_BUILD}/CMakeFiles/${TWX_CONSUMER_TARGET}.dir/build.make")
+    if(EXISTS "${TWX_BUILD_MAKE}")
+      file(READ "${TWX_BUILD_MAKE}" TWX_BUILD_MAKE_TEXT)
+      string(REPLACE "\r" "" TWX_BUILD_MAKE_TEXT "${TWX_BUILD_MAKE_TEXT}")
+      string(REPLACE "\n" ";" TWX_BUILD_MAKE_LINES "${TWX_BUILD_MAKE_TEXT}")
+      set(TWX_LINK_RULE_TEXT "")
+      set(TWX_IN_LINK_RULE FALSE)
+      foreach(TWX_BUILD_MAKE_LINE IN LISTS TWX_BUILD_MAKE_LINES)
+        if(TWX_IN_LINK_RULE)
+          if(TWX_BUILD_MAKE_LINE MATCHES "^\t")
+            string(APPEND TWX_LINK_RULE_TEXT "${TWX_BUILD_MAKE_LINE}\n")
+          else()
+            set(TWX_IN_LINK_RULE FALSE)
+          endif()
+        elseif(TWX_BUILD_MAKE_LINE MATCHES
+               "^([^\t]*/)?${TWX_CONSUMER_TARGET}${TWX_EXECUTABLE_SUFFIX}:")
+          set(TWX_IN_LINK_RULE TRUE)
+        endif()
+      endforeach()
+      if(NOT TWX_LINK_RULE_TEXT STREQUAL "")
+        set(TWX_LINK_RULE_FILE
+          "${TWX_EXTERNAL_CONSUMER_BUILD}/CMakeFiles/${TWX_CONSUMER_TARGET}.dir/.twx-link-rule.txt")
+        file(WRITE "${TWX_LINK_RULE_FILE}" "${TWX_LINK_RULE_TEXT}")
+        list(APPEND TWX_LINK_METADATA "${TWX_LINK_RULE_FILE}")
+      endif()
+    endif()
+  endif()
+  if(NOT TWX_LINK_METADATA)
     file(GLOB TWX_LINK_DIAGNOSTIC
       "${TWX_EXTERNAL_CONSUMER_BUILD}/CMakeFiles/${TWX_CONSUMER_TARGET}.dir/*")
     message(FATAL_ERROR
