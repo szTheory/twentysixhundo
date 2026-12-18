@@ -1,0 +1,8 @@
+# Normalize text files to LF in every checkout so admitted content hashes
+# match on Windows, macOS and Linux. Binary assets are left untouched.
+* text=auto eol=lf
+
+# Explicitly binary fixture assets.
+*.bin -text
+*.tar.gz -text
+*.png -text
