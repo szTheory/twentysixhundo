@@ -351,14 +351,14 @@ digest, save or cartridge byte is published here.
 |---|---|---|---|---|
 | Beamrider | `f8-8k` | 8192-byte standard dump | Explicit limit: the private replay stops on the presentation bound before any completed frame with no guest fault, and the wait condition stays unidentified. | measured (private replay); the wait hypothesis is derived |
 | Space Invaders | `unbanked-4k` | 4096-byte standard dump | Explicit limit: the private replay stops on the presentation bound after a run of completed frames with no guest fault; a held Select extends the run, but a later no-sync wait stays unidentified. | measured (private replay); the wait hypothesis is derived |
-| Ms. Pac-Man | `f8-8k` | 8192-byte standard dump | Measured automated Deck comparison: the published build stops with a guest stop while the current tree completes the run with no guest fault. The owner-observed pass remains pending. | measured (automated Deck harness evidence); owner-observed pending |
+| Ms. Pac-Man | `f8-8k` | 8192-byte standard dump | Measured automated Deck comparison: the published build stops with a guest stop while the current tree completes the run with no guest fault. The owner-observed pass on the published `v0.9.0-preview.1` core is recorded on 2026-12-18: all 400 scripted Reset/Fire calls completed with changing video and nonzero PCM, Xbox D-pad steering and chomping/death audio were observed, View+Menu returned to ES-DE, and the log shows 2m45s of runtime and a clean unload. | measured (automated Deck harness evidence); owner-observed pass recorded |
 | Missile Command | `unbanked-4k` | 4096-byte standard dump | The private replay with the scripted Reset runs past the old control-12 stop with no diagnostics. The libretro-path control-12 proof is the current-tree `libretro_title_control_12` lane, not the published artifact. | measured (private replay and current-tree lane) |
 | Adventure | `unbanked-4k` | 4096-byte standard dump | Measured neutral baseline completes the run with no diagnostics. The key-pickup repro is explicitly deferred, with the input-recorder manifest named as the next action. | measured baseline; the repro is deferred |
 
 Beamrider, Space Invaders and Missile Command carry the TITLE-02 and TITLE-03
-evidence. The Ms. Pac-Man row is TITLE-04 automated evidence, not an
-owner-observed pass. Adventure records a measured baseline and an explicit
-deferral. No outcome here is a compatibility claim, and no commercial content is
+evidence. The Ms. Pac-Man row records TITLE-04's automated comparison and the
+owner-observed pass on the published `v0.9.0-preview.1` core. Adventure records
+a measured baseline and an explicit deferral. No outcome here is a compatibility claim, and no commercial content is
 reproduced.
 
 ## Evidence limits
