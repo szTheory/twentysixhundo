@@ -208,7 +208,7 @@ string(REPLACE "\\" "/" TWX_ARCHIVE_INPUT_NORMALIZED "${TWX_DASM_ARCHIVE}")
 string(REPLACE "\\" "/" TWX_PREFIX_INPUT_NORMALIZED "${TWX_DASM_PREFIX}")
 if("${TWX_ARCHIVE_INPUT_NORMALIZED}" MATCHES "[;\r\n]" OR
    "${TWX_PREFIX_INPUT_NORMALIZED}" MATCHES "[;\r\n]" OR
-   "${TWX_PREFIX_INPUT_NORMALIZED}" MATCHES "(^|/)\.\.(/|$)")
+   "${TWX_PREFIX_INPUT_NORMALIZED}" MATCHES "(^|/)[.][.](/|$)")
   message(FATAL_ERROR
     "CONTENT_DASM_PREFIX_UNSAFE: archive/prefix contains an unsafe path component")
 endif()

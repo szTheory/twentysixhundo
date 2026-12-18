@@ -80,27 +80,11 @@ set(TWX_TEST_OWNER_MARKER
 file(WRITE "${TWX_TEST_OWNER_MARKER}" "${TWX_TEST_OWNER_TOKEN}\n")
 
 function(twx_expect_provision_refusal NAME PREFIX EXPECTED_DIAGNOSTIC)
-  set(TWX_DIAG_WRAPPER "${TWX_PROVISION_TEST_ROOT}/diag-wrapper.cmake")
-  file(WRITE "${TWX_DIAG_WRAPPER}"
-    "message(STATUS \"DIAG raw-archive=[\${TWX_DASM_ARCHIVE}] raw-prefix=[\${TWX_DASM_PREFIX}]\")\n"
-    "string(REPLACE \"\\\\\" \"/\" TWX_DIAG_A \"\${TWX_DASM_ARCHIVE}\")\n"
-    "string(REPLACE \"\\\\\" \"/\" TWX_DIAG_P \"\${TWX_DASM_PREFIX}\")\n"
-    "message(STATUS \"DIAG norm-archive=[\${TWX_DIAG_A}] norm-prefix=[\${TWX_DIAG_P}]\")\n"
-    "if(\"\${TWX_DIAG_A}\" MATCHES \"[;\\r\\n]\")\n"
-    "  message(STATUS \"DIAG archive matched semicolon-or-crlf\")\n"
-    "endif()\n"
-    "if(\"\${TWX_DIAG_P}\" MATCHES \"[;\\r\\n]\")\n"
-    "  message(STATUS \"DIAG prefix matched semicolon-or-crlf\")\n"
-    "endif()\n"
-    "if(\"\${TWX_DIAG_P}\" MATCHES \"(^|/)\\\\.\\\\.(/|$)\")\n"
-    "  message(STATUS \"DIAG prefix matched dotdot\")\n"
-    "endif()\n"
-    "include(\"${TWX_GAME2048_ROOT}/scripts/provision-dasm.cmake\")\n")
   execute_process(
     COMMAND "${CMAKE_COMMAND}"
       "-DTWX_DASM_ARCHIVE=${TWX_DASM_ARCHIVE}"
       "-DTWX_DASM_PREFIX=${PREFIX}"
-      -P "${TWX_DIAG_WRAPPER}"
+      -P "${TWX_GAME2048_ROOT}/scripts/provision-dasm.cmake"
     RESULT_VARIABLE TWX_CONTROL_RESULT
     OUTPUT_VARIABLE TWX_CONTROL_OUTPUT
     ERROR_VARIABLE TWX_CONTROL_ERROR
@@ -112,7 +96,7 @@ function(twx_expect_provision_refusal NAME PREFIX EXPECTED_DIAGNOSTIC)
   if("${TWX_CONTROL_RESULT}" STREQUAL "0" OR
      TWX_EXPECTED_DIAGNOSTIC_POSITION EQUAL -1)
     message(FATAL_ERROR
-      "HARNESS_FAILURE: ${NAME} expected ${EXPECTED_DIAGNOSTIC}, got ${TWX_CONTROL_RESULT} (archive='${TWX_DASM_ARCHIVE}' prefix='${PREFIX}'): ${TWX_CONTROL_LOG}")
+      "HARNESS_FAILURE: ${NAME} expected ${EXPECTED_DIAGNOSTIC}, got ${TWX_CONTROL_RESULT}: ${TWX_CONTROL_LOG}")
   endif()
   message(STATUS "PROVISION_CONTROL_REJECTED: ${NAME} (${EXPECTED_DIAGNOSTIC})")
 endfunction()

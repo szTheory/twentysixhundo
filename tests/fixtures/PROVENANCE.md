@@ -1494,17 +1494,17 @@ first-collection anchors are hand-derived from that schedule and the authored
 kernel write clocks, not sampled from a guest. The route model SHA-256 is now
 `1e35aafa1e20130077ded21c26f22f9d858ada343ea3f2cebdb01d7ebe56fbc1` and the
 admission manifest is
-`5d303c5cee809b20ff4eaff090b59830855c56866c198c44b54111256bdf3829`; the
+`f543801c738fc0659ae7173f0a064dc4c966ce3913e94afb6069704db1ef0ae2`; the
 Phase 21 raster and compositor literals above are unchanged by this plan. No
 route or compositor literal was tuned to observed output; each was derived from
 the documented counter, reset and HMOVE rule and the recipe's own writes.
 
 The admission manifest [`admission.cmake`](beacon_relay/admission.cmake),
-SHA-256 `5d303c5cee809b20ff4eaff090b59830855c56866c198c44b54111256bdf3829`,
+SHA-256 `f543801c738fc0659ae7173f0a064dc4c966ce3913e94afb6069704db1ef0ae2`,
 binds those files and outputs. Supporting inputs are [`NOTICE.md`](beacon_relay/NOTICE.md)
 (SHA-256 `940cbf18cfdf5d07e7e0d073cbf6fc5153896e7b4ee66669a5637f5e5dd86939`),
 [`provision-dasm.cmake`](../../scripts/provision-dasm.cmake) (SHA-256
-`33f79c27295292cd4f0e0e0e4975a5e530e61c94a34cf440f7f4d8924158dcb2`), and
+`72882381b80be1660ba2de445bc4fd8de374bcb0f2e8dc2fcef0a80bc3e86f2b`), and
 [`verify-beacon-relay-layout.cmake`](../../scripts/verify-beacon-relay-layout.cmake)
 (SHA-256 `e6efd77e4c9bbd915fd94e18987f1ef66bacee2dc97b30ae746f6a1dd36d373d`).
 The manifest parser accepts only its bounded, exact field schema. It has no

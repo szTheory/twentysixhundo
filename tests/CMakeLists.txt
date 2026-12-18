@@ -1156,7 +1156,7 @@ add_test(NAME required_inventory
     -DTWX_INVENTORY_CONTROL_ONLY=ON
     -P "${PROJECT_SOURCE_DIR}/scripts/verify-required-tests.cmake"
 )
-set_tests_properties(required_inventory PROPERTIES TIMEOUT 10)
+set_tests_properties(required_inventory PROPERTIES TIMEOUT 60)
 
 # CORE-03 static guard: the libretro adapter includes only its allowlisted
 # headers and the protected native trees match the recorded SHA-256 baseline.

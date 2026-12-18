@@ -317,11 +317,11 @@ it is never recorded as `passed`.
 | `CMakeLists.txt` | `69618bb6caaa8509d6b09f583c39c16c2e1c8eb88bf61835608cf68eb2af6279` |
 | `scripts/check.cmake` | `2923bb8a552c806ec776795f547c49e3cebba8e39cd809c17e25352990163b9f` |
 | `scripts/qualify.cmake` | `16454d903f4ee76555a84f7e0266c11f045925a897e364426182a70d6158c467` |
-| `scripts/provision-dasm.cmake` | `33f79c27295292cd4f0e0e0e4975a5e530e61c94a34cf440f7f4d8924158dcb2` |
+| `scripts/provision-dasm.cmake` | `72882381b80be1660ba2de445bc4fd8de374bcb0f2e8dc2fcef0a80bc3e86f2b` |
 | `tests/provision_dasm_controls.cmake` | `b23e5fd2b202449df8cb0bf013655be17ed3d2bec1dc9a102f7e66542490bb76` |
 | `tests/negative_controls.cmake` | `6e17a92ec77cfc9774f5378734d7e67575b7378b6aa71eeff49c2a33ce05e5bf` |
 | `tests/required-tests.cmake` | `4db383dd9709249578f43bff9dc23825ad076fd48ed57ebcec84e6b197c4f2a6` |
-| `tests/fixtures/game2048/admission.cmake` | `dd6c60e59838537caead6fb19b6bbb278b1ff9bc218ed85c6444f6f483da3b28` |
+| `tests/fixtures/game2048/admission.cmake` | `a505c4935d45fc6cc9c8b65fabb048262391b5b6e89340d685ad2132b36b5975` |
 | `tests/fixtures/game2048/NOTICE.md` | `8ffac06dd05137eb85028d3e20b557e20c14743f97c1c4c0b9121ff2bd7e24ec` |
 | `tests/fixtures/PROVENANCE.md` | `4b83d4531b76abb606abdab74da03254bdf83bbfd4d48a15ba43b759d124d102` |
 | `tests/consumer/CMakeLists.txt` | `567dc52dda1687e9b25425a1f927b618bef5806b754cfc797cc77015193982ed` |
