@@ -353,6 +353,40 @@ if(NOT TWX_VERSION_LINE)
     "pinned source does not declare DASM ${TWX_DASM_VERSION}")
 endif()
 
+# One documented portability patch over the pinned source (owner decision,
+# 2026-12-18). The pinned source stores a macro REPEAT resume position in
+# `unsigned long`, which is 32 bits on 64-bit Windows (LLP64), so the pointer
+# truncates and any macro that uses REPEAT crashes the assembler there (for
+# example macro.h's SLEEP). Widening the field to uintptr_t keeps the archive
+# digest and source revision pinned, changes no assembled byte, and lets the
+# Windows platform gate run the same lanes. Each rewrite fails closed if the
+# pinned text is not found exactly once.
+function(twx_apply_portability_patch PATH OLD NEW LABEL)
+  if(NOT EXISTS "${PATH}" OR IS_DIRECTORY "${PATH}" OR IS_SYMLINK "${PATH}")
+    twx_fail("CONTENT_DASM_PATCH" "pinned source is missing ${PATH}")
+  endif()
+  file(READ "${PATH}" TWX_PATCH_TEXT)
+  string(FIND "${TWX_PATCH_TEXT}" "${OLD}" TWX_PATCH_POSITION)
+  if(TWX_PATCH_POSITION EQUAL -1)
+    twx_fail("CONTENT_DASM_PATCH"
+      "pinned source no longer contains ${LABEL}")
+  endif()
+  string(REPLACE "${OLD}" "${NEW}" TWX_PATCH_TEXT "${TWX_PATCH_TEXT}")
+  file(WRITE "${PATH}" "${TWX_PATCH_TEXT}")
+endfunction()
+twx_apply_portability_patch("${TWX_SOURCE_ROOT}/src/asm.h"
+  "    unsigned long seek;   /*      seek to top of repeat     */"
+  "    uintptr_t seek;       /*      seek to top of repeat     */"
+  "the REPLOOP seek field")
+twx_apply_portability_patch("${TWX_SOURCE_ROOT}/src/ops.c"
+  "        rp->seek = (long)pIncfile->strlist;"
+  "        rp->seek = (uintptr_t)pIncfile->strlist;"
+  "the macro REPEAT resume assignment")
+twx_apply_portability_patch("${TWX_SOURCE_ROOT}/src/ops.c"
+  "                fseek(pIncfile->fi, Reploop->seek, 0);"
+  "                fseek(pIncfile->fi, (long)Reploop->seek, 0);"
+  "the REPEAT file seek")
+
 find_program(TWX_MAKE_EXECUTABLE NAMES make gmake)
 if(NOT TWX_MAKE_EXECUTABLE)
   twx_fail("CONTENT_DASM_BUILD_TOOL"

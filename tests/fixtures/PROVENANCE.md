@@ -979,12 +979,12 @@ pinned listing remains SHA-256
 | Project-authored artifact | SHA-256 |
 |---|---|
 | `docs/game2048-replay.md` | `a7e096ee33005ee79b931db1eb2bd5f16005f2d2707d49f518b11db6cfe085b5` |
-| `scripts/verify-game2048-replay.cmake` | `6a8c3f5b5c3a848f7f100110b6dda74261a2936a0337ff4b08eaa95c90506a14` |
+| `scripts/verify-game2048-replay.cmake` | `96ee46da7170d523b02bc46e5f6dadd5d606ab30663ff89eb7b6130d4f3a83e3` |
 | `tests/game2048_replay_controls.cmake` | `5a18eae9767f345be0c1c42330978521b2482f4a02774cf562011bae49f52c4d` |
 | `tests/fixtures/game2048_play_expectations.h` | `db4482a86edcc5d7b54ccdd2032a0e1ba377e906eebe269a31861e1362ee647b` |
 | `tests/fixtures/game2048_play_oracle.h` | `f76a2e10b3db6bde1268678c78c8426663091fde966bc8cb119d047d317c2f73` |
 | `tests/unit/test_game2048_oracle.c` | `9149c8066e730054cc9e9ba97ef571803d6647dd116f81f24e99ca5cc027c8a8` |
-| `tests/game2048_oracle_check.cmake` | `02bdac9a8eca9bbd4d33f75c2e58fd1a36b67c1dd79bd093faa3397935b5c9c9` |
+| `tests/game2048_oracle_check.cmake` | `013df506708c45dc9914e506f5d2adac3a83e63bfc1255766e914c8e2a2f889f` |
 
 The source-derived expectations, replay metadata controls, and rules oracle are
 original project-authored test material; local use is based on authorship. No redistribution grant is
@@ -1494,17 +1494,17 @@ first-collection anchors are hand-derived from that schedule and the authored
 kernel write clocks, not sampled from a guest. The route model SHA-256 is now
 `1e35aafa1e20130077ded21c26f22f9d858ada343ea3f2cebdb01d7ebe56fbc1` and the
 admission manifest is
-`f543801c738fc0659ae7173f0a064dc4c966ce3913e94afb6069704db1ef0ae2`; the
+`955b0e37e6e40e2df1c9252c65b5a4b0db25be6e318e36fb7750edf348abb2c8`; the
 Phase 21 raster and compositor literals above are unchanged by this plan. No
 route or compositor literal was tuned to observed output; each was derived from
 the documented counter, reset and HMOVE rule and the recipe's own writes.
 
 The admission manifest [`admission.cmake`](beacon_relay/admission.cmake),
-SHA-256 `f543801c738fc0659ae7173f0a064dc4c966ce3913e94afb6069704db1ef0ae2`,
+SHA-256 `955b0e37e6e40e2df1c9252c65b5a4b0db25be6e318e36fb7750edf348abb2c8`,
 binds those files and outputs. Supporting inputs are [`NOTICE.md`](beacon_relay/NOTICE.md)
 (SHA-256 `940cbf18cfdf5d07e7e0d073cbf6fc5153896e7b4ee66669a5637f5e5dd86939`),
 [`provision-dasm.cmake`](../../scripts/provision-dasm.cmake) (SHA-256
-`72882381b80be1660ba2de445bc4fd8de374bcb0f2e8dc2fcef0a80bc3e86f2b`), and
+`0efadc74d4c019d678ad856fe2e486bde1b83578a621ae962c0c0bfceac0e863`), and
 [`verify-beacon-relay-layout.cmake`](../../scripts/verify-beacon-relay-layout.cmake)
 (SHA-256 `e6efd77e4c9bbd915fd94e18987f1ef66bacee2dc97b30ae746f6a1dd36d373d`).
 The manifest parser accepts only its bounded, exact field schema. It has no
@@ -1513,6 +1513,13 @@ unpinned-admission mode.
 The build tool is DASM 2.20.18 at source revision
 `e629d260b92dd8d2b5c2ff11cbbc6265ebb46946`, archive SHA-256
 `7d10b78096ba7de0ca6f7a4efe42f5696cae015a1fee0980bb64dc8b29e819a1`.
+The provisioner applies one documented portability patch before building: the
+macro REPEAT resume position (`REPLOOP.seek`) is widened from `unsigned long` to
+`uintptr_t`, because the pinned field truncates a pointer on 64-bit Windows
+(LLP64) and crashes any macro that uses REPEAT, such as `macro.h`'s `SLEEP`.
+The patch is applied identically on every platform; the archive digest and
+source revision stay pinned, and every pinned image, listing and symbol digest
+verifies that no assembled byte changes.
 The stable tool identity is that declared version, source revision and archive
 digest. Each staged executable is identified by the digest in the provisioner's
 strict six-field provenance record and in its local admission report. For the

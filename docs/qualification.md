@@ -310,20 +310,20 @@ it is never recorded as `passed`.
 | Command | `cmake -DTWX_DASM_ARCHIVE=build/inputs/dasm-v2.20.18.tar.gz -P scripts/qualify.cmake` |
 | Transcript directory | Each invocation prints its own local `build/qualification-<run-id>/`; transcripts are not distributed. |
 | Source identity | Exact file SHA-256 values are listed below. |
-| DASM source archive | SHA-256 `7d10b78096ba7de0ca6f7a4efe42f5696cae015a1fee0980bb64dc8b29e819a1`; supplied locally, no fetch performed |
+| DASM source archive | SHA-256 `7d10b78096ba7de0ca6f7a4efe42f5696cae015a1fee0980bb64dc8b29e819a1`; supplied locally, no fetch performed. The provisioner applies one documented portability patch (`REPLOOP.seek` widened to `uintptr_t` for 64-bit Windows); the archive digest and source revision are unchanged and every pinned output digest proves no assembled byte changes |
 
 | Source file | SHA-256 |
 |---|---|
 | `CMakeLists.txt` | `69618bb6caaa8509d6b09f583c39c16c2e1c8eb88bf61835608cf68eb2af6279` |
-| `scripts/check.cmake` | `2923bb8a552c806ec776795f547c49e3cebba8e39cd809c17e25352990163b9f` |
+| `scripts/check.cmake` | `62cf43e4486278403748fd74c148c488c680fc509c6c1cf716a945147665b170` |
 | `scripts/qualify.cmake` | `16454d903f4ee76555a84f7e0266c11f045925a897e364426182a70d6158c467` |
-| `scripts/provision-dasm.cmake` | `72882381b80be1660ba2de445bc4fd8de374bcb0f2e8dc2fcef0a80bc3e86f2b` |
+| `scripts/provision-dasm.cmake` | `0efadc74d4c019d678ad856fe2e486bde1b83578a621ae962c0c0bfceac0e863` |
 | `tests/provision_dasm_controls.cmake` | `b23e5fd2b202449df8cb0bf013655be17ed3d2bec1dc9a102f7e66542490bb76` |
-| `tests/negative_controls.cmake` | `6e17a92ec77cfc9774f5378734d7e67575b7378b6aa71eeff49c2a33ce05e5bf` |
+| `tests/negative_controls.cmake` | `2eb3579abbb479e07232a3a61361e40016796c40848ed9f3eb55da5071e1dba5` |
 | `tests/required-tests.cmake` | `4db383dd9709249578f43bff9dc23825ad076fd48ed57ebcec84e6b197c4f2a6` |
-| `tests/fixtures/game2048/admission.cmake` | `a505c4935d45fc6cc9c8b65fabb048262391b5b6e89340d685ad2132b36b5975` |
+| `tests/fixtures/game2048/admission.cmake` | `f22e96397eac1d96b093b1c1a67eb035617c739939437f0bf95a7a13493b14c6` |
 | `tests/fixtures/game2048/NOTICE.md` | `8ffac06dd05137eb85028d3e20b557e20c14743f97c1c4c0b9121ff2bd7e24ec` |
-| `tests/fixtures/PROVENANCE.md` | `4b83d4531b76abb606abdab74da03254bdf83bbfd4d48a15ba43b759d124d102` |
+| `tests/fixtures/PROVENANCE.md` | `c2e77907a458ed92769872ce703a94e84f038c62526b3ad6e8392b55de61767c` |
 | `tests/consumer/CMakeLists.txt` | `567dc52dda1687e9b25425a1f927b618bef5806b754cfc797cc77015193982ed` |
 | `tests/CMakeLists.txt` | `f9870538c5233688d9cb99236465653fd03c68daedb4504caa575c4c07827aa5` |
 | `tests/perf/diagnostic_perf.c` | `26731e283de565950439179dbcc5054c9fbeb7575d28f1947c7b439a76f3f10f` |
