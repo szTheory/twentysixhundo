@@ -3182,15 +3182,71 @@ set(TWX_COMPILE_METADATA
   "${TWX_EXTERNAL_CONSUMER_BUILD}/compile_commands.json")
 if(EXISTS "${TWX_COMPILE_METADATA}")
   file(READ "${TWX_COMPILE_METADATA}" TWX_COMPILE_METADATA_TEXT)
-  string(FIND "${TWX_COMPILE_METADATA_TEXT}" "${TWX_PROJECT_ROOT}"
+  # The recorded command lines use the generator's path spelling. Windows may
+  # see JSON-escaped backslashes (`D:\\a\\...`) or the MSYS POSIX form
+  # (`/d/a/...`), and host paths are case-insensitive there. Normalize both
+  # sides before comparing so the leak and relocated-include checks test real
+  # paths on every host instead of silently matching nothing.
+  string(REPLACE "\\\\" "/" TWX_COMPILE_METADATA_TEXT "${TWX_COMPILE_METADATA_TEXT}")
+  string(REPLACE "\\" "/" TWX_COMPILE_METADATA_TEXT "${TWX_COMPILE_METADATA_TEXT}")
+  string(TOLOWER "${TWX_COMPILE_METADATA_TEXT}" TWX_COMPILE_METADATA_NORMALIZED)
+  function(twx_compile_path_forms PATH OUT_NATIVE OUT_POSIX)
+    string(TOLOWER "${PATH}" _native)
+    if(_native MATCHES "^([a-z]):/(.*)$")
+      set(_posix "/${CMAKE_MATCH_1}/${CMAKE_MATCH_2}")
+    else()
+      set(_posix "${_native}")
+    endif()
+    set(${OUT_NATIVE} "${_native}" PARENT_SCOPE)
+    set(${OUT_POSIX} "${_posix}" PARENT_SCOPE)
+  endfunction()
+  twx_compile_path_forms("${TWX_PROJECT_ROOT}"
+    TWX_COMPILE_ROOT_NATIVE TWX_COMPILE_ROOT_POSIX)
+  twx_compile_path_forms("${TWX_INSTALL_RELOCATED}/include"
+    TWX_COMPILE_INCLUDE_NATIVE TWX_COMPILE_INCLUDE_POSIX)
+  string(FIND "${TWX_COMPILE_METADATA_NORMALIZED}" "${TWX_COMPILE_ROOT_NATIVE}"
     TWX_COMPILE_SOURCE_LEAK)
-  string(FIND "${TWX_COMPILE_METADATA_TEXT}"
-    "${TWX_INSTALL_RELOCATED}/include" TWX_COMPILE_INSTALLED_INCLUDE)
+  if(TWX_COMPILE_SOURCE_LEAK EQUAL -1)
+    string(FIND "${TWX_COMPILE_METADATA_NORMALIZED}" "${TWX_COMPILE_ROOT_POSIX}"
+      TWX_COMPILE_SOURCE_LEAK)
+  endif()
+  string(FIND "${TWX_COMPILE_METADATA_NORMALIZED}" "${TWX_COMPILE_INCLUDE_NATIVE}"
+    TWX_COMPILE_INSTALLED_INCLUDE)
+  if(TWX_COMPILE_INSTALLED_INCLUDE EQUAL -1)
+    string(FIND "${TWX_COMPILE_METADATA_NORMALIZED}"
+      "${TWX_COMPILE_INCLUDE_POSIX}" TWX_COMPILE_INSTALLED_INCLUDE)
+  endif()
   if(NOT TWX_COMPILE_SOURCE_LEAK EQUAL -1)
     message(FATAL_ERROR "PACKAGE_METADATA_LEAK: consumer compile commands contain the source/build root")
   endif()
   if(TWX_COMPILE_INSTALLED_INCLUDE EQUAL -1)
-    message(FATAL_ERROR "PACKAGE_METADATA_INVALID: consumer compile commands omit the relocated public include directory")
+    string(FIND "${TWX_COMPILE_METADATA_NORMALIZED}" "include"
+      TWX_COMPILE_INCLUDE_WORD)
+    if(TWX_COMPILE_INCLUDE_WORD EQUAL -1)
+      set(TWX_COMPILE_INCLUDE_WORD 0)
+    else()
+      math(EXPR TWX_COMPILE_INCLUDE_WORD "${TWX_COMPILE_INCLUDE_WORD} - 200")
+      if(TWX_COMPILE_INCLUDE_WORD LESS 0)
+        set(TWX_COMPILE_INCLUDE_WORD 0)
+      endif()
+    endif()
+    string(LENGTH "${TWX_COMPILE_METADATA_NORMALIZED}" TWX_COMPILE_METADATA_LENGTH)
+    math(EXPR TWX_COMPILE_EXCERPT_END "${TWX_COMPILE_INCLUDE_WORD} + 400")
+    if(TWX_COMPILE_EXCERPT_END GREATER TWX_COMPILE_METADATA_LENGTH)
+      math(EXPR TWX_COMPILE_EXCERPT_LENGTH
+        "${TWX_COMPILE_METADATA_LENGTH} - ${TWX_COMPILE_INCLUDE_WORD}")
+    else()
+      set(TWX_COMPILE_EXCERPT_LENGTH 400)
+    endif()
+    if(TWX_COMPILE_EXCERPT_LENGTH GREATER 0)
+      string(SUBSTRING "${TWX_COMPILE_METADATA_NORMALIZED}"
+        ${TWX_COMPILE_INCLUDE_WORD} ${TWX_COMPILE_EXCERPT_LENGTH}
+        TWX_COMPILE_METADATA_EXCERPT)
+    else()
+      set(TWX_COMPILE_METADATA_EXCERPT "")
+    endif()
+    message(FATAL_ERROR
+      "PACKAGE_METADATA_INVALID: consumer compile commands omit the relocated public include directory\nExpected ${TWX_COMPILE_INCLUDE_NATIVE} (or ${TWX_COMPILE_INCLUDE_POSIX})\nExcerpt: ${TWX_COMPILE_METADATA_EXCERPT}")
   endif()
   set(TWX_AUDIT_TARGETS
       "main.c|twx_installed_consumer"

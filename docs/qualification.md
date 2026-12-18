@@ -315,7 +315,7 @@ it is never recorded as `passed`.
 | Source file | SHA-256 |
 |---|---|
 | `CMakeLists.txt` | `69618bb6caaa8509d6b09f583c39c16c2e1c8eb88bf61835608cf68eb2af6279` |
-| `scripts/check.cmake` | `62cf43e4486278403748fd74c148c488c680fc509c6c1cf716a945147665b170` |
+| `scripts/check.cmake` | `678b29842858b47803a7e8f59ce60aef3984abf08e5242379ba54d759c2c8c56` |
 | `scripts/qualify.cmake` | `16454d903f4ee76555a84f7e0266c11f045925a897e364426182a70d6158c467` |
 | `scripts/provision-dasm.cmake` | `0efadc74d4c019d678ad856fe2e486bde1b83578a621ae962c0c0bfceac0e863` |
 | `tests/provision_dasm_controls.cmake` | `b23e5fd2b202449df8cb0bf013655be17ed3d2bec1dc9a102f7e66542490bb76` |
