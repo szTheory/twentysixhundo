@@ -337,6 +337,14 @@ foreach(TWX_BEACON_EXT IN ITEMS bin lst sym)
   endif()
 endforeach()
 
+# DASM emits CRLF in its text outputs on Windows; normalize to LF so the
+# pinned listing and symbol digests match on every platform.
+foreach(TWX_TEXT_EXT IN ITEMS lst sym)
+  file(READ "${TWX_BEACON_BUILD_A}/beacon_relay.${TWX_TEXT_EXT}" TWX_TEXT_CONTENT)
+  string(REPLACE "\r\n" "\n" TWX_TEXT_CONTENT "${TWX_TEXT_CONTENT}")
+  file(WRITE "${TWX_BEACON_BUILD_A}/beacon_relay.${TWX_TEXT_EXT}" "${TWX_TEXT_CONTENT}")
+endforeach()
+
 file(SIZE "${TWX_BEACON_BUILD_A}/beacon_relay.bin" TWX_BEACON_ACTUAL_SIZE)
 if(NOT TWX_BEACON_ACTUAL_SIZE EQUAL BEACON_IMAGE_SIZE)
   beacon_fail(BEACON_IMAGE_EXTENT "${TWX_BEACON_BOARD} produced ${TWX_BEACON_ACTUAL_SIZE} bytes; expected ${BEACON_IMAGE_SIZE}")

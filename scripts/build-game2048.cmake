@@ -186,6 +186,13 @@ foreach(TWX_EXT IN ITEMS bin lst sym)
     message(FATAL_ERROR "CONTENT_NONREPRODUCIBLE: game2048.${TWX_EXT} differs between clean assemblies")
   endif()
 endforeach()
+# DASM emits CRLF in its text outputs on Windows; normalize to LF so the
+# pinned listing and symbol digests match on every platform.
+foreach(TWX_TEXT_EXT IN ITEMS lst sym)
+  file(READ "${TWX_FIRST_BUILD}/game2048.${TWX_TEXT_EXT}" TWX_TEXT_CONTENT)
+  string(REPLACE "\r\n" "\n" TWX_TEXT_CONTENT "${TWX_TEXT_CONTENT}")
+  file(WRITE "${TWX_FIRST_BUILD}/game2048.${TWX_TEXT_EXT}" "${TWX_TEXT_CONTENT}")
+endforeach()
 file(SIZE "${TWX_FIRST_BUILD}/game2048.bin" TWX_IMAGE_SIZE)
 if(NOT TWX_IMAGE_SIZE EQUAL TWX_GAME2048_IMAGE_SIZE)
   message(FATAL_ERROR "CONTENT_IMAGE_LENGTH: expected 2048 bytes, got ${TWX_IMAGE_SIZE}")

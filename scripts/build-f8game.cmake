@@ -258,6 +258,13 @@ foreach(TWX_F8GAME_EXT IN ITEMS bin lst sym)
     twx_f8game_fail("F8GAME_NONREPRODUCIBLE: f8game.${TWX_F8GAME_EXT} differs between clean assemblies")
   endif()
 endforeach()
+# DASM emits CRLF in its text outputs on Windows; normalize to LF so the
+# pinned listing and symbol digests match on every platform.
+foreach(TWX_TEXT_EXT IN ITEMS lst sym)
+  file(READ "${TWX_F8GAME_BUILD_A}/f8game.${TWX_TEXT_EXT}" TWX_TEXT_CONTENT)
+  string(REPLACE "\r\n" "\n" TWX_TEXT_CONTENT "${TWX_TEXT_CONTENT}")
+  file(WRITE "${TWX_F8GAME_BUILD_A}/f8game.${TWX_TEXT_EXT}" "${TWX_TEXT_CONTENT}")
+endforeach()
 file(SIZE "${TWX_F8GAME_BUILD_A}/f8game.bin" TWX_F8GAME_ACTUAL_SIZE)
 if(NOT TWX_F8GAME_ACTUAL_SIZE EQUAL TWX_F8GAME_IMAGE_SIZE)
   twx_f8game_fail("F8GAME_IMAGE_LENGTH: expected ${TWX_F8GAME_IMAGE_SIZE} bytes, got ${TWX_F8GAME_ACTUAL_SIZE}")
