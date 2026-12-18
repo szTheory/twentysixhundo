@@ -116,6 +116,7 @@ jobs:
             make
             tar
             curl
+            git
 
       - name: Fetch the pinned DASM archive
         env:

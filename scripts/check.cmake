@@ -2013,6 +2013,12 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
        TWX_PHASE43_LANE IN_LIST TWX_REQUIRED_HOST_TESTS OR
        TWX_PHASE43_LANE IN_LIST TWX_REQUIRED_LIBRETRO_TESTS)
       set(TWX_PHASE43_IN_INVENTORY TRUE)
+    elseif(NOT UNIX AND TWX_PHASE43_LANE MATCHES "^determinism_lint")
+      # required-tests.cmake registers the determinism lint lanes only on UNIX
+      # hosts because they need nm and objdump, so the Windows inventory is
+      # exact without them. The matrix must still name them, which the check
+      # above already enforces.
+      set(TWX_PHASE43_IN_INVENTORY TRUE)
     else()
       set(TWX_PHASE43_IN_INVENTORY FALSE)
     endif()

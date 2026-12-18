@@ -53,7 +53,16 @@ function(twx_expect_child_control CONTROL EXPECTED_RESULT EXPECTED_REASON)
     )
     set(CHILD_OUTPUT "${CHILD_OUTPUT}${CHILD_ERROR}")
     if(CONTROL STREQUAL "crash")
-      if(NOT "${CHILD_RESULT}" MATCHES "[Aa]bort|[Ss]ignal|[Ee]xception|[Tt]erminat|134|137")
+      # The control prints CRASH_CONTROL and then raises SIGABRT. POSIX hosts
+      # report that as a fault string; the Windows CRT turns it into a plain
+      # nonzero exit (3), so accept a nonzero exit only when the marker proves
+      # the deliberate abort path ran.
+      if(NOT "${CHILD_OUTPUT}" MATCHES "CRASH_CONTROL:")
+        message(FATAL_ERROR
+          "HARNESS_FAILURE: crash control omitted its CRASH_CONTROL marker: ${CHILD_OUTPUT}")
+      endif()
+      if(NOT "${CHILD_RESULT}" MATCHES "[Aa]bort|[Ss]ignal|[Ee]xception|[Tt]erminat|134|137" AND
+         NOT "${CHILD_RESULT}" MATCHES "^[1-9][0-9]*$")
         message(FATAL_ERROR
           "HARNESS_FAILURE: crash control returned '${CHILD_RESULT}' instead of a process fault")
       endif()

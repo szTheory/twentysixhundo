@@ -117,7 +117,15 @@ if(DEFINED TWX_GAME2048_ADMISSION_REPORT OR DEFINED TWX_GAME2048_LISTING OR
        IS_DIRECTORY "${TWX_PATH}" OR IS_SYMLINK "${TWX_PATH}")
       message(FATAL_ERROR "REPLAY_LISTING_IDENTITY: reported artifact is absent or unsafe")
     endif()
-    file(SHA256 "${TWX_PATH}" TWX_ACTUAL_HASH)
+    # Listing and symbol digests are CR-stripped text digests so the pinned LF
+    # values hold on Windows; the image stays a raw byte digest.
+    if(TWX_ARTIFACT STREQUAL "IMAGE")
+      file(SHA256 "${TWX_PATH}" TWX_ACTUAL_HASH)
+    else()
+      file(READ "${TWX_PATH}" TWX_ARTIFACT_TEXT)
+      string(REPLACE "\r" "" TWX_ARTIFACT_TEXT "${TWX_ARTIFACT_TEXT}")
+      string(SHA256 TWX_ACTUAL_HASH "${TWX_ARTIFACT_TEXT}")
+    endif()
     if(TWX_ARTIFACT STREQUAL "SYMBOLS")
       set(TWX_EXPECTED_HASH "${TWX_EXPECTED_SYMBOL_SHA256}")
     else()
@@ -143,7 +151,9 @@ if(DEFINED TWX_GAME2048_ADMISSION_REPORT OR DEFINED TWX_GAME2048_LISTING OR
       "REPLAY_LISTING_IDENTITY: canonical DASM provenance differs from the pinned archive")
   endif()
   set(TWX_LISTING "${TWX_GAME2048_LISTING}")
-  file(SHA256 "${TWX_LISTING}" TWX_LISTING_SHA256)
+  file(READ "${TWX_LISTING}" TWX_LISTING_TEXT)
+  string(REPLACE "\r" "" TWX_LISTING_TEXT "${TWX_LISTING_TEXT}")
+  string(SHA256 TWX_LISTING_SHA256 "${TWX_LISTING_TEXT}")
   if(NOT TWX_LISTING_SHA256 STREQUAL TWX_EXPECTED_LISTING_SHA256)
     message(FATAL_ERROR "REPLAY_LISTING_IDENTITY: canonical DASM listing differs from the admitted hash")
   endif()
@@ -189,12 +199,17 @@ else()
   endif()
 
   set(TWX_LISTING "${TWX_WORK_DIR}/game2048.lst")
-  file(SHA256 "${TWX_LISTING}" TWX_LISTING_SHA256)
+  file(READ "${TWX_LISTING}" TWX_LISTING_TEXT)
+  string(REPLACE "\r" "" TWX_LISTING_TEXT "${TWX_LISTING_TEXT}")
+  string(SHA256 TWX_LISTING_SHA256 "${TWX_LISTING_TEXT}")
   if(NOT TWX_LISTING_SHA256 STREQUAL "a4613d14507a3aab54adacc432bd2f3c426186a42b83044cf033012282e2a8f6")
     message(FATAL_ERROR "REPLAY_LISTING_IDENTITY: DASM listing differs from the admitted hash")
   endif()
 endif()
 file(READ "${TWX_LISTING}" TWX_LISTING_TEXT)
+# DASM writes CRLF on Windows; strip the carriage returns before row parsing so
+# the anchored row regex does not capture a trailing CR into the operand.
+string(REPLACE "\r" "" TWX_LISTING_TEXT "${TWX_LISTING_TEXT}")
 # Cycle costs come from the emitted opcode/addressing mode, not source comments.
 # This is a finite static path accountant: no registers, memory, CPU execution,
 # timer simulation, or emulator linkage. Loops are expanded algebraically below.

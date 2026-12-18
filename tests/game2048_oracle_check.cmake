@@ -22,7 +22,14 @@ if(EXISTS "${TWX_BUILD_DIR}" OR IS_SYMLINK "${TWX_BUILD_DIR}")
   message(FATAL_ERROR "HARNESS_FAILURE: standalone oracle build directory is not unique")
 endif()
 file(MAKE_DIRECTORY "${TWX_BUILD_DIR}")
-set(TWX_EXECUTABLE "${TWX_BUILD_DIR}/game2048-oracle")
+# Compilers append the platform executable suffix (`.exe` on Windows), so the
+# output path must carry it or the existence check below fails on that host.
+if(CMAKE_HOST_WIN32)
+  set(TWX_EXECUTABLE_SUFFIX ".exe")
+else()
+  set(TWX_EXECUTABLE_SUFFIX "")
+endif()
+set(TWX_EXECUTABLE "${TWX_BUILD_DIR}/game2048-oracle${TWX_EXECUTABLE_SUFFIX}")
 
 execute_process(
   COMMAND "${TWX_C_COMPILER}" -std=c17 -Wall -Wextra -Werror -pedantic

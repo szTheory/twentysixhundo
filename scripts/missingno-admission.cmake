@@ -280,19 +280,22 @@ foreach(ENTRY IN LISTS TWX_MISSINGNO_SELECTED)
   set(SECOND_IMAGE "${SECOND_DIR}/image.bin")
   foreach(BUILD_IMAGE IN ITEMS "${FIRST_IMAGE}" "${SECOND_IMAGE}")
     execute_process(
-      COMMAND "${TWX_DASM_EXECUTABLE}" "${SOURCE_PATH}"
+      COMMAND "${TWX_DASM_EXECUTABLE}" "${ENTRY}"
         -f3 -DNO_ILLEGAL_OPCODES "-DTIA_BASE_READ_ADDRESS=\$30"
         "-I${TWX_MISSINGNO_FIXTURE_DIR}/include"
         "-I${EXTRACTED_VCS}"
         "-o${BUILD_IMAGE}"
-      WORKING_DIRECTORY "${TWX_MISSINGNO_WORK_DIR}"
+      # Run from the fixture root and pass the relative entry, matching every
+      # other DASM invocation in the check. An absolute drive-letter source
+      # path fails to assemble on the Windows MinGW build.
+      WORKING_DIRECTORY "${TWX_MISSINGNO_FIXTURE_DIR}"
       RESULT_VARIABLE BUILD_RESULT
       OUTPUT_VARIABLE BUILD_OUTPUT
       ERROR_VARIABLE BUILD_ERROR
       TIMEOUT 60)
     if(NOT "${BUILD_RESULT}" STREQUAL "0")
       missingno_admission_fail(MISSINGNO_ADMISSION_BUILD
-        "${ENTRY} did not assemble: ${BUILD_OUTPUT}${BUILD_ERROR}")
+        "${ENTRY} did not assemble (result ${BUILD_RESULT}): ${BUILD_OUTPUT}${BUILD_ERROR}")
     endif()
     missingno_admission_regular("${BUILD_IMAGE}" BUILD_OK)
     if(NOT BUILD_OK)

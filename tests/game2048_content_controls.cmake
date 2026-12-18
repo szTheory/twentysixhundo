@@ -27,8 +27,15 @@ if(TWX_GAME2048_CONTROL STREQUAL "verify")
   endforeach()
   file(SIZE "${TWX_GAME2048_IMAGE}" TWX_IMAGE_SIZE)
   file(SHA256 "${TWX_GAME2048_IMAGE}" TWX_ACTUAL_IMAGE_SHA256)
-  file(SHA256 "${TWX_GAME2048_LISTING}" TWX_ACTUAL_LISTING_SHA256)
-  file(SHA256 "${TWX_GAME2048_SYMBOLS}" TWX_ACTUAL_SYMBOL_SHA256)
+  # The admission report records CR-stripped listing and symbol digests so the
+  # pinned LF digests hold on Windows, where DASM writes CRLF. Re-hash the same
+  # CR-stripped text here instead of the raw file bytes.
+  file(READ "${TWX_GAME2048_LISTING}" TWX_LISTING_TEXT)
+  string(REPLACE "\r" "" TWX_LISTING_TEXT "${TWX_LISTING_TEXT}")
+  string(SHA256 TWX_ACTUAL_LISTING_SHA256 "${TWX_LISTING_TEXT}")
+  file(READ "${TWX_GAME2048_SYMBOLS}" TWX_SYMBOL_TEXT)
+  string(REPLACE "\r" "" TWX_SYMBOL_TEXT "${TWX_SYMBOL_TEXT}")
+  string(SHA256 TWX_ACTUAL_SYMBOL_SHA256 "${TWX_SYMBOL_TEXT}")
   if(NOT TWX_IMAGE_SIZE EQUAL 2048 OR
      NOT TWX_ACTUAL_IMAGE_SHA256 STREQUAL TWX_GAME2048_IMAGE_SHA256 OR
      NOT TWX_ACTUAL_LISTING_SHA256 STREQUAL TWX_GAME2048_LISTING_SHA256 OR
@@ -169,25 +176,111 @@ endfunction()
 
 twx_prepare_admission_case(image-length)
 if(WIN32)
-  set(TWX_WRAPPER "${TWX_CASE_ROOT}/tool/bin/dasm-control.cmd")
-  file(WRITE "${TWX_WRAPPER}" [=[@echo off
-setlocal EnableExtensions EnableDelayedExpansion
-set "image="
-set "symbols="
-set "listing="
-for %%A in (%*) do (
-  set "twx_arg=%%~A"
-  if /I "!twx_arg:~0,2!"=="-o" set "image=!twx_arg:~2!"
-  if /I "!twx_arg:~0,2!"=="-s" set "symbols=!twx_arg:~2!"
-  if /I "!twx_arg:~0,2!"=="-l" set "listing=!twx_arg:~2!"
-)
-copy /b "%TWX_CONTROL_REFERENCE_IMAGE%" "!image!" >nul || exit /b 11
-set "TWX_CONTROL_IMAGE_OUTPUT=!image!"
-powershell -NoProfile -NonInteractive -Command "$b=[IO.File]::ReadAllBytes($env:TWX_CONTROL_REFERENCE_IMAGE); [IO.File]::WriteAllBytes($env:TWX_CONTROL_IMAGE_OUTPUT,$b[0..2046])" || exit /b 12
-copy /b "%TWX_CONTROL_REFERENCE_SYMBOLS%" "!symbols!" >nul || exit /b 13
-copy /b "%TWX_CONTROL_REFERENCE_LISTING%" "!listing!" >nul || exit /b 14
-exit /b 0
-]=])
+  # A batch wrapper cannot be relied on to receive the assembler's arguments
+  # through execute_process on Windows, so build a small native stand-in: it
+  # parses the same -o/-s/-l options and writes a 2047-byte image plus the
+  # reference symbols and listing.
+  find_program(TWX_CASE_CC NAMES clang gcc cc)
+  if(NOT TWX_CASE_CC)
+    message(FATAL_ERROR "HARNESS_FAILURE: no C compiler is available for the image-length control wrapper")
+  endif()
+  set(TWX_WRAPPER_SOURCE "${TWX_CASE_ROOT}/tool/bin/dasm-control.c")
+  file(WRITE "${TWX_WRAPPER_SOURCE}" [==[
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static const char *twx_find(int argc, char **argv, const char *prefix)
+{
+    size_t length = strlen(prefix);
+    int i;
+    for (i = 1; i < argc; ++i) {
+        if (strncmp(argv[i], prefix, length) == 0) {
+            return argv[i] + length;
+        }
+    }
+    return NULL;
+}
+
+static int twx_copy(const char *from, const char *to, size_t limit)
+{
+    FILE *in = fopen(from, "rb");
+    FILE *out;
+    char buffer[4096];
+    size_t written = 0;
+    if (in == NULL) {
+        return 0;
+    }
+    out = fopen(to, "wb");
+    if (out == NULL) {
+        fclose(in);
+        return 0;
+    }
+    for (;;) {
+        size_t want = sizeof buffer;
+        size_t got;
+        if (limit != 0 && written + want > limit) {
+            want = limit - written;
+        }
+        if (want == 0) {
+            break;
+        }
+        got = fread(buffer, 1, want, in);
+        if (got == 0) {
+            break;
+        }
+        if (fwrite(buffer, 1, got, out) != got) {
+            fclose(in);
+            fclose(out);
+            return 0;
+        }
+        written += got;
+    }
+    fclose(in);
+    return fclose(out) == 0;
+}
+
+int main(int argc, char **argv)
+{
+    const char *image = twx_find(argc, argv, "-o");
+    const char *symbols = twx_find(argc, argv, "-s");
+    const char *listing = twx_find(argc, argv, "-l");
+    const char *ref_image = getenv("TWX_CONTROL_REFERENCE_IMAGE");
+    const char *ref_symbols = getenv("TWX_CONTROL_REFERENCE_SYMBOLS");
+    const char *ref_listing = getenv("TWX_CONTROL_REFERENCE_LISTING");
+    if (image == NULL || symbols == NULL || listing == NULL ||
+        ref_image == NULL || ref_symbols == NULL || ref_listing == NULL) {
+        fputs("dasm-control: missing output argument or reference path\n", stderr);
+        return 11;
+    }
+    if (!twx_copy(ref_image, image, 2047)) {
+        fputs("dasm-control: could not write the short image\n", stderr);
+        return 12;
+    }
+    if (!twx_copy(ref_symbols, symbols, 0)) {
+        fputs("dasm-control: could not write the symbols\n", stderr);
+        return 13;
+    }
+    if (!twx_copy(ref_listing, listing, 0)) {
+        fputs("dasm-control: could not write the listing\n", stderr);
+        return 14;
+    }
+    return 0;
+}
+]==])
+  set(TWX_WRAPPER "${TWX_CASE_ROOT}/tool/bin/dasm-control.exe")
+  execute_process(
+    COMMAND "${TWX_CASE_CC}" -std=c17 -O0
+      "${TWX_WRAPPER_SOURCE}" -o "${TWX_WRAPPER}"
+    RESULT_VARIABLE TWX_WRAPPER_RESULT
+    OUTPUT_VARIABLE TWX_WRAPPER_OUTPUT
+    ERROR_VARIABLE TWX_WRAPPER_ERROR
+    TIMEOUT 60)
+  if(NOT "${TWX_WRAPPER_RESULT}" STREQUAL "0" OR
+     NOT EXISTS "${TWX_WRAPPER}" OR IS_DIRECTORY "${TWX_WRAPPER}")
+    message(FATAL_ERROR
+      "HARNESS_FAILURE: image-length control wrapper did not compile: ${TWX_WRAPPER_OUTPUT}${TWX_WRAPPER_ERROR}")
+  endif()
   file(REMOVE "${TWX_CASE_TOOL}")
   set(TWX_CASE_TOOL "${TWX_WRAPPER}")
   set(TWX_CASE_TOOL_OVERRIDE "${TWX_WRAPPER}")

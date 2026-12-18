@@ -151,7 +151,16 @@ endfunction()
 
 function(beacon_check_digest PATH EXPECTED LABEL)
   beacon_require_file("${PATH}" "${LABEL}" 67108864)
-  file(SHA256 "${PATH}" TWX_ACTUAL_SHA256)
+  # DASM writes CRLF listings and symbol files on Windows while the pinned
+  # digests are LF. The report records CR-stripped text digests, so re-hash the
+  # same CR-stripped text here rather than the raw file bytes.
+  if("${PATH}" MATCHES "\\.(lst|sym)$")
+    file(READ "${PATH}" TWX_TEXT)
+    string(REPLACE "\r" "" TWX_TEXT "${TWX_TEXT}")
+    string(SHA256 TWX_ACTUAL_SHA256 "${TWX_TEXT}")
+  else()
+    file(SHA256 "${PATH}" TWX_ACTUAL_SHA256)
+  endif()
   if(NOT TWX_ACTUAL_SHA256 STREQUAL "${EXPECTED}")
     beacon_content_fail(BEACON_CONTENT_IDENTITY "${LABEL} digest differs from its reported identity")
   endif()
