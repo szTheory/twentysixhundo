@@ -137,7 +137,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: platform-windows-failure-logs
-          path: build/**/Testing/Temporary/LastTest.log
+          path: |
+            build/**/Testing/Temporary/LastTest.log
+            build/**/game2048/clean-a/game2048.lst
+            build/**/game2048/clean-a/game2048.sym
           if-no-files-found: ignore
           retention-days: 7
 
