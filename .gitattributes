@@ -1,8 +1,4 @@
-# Normalize text files to LF in every checkout so admitted content hashes
-# match on Windows, macOS and Linux. Binary assets are left untouched.
-* text=auto eol=lf
-
-# Explicitly binary fixture assets.
-*.bin -text
-*.tar.gz -text
-*.png -text
+# Content hashes are pinned across platforms, so checkouts must be
+# byte-identical to the committed blobs. Disable all EOL conversion;
+# generated DASM text outputs are normalized by the build scripts.
+* -text
