@@ -66,6 +66,7 @@ The observed run recorded 217/217 core lanes and
 | Linux with GCC | Candidate; not executed | Fresh canonical and applicable sanitizer runs on a named Linux/GCC target |
 | Linux with Clang | Candidate; not executed | Fresh canonical and applicable sanitizer runs on a named Linux/Clang target |
 | Windows with MSVC | Candidate; not executed | Fresh regular canonical run on a named Windows/MSVC target; applicable sanitizer support must be evaluated separately |
+| Windows with MinGW-w64 (UCRT64), SDL3 host off | Executed in the platform gate | The `platform.yml` Windows job runs the canonical check on `windows-2022` with the MSYS2 UCRT64 toolchain and the SDL3 host off. This is a MinGW portability gate, not an MSVC claim; the sanitizer modes and the SDL3 host are not exercised on Windows |
 | CMake 3.21 | Design floor; not executed | Configure, build, required tests and relocated consumer under exactly CMake/CTest 3.21 |
 | Remote CI | Unavailable; not configured or run | An authorized provider and an actual run of the same canonical command |
 | SDL versions other than 3.4.22 | Not run | Fresh canonical runs against each named SDL version, including the minimum claimed |
@@ -1400,26 +1401,38 @@ only and is never performance evidence.
 
 ## Phase 44 qualification and release evidence
 
-The paired canonical qualification and the pinned Linux x86_64 libretro release
-and sanitized lanes were run on the tree that carries the Phase 44 documentation
-and version changes. Every value below is this run's observation.
+The paired canonical qualification, the pinned Linux x86_64 libretro release and
+sanitized lanes, the macOS/Windows platform gate, and the published release were
+run on the tree that carries the Phase 44 documentation, version and
+Windows-portability changes. Every value below is this run's observation.
 
 | Field | Observed value |
 |---|---|
-| Source commit | `357b02b9f9aa0ad5f80586e41a568dab7cc8e067` (the tree carrying the Phase 44 documentation and version changes); the record commit's only delta from this qualified tree is this evidence section in the two qualification records |
+| Source commit | `c7e5d3fc088b6143c96a99bb74ac347ee00167f8` (the tested tree). The published tag dereferences to snapshot commit `e5749e2c595c073e3d2f4518f5f174848201b561`, whose tree equals this tree; the record commit's only delta from the tested tree is this evidence section in the two qualification records |
 | Toolchain | Darwin/arm64; CMake/CTest 4.4.3; AppleClang 21.0.0.21000101; Unix Makefiles, Release, C17; SDL SDK/runtime 3.4.22 |
 | Paired driver | `QUALIFICATION_PASSED: regular and ASan+UBSan canonical runs`, exit 0; both mode transcripts end with `FULL_HOST_CHECK_PASSED` |
-| Regular lane counts and duration | 217/217 core lanes and 136/136 installed consumer and host lanes; core CTest 8.23 s, consumer/host CTest 11.48 s, relocated consumer build 1.08533 s, whole mode 27.6763 s |
-| ASan + UBSan lane counts and duration | 217/217 core lanes and 136/136 installed consumer and host lanes; core CTest 30.74 s, consumer/host CTest 31.83 s, relocated consumer build 1.47374 s, whole mode 71.796 s; no AddressSanitizer, LeakSanitizer or UBSan finding |
-| Retained transcripts | `build/qualification-c06797fc8a676393781b989f/regular.log` and `build/qualification-c06797fc8a676393781b989f/asan-ubsan.log` |
+| Regular lane counts and duration | 217/217 core lanes and 136/136 installed consumer and host lanes; core CTest 9.17 s, consumer/host CTest 13.53 s, relocated consumer build 1.40 s, whole mode 31.75 s |
+| ASan + UBSan lane counts and duration | 217/217 core lanes and 136/136 installed consumer and host lanes; core CTest 53.80 s, consumer/host CTest 65.92 s, relocated consumer build 3.59 s, whole mode 137.23 s; no AddressSanitizer, LeakSanitizer or UBSan finding |
+| Retained transcripts | `build/qualification-2e72f37595d0ff164a2b127c/regular.log` and `build/qualification-2e72f37595d0ff164a2b127c/asan-ubsan.log` |
+| Platform gate | `platform.yml` run `50218530765` green on macOS and Windows (MinGW-w64 UCRT64, SDL3 host off) for the tested tree; the tag release workflow's `platform-gate` call was green on the same tree |
 | Libretro image ID and toolchain | `twx-libretro-build:ubuntu24.04`, image ID `sha256:ca69ab0b67f53a18b43c0bdda3b5a49c23bb1a6a46de8c77b060dec21b6b678d`; GCC 13.3.0, CMake/CTest 3.28.3, binutils 2.42, `file` 5.45, glibc 2.39 |
 | Release lane | `LIBRETRO_LANE_MODE_PASS: mode=release tests=113` |
 | Sanitized lane | `LIBRETRO_LANE_MODE_PASS: mode=sanitized tests=96`; no AddressSanitizer, LeakSanitizer or UBSan report |
 | Combined lane | `LIBRETRO_LANE_PASS: release=113 sanitized=96`, exit 0 |
 | Inventory | `LIBRETRO_INVENTORY_PASS: lanes=108` in both modes |
 | Canonical check | `FULL_HOST_CHECK_PASSED`; 217/217 core and 136/136 installed consumer and host lanes |
+| Published release | `v0.9.0-preview.1`; public, non-draft prerelease at <https://github.com/szTheory/twentysixhundo/releases/tag/v0.9.0-preview.1>; workflow run `50219242589`; snapshot commit `e5749e2c595c073e3d2f4518f5f174848201b561` |
+| Libretro archive SHA-256 | `3cfd5bc301f554bca3fc50f4c37a82b44f54ee811c8245d5d8f387e2f27533d1`; downloaded after publication, verified with `shasum -a 256 -c`, and `RELEASE_ARTIFACT_VERIFIED` with the same digest and `display_version=v0.9.0-preview.1` |
+| Published `.info` display_version | `v0.9.0-preview.1` (`LIBRETRO_INFO_PASS` on the extracted published archive) |
+| SDL3 archive SHA-256 | `5977f7715246bbd4443a63a898995e82c86baa287cb9a93de755e56949458898`; downloaded after publication and verified with `shasum -a 256 -c` |
+| Digest parity | The `build-libretro` packaging step printed `3cfd5bc301f554bca3fc50f4c37a82b44f54ee811c8245d5d8f387e2f27533d1` and the `build-host` packaging step printed `5977f7715246bbd4443a63a898995e82c86baa287cb9a93de755e56949458898`; both equal the downloaded archive digests and their published `.sha256` files |
+| Tag identity | `v0.9.0-preview.1` dereferences to snapshot commit `e5749e2c595c073e3d2f4518f5f174848201b561`, whose tree equals the tested HEAD tree `c7e5d3fc088b6143c96a99bb74ac347ee00167f8` |
 
-These counts and markers are this run's observation. The Linux x86_64 lane is
-build and qualification evidence only and is never performance evidence, and no
-portable wall-clock threshold is recorded.
+These counts and markers are this run's observation. The published libretro
+archive was independently downloaded after publication and re-verified: its
+published `.sha256` verifies, the artifact and core-info contracts pass on its
+extracted members, and its digest equals the digest printed by the gate
+workflow's packaging step. The Linux x86_64 lane is build and qualification
+evidence only and is never performance evidence, and no portable wall-clock
+threshold is recorded.
 
