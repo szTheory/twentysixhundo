@@ -271,9 +271,10 @@ Phase 36 image.
 
 Evidence class: `measured (automated Deck harness evidence)`. The published-side
 numbers are deterministic instrumented counts from the pinned published artifact,
-not a human observation, so they are not `owner-observed`. The owner-observed
-pass remains pending, TITLE-04 is not marked fully satisfied, and this automated
-evidence does not establish physical playability or perceived audio. Where the
+not a human observation, so they are not `owner-observed`. This automated evidence
+does not by itself establish physical playability or perceived audio; the separate
+owner-observed pass on the published `v0.9.0-preview.1` core is recorded on
+2026-12-18 in the outcomes table below, and TITLE-04 is satisfied. Where the
 earlier `v0.8.0-preview.1` harness section labels its results `owner-observed`,
 this record applies the stricter reading: an unattended automated run is
 `measured`, and `owner-observed` is reserved for a human observation. The earlier
