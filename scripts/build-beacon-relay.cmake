@@ -236,7 +236,12 @@ if(NOT DEFINED TWX_DASM_EXECUTABLE OR "${TWX_DASM_EXECUTABLE}" STREQUAL "")
     beacon_fail(BEACON_DASM_PROVISION_FAILED
       "${TWX_BEACON_PROVISION_RESULT}\n${TWX_BEACON_PROVISION_OUTPUT}\n${TWX_BEACON_PROVISION_ERROR}")
   endif()
-  set(TWX_DASM_EXECUTABLE "${TWX_DASM_PREFIX}/bin/dasm")
+  # The provisioner installs dasm.exe on Windows; match its platform name.
+  if(WIN32)
+    set(TWX_DASM_EXECUTABLE "${TWX_DASM_PREFIX}/bin/dasm.exe")
+  else()
+    set(TWX_DASM_EXECUTABLE "${TWX_DASM_PREFIX}/bin/dasm")
+  endif()
   set(TWX_DASM_PROVENANCE "${TWX_DASM_PREFIX}/dasm-provenance.cmake")
 elseif(NOT DEFINED TWX_DASM_PROVENANCE OR "${TWX_DASM_PROVENANCE}" STREQUAL "")
   beacon_fail(BEACON_DASM_PROVENANCE_INVALID "a staged executable requires provenance")

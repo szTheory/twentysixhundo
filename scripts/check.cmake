@@ -2485,9 +2485,14 @@ file(GLOB_RECURSE TWX_SOURCE_ID_FILES RELATIVE "${TWX_PROJECT_ROOT}"
   "${TWX_PROJECT_ROOT}/hosts/sdl3/*.h" "${TWX_PROJECT_ROOT}/hosts/sdl3/CMakeLists.txt"
   "${TWX_PROJECT_ROOT}/hosts/libretro/*.c" "${TWX_PROJECT_ROOT}/hosts/libretro/*.h"
   "${TWX_PROJECT_ROOT}/hosts/libretro/CMakeLists.txt"
-  "${TWX_PROJECT_ROOT}/scripts/*.cmake" "${TWX_PROJECT_ROOT}/tests/*.c"
+  "${TWX_PROJECT_ROOT}/hosts/libretro/*.info"
+  "${TWX_PROJECT_ROOT}/scripts/*.cmake" "${TWX_PROJECT_ROOT}/scripts/*.sh"
+  "${TWX_PROJECT_ROOT}/tests/*.c"
   "${TWX_PROJECT_ROOT}/tests/*.h" "${TWX_PROJECT_ROOT}/tests/*.cmake"
-  "${TWX_PROJECT_ROOT}/tests/*CMakeLists.txt" "${TWX_PROJECT_ROOT}/tests/*.asm")
+  "${TWX_PROJECT_ROOT}/tests/*CMakeLists.txt" "${TWX_PROJECT_ROOT}/tests/*.asm"
+  "${TWX_PROJECT_ROOT}/tests/*.sh"
+  "${TWX_PROJECT_ROOT}/.github/workflows/*.yml"
+  "${TWX_PROJECT_ROOT}/.gitattributes")
 list(APPEND TWX_SOURCE_ID_FILES CMakeLists.txt)
 list(SORT TWX_SOURCE_ID_FILES)
 set(TWX_SOURCE_IDENTITY "")

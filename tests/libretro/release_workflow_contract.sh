@@ -4,13 +4,13 @@
 # Usage:
 #   sh tests/libretro/release_workflow_contract.sh <workflow> [--control <case>]
 #
-# Positive mode asserts the workflow has exactly three jobs (build-host,
-# build-libretro, publish), that both build jobs only upload artifacts, and that
-# the single publish job has needs on both builds, a tag guard and a tag-keyed
-# concurrency group with cancel-in-progress disabled, and runs the one
-# gh release create/upload. It also asserts the libretro build job configures,
-# builds, contracts, packages with the tagged commit's epoch and re-verifies the
-# extracted archive.
+# Positive mode asserts the workflow has exactly five jobs (release-test,
+# platform-gate, build-host, build-libretro, publish), that both build jobs only
+# upload artifacts, and that the single publish job has needs on the test and
+# platform gates plus both builds, a tag guard and a tag-keyed concurrency group
+# with cancel-in-progress disabled, and runs the one gh release create/upload. It
+# also asserts the libretro build job configures, builds, contracts, packages
+# with the tagged commit's epoch and re-verifies the extracted archive.
 #
 # Every missing tool, malformed input or unexpected result is a hard failure,
 # never a skip.
@@ -93,7 +93,7 @@ check_positive() {
     [ -n "$jobs_block" ] || fail "workflow has no jobs block"
 
     job_count=0
-    for job in build-host build-libretro publish; do
+    for job in release-test platform-gate build-host build-libretro publish; do
         count=$(printf '%s\n' "$jobs_block" | grep -c "^  ${job}:" || true)
         [ "$count" -eq 1 ] \
             || fail "job $job appears $count times (expected 1)"
@@ -119,10 +119,14 @@ check_positive() {
     # with a tag-keyed group so a release is complete or absent.
     needs_line=$(printf '%s\n' "$publish" | grep -m1 'needs:' || true)
     [ -n "$needs_line" ] || fail "publish job lacks needs"
-    case "$needs_line" in
-        *build-host*build-libretro*|*build-libretro*build-host*) ;;
-        *) fail "publish job lacks needs" ;;
-    esac
+    # Every gate must stay in the publish needs: a workflow that drops the test
+    # or platform gate would publish from an unverified tree.
+    for need in release-test platform-gate build-host build-libretro; do
+        case "$needs_line" in
+            *"$need"*) ;;
+            *) fail "publish job needs $need" ;;
+        esac
+    done
     printf '%s\n' "$publish" | grep -Fq -- "if: github.ref_type == 'tag'" \
         || fail "publish job lacks the tag guard"
     printf '%s\n' "$publish" | grep -q 'concurrency:' \

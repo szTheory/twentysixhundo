@@ -27,7 +27,7 @@ file(SHA256 "${TWX_ADMISSION}" TWX_ADMISSION_SHA256)
 if(NOT TWX_ARCHIVE_SHA256 STREQUAL "7d10b78096ba7de0ca6f7a4efe42f5696cae015a1fee0980bb64dc8b29e819a1" OR
    NOT TWX_ASM_SHA256 STREQUAL "38c1653b7569c05e842d6394b2321aa26b1aa3724aa99d18a451620798524119" OR
    NOT TWX_GRAPHICS_SHA256 STREQUAL "bc9ee05f4313f90fdf6060069ac95d53f21e96338f59d328a75fafe6a710a8db" OR
-   NOT TWX_ADMISSION_SHA256 STREQUAL "f22e96397eac1d96b093b1c1a67eb035617c739939437f0bf95a7a13493b14c6")
+   NOT TWX_ADMISSION_SHA256 STREQUAL "80695e951d12a60f0be9d7639606bba713f3b8463d0af3110b17042ec56ac324")
   message(FATAL_ERROR "REPLAY_SOURCE_IDENTITY: archive/source/graphics/admission differs from the reviewed baseline")
 endif()
 
@@ -181,12 +181,18 @@ else()
   if(NOT "${TWX_PROVISION_RESULT}" STREQUAL "0")
     message(FATAL_ERROR "HARNESS_FAILURE: pinned offline DASM provisioning failed\n${TWX_PROVISION_OUTPUT}\n${TWX_PROVISION_ERROR}")
   endif()
+  # The provisioner installs dasm.exe on Windows; match its platform name.
+  if(WIN32)
+    set(TWX_DASM_EXECUTABLE "${TWX_DASM_PREFIX}/bin/dasm.exe")
+  else()
+    set(TWX_DASM_EXECUTABLE "${TWX_DASM_PREFIX}/bin/dasm")
+  endif()
 
   execute_process(
     COMMAND "${CMAKE_COMMAND}"
       "-DTWX_GAME2048_ROOT=${TWX_ROOT}"
       "-DTWX_GAME2048_WORK_DIR=${TWX_WORK_DIR}"
-      "-DTWX_DASM_EXECUTABLE=${TWX_DASM_PREFIX}/bin/dasm"
+      "-DTWX_DASM_EXECUTABLE=${TWX_DASM_EXECUTABLE}"
       "-DTWX_DASM_PROVENANCE=${TWX_DASM_PREFIX}/dasm-provenance.cmake"
       -P "${TWX_ROOT}/scripts/build-game2048.cmake"
     TIMEOUT 180

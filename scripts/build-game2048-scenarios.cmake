@@ -41,6 +41,13 @@ if(NOT TWX_WORK_ROOT_ERROR STREQUAL "")
   message(FATAL_ERROR "${TWX_WORK_ROOT_ERROR}: scenario output root must be a new non-symlink path under build/")
 endif()
 get_filename_component(TWX_SCENARIO_WORK_DIR "${TWX_SCENARIO_WORK_DIR}" ABSOLUTE)
+# The scenario admission report writes these paths as bracket arguments that
+# later runs include(); a closing bracket in the path could end the argument
+# early.
+string(FIND "${TWX_SCENARIO_WORK_DIR}" "]" TWX_SCENARIO_WORK_BRACKET)
+if(NOT TWX_SCENARIO_WORK_BRACKET EQUAL -1)
+  message(FATAL_ERROR "SCENARIO_WORK_DIR_INVALID: the work directory path must not contain a closing bracket")
+endif()
 file(MAKE_DIRECTORY "${TWX_SCENARIO_WORK_DIR}")
 
 if(NOT DEFINED TWX_DASM_EXECUTABLE OR TWX_DASM_EXECUTABLE STREQUAL "")
@@ -69,7 +76,12 @@ if(NOT DEFINED TWX_DASM_EXECUTABLE OR TWX_DASM_EXECUTABLE STREQUAL "")
   if(NOT "${TWX_PROVISION_RESULT}" STREQUAL "0")
     message(FATAL_ERROR "SCENARIO_DASM_PROVISION: pinned offline provisioning failed (${TWX_PROVISION_RESULT})\n${TWX_PROVISION_OUTPUT}\n${TWX_PROVISION_ERROR}")
   endif()
-  set(TWX_DASM_EXECUTABLE "${TWX_DASM_PREFIX}/bin/dasm")
+  # The provisioner installs dasm.exe on Windows; match its platform name.
+  if(WIN32)
+    set(TWX_DASM_EXECUTABLE "${TWX_DASM_PREFIX}/bin/dasm.exe")
+  else()
+    set(TWX_DASM_EXECUTABLE "${TWX_DASM_PREFIX}/bin/dasm")
+  endif()
   set(TWX_DASM_PROVENANCE "${TWX_DASM_PREFIX}/dasm-provenance.cmake")
 elseif(NOT DEFINED TWX_DASM_PROVENANCE OR TWX_DASM_PROVENANCE STREQUAL "")
   message(FATAL_ERROR "SCENARIO_DASM_PROVENANCE_REQUIRED: an explicit DASM executable requires its provenance file")
@@ -486,11 +498,20 @@ foreach(TWX_SCENARIO_ID IN LISTS TWX_SCENARIO_IDS)
     "set(TWX_SCENARIO_${TWX_SCENARIO_KEY}_HELPER_CPU_CYCLES ${TWX_HELPER_CYCLES})\n"
     "set(TWX_SCENARIO_${TWX_SCENARIO_KEY}_NEW_GAME_CPU_CYCLES ${TWX_SCENARIO_TOTAL_NEW_GAME_CYCLES})\n"
     "set(TWX_SCENARIO_${TWX_SCENARIO_KEY}_STARTFRAME_DELTA_CC ${TWX_SCENARIO_FRAME_START_CC_DELTA})\n")
+  # Mirror the reported identities into build-script variables so the
+  # distinctness gate below compares real values instead of the report text.
+  set(TWX_SCENARIO_${TWX_SCENARIO_KEY}_FRAGMENT_SHA256
+    "${${TWX_SCENARIO_PREFIX}_FRAGMENT_EXPECTED_SHA256}")
+  set(TWX_SCENARIO_${TWX_SCENARIO_KEY}_SOURCE_SHA256 "${TWX_SCENARIO_SOURCE_SHA256}")
+  set(TWX_SCENARIO_${TWX_SCENARIO_KEY}_LISTING_SHA256 "${TWX_SCENARIO_LISTING_SHA256}")
+  set(TWX_SCENARIO_${TWX_SCENARIO_KEY}_SYMBOL_SHA256 "${TWX_SCENARIO_SYMBOL_SHA256}")
+  set(TWX_SCENARIO_${TWX_SCENARIO_KEY}_IMAGE_SHA256 "${TWX_SCENARIO_IMAGE_SHA256}")
 endforeach()
 
 if(TWX_SCENARIO_COUNT EQUAL 2)
   foreach(TWX_IDENTITY_FIELD IN ITEMS FRAGMENT_SHA256 SOURCE_SHA256 LISTING_SHA256 SYMBOL_SHA256 IMAGE_SHA256)
-    if(TWX_SCENARIO_2048_ATTAINED_${TWX_IDENTITY_FIELD} STREQUAL TWX_SCENARIO_NO_MOVES_${TWX_IDENTITY_FIELD})
+    if("${TWX_SCENARIO_2048_ATTAINED_${TWX_IDENTITY_FIELD}}" STREQUAL
+       "${TWX_SCENARIO_NO_MOVES_${TWX_IDENTITY_FIELD}}")
       message(FATAL_ERROR "SCENARIO_IDENTITIES_NOT_DISTINCT: ${TWX_IDENTITY_FIELD} is shared by both variants")
     endif()
   endforeach()

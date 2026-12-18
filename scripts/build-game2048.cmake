@@ -87,7 +87,12 @@ foreach(TWX_SCRIPT_PAIR IN ITEMS
 endforeach()
 
 if(NOT DEFINED TWX_DASM_EXECUTABLE OR "${TWX_DASM_EXECUTABLE}" STREQUAL "")
-  set(TWX_DASM_EXECUTABLE "${TWX_DASM_DEFAULT_PREFIX}/bin/dasm")
+  # The provisioner installs dasm.exe on Windows; match its platform name.
+  if(WIN32)
+    set(TWX_DASM_EXECUTABLE "${TWX_DASM_DEFAULT_PREFIX}/bin/dasm.exe")
+  else()
+    set(TWX_DASM_EXECUTABLE "${TWX_DASM_DEFAULT_PREFIX}/bin/dasm")
+  endif()
 endif()
 if(NOT DEFINED TWX_DASM_PROVENANCE OR "${TWX_DASM_PROVENANCE}" STREQUAL "")
   get_filename_component(TWX_DASM_EXECUTABLE_DIR "${TWX_DASM_EXECUTABLE}" DIRECTORY)
@@ -146,6 +151,12 @@ if(NOT DEFINED TWX_GAME2048_WORK_DIR OR "${TWX_GAME2048_WORK_DIR}" STREQUAL "")
   set(TWX_GAME2048_WORK_DIR "${TWX_GAME2048_ROOT}/build/game2048-${TWX_WORK_TOKEN}")
 endif()
 get_filename_component(TWX_GAME2048_WORK_DIR "${TWX_GAME2048_WORK_DIR}" ABSOLUTE)
+# The admission report writes these paths as bracket arguments that later runs
+# include(); a closing bracket in the path could end the argument early.
+string(FIND "${TWX_GAME2048_WORK_DIR}" "]" TWX_GAME2048_WORK_BRACKET)
+if(NOT TWX_GAME2048_WORK_BRACKET EQUAL -1)
+  message(FATAL_ERROR "GAME2048_WORK_DIR_INVALID: the work directory path must not contain a closing bracket")
+endif()
 if(EXISTS "${TWX_GAME2048_WORK_DIR}" OR IS_SYMLINK "${TWX_GAME2048_WORK_DIR}")
   message(FATAL_ERROR "HARNESS_FAILURE: game build root must be a new, uniquely owned path")
 endif()
