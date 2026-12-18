@@ -341,7 +341,7 @@ endforeach()
 # pinned listing and symbol digests match on every platform.
 foreach(TWX_TEXT_EXT IN ITEMS lst sym)
   file(READ "${TWX_BEACON_BUILD_A}/beacon_relay.${TWX_TEXT_EXT}" TWX_TEXT_CONTENT)
-  string(REPLACE "\r\n" "\n" TWX_TEXT_CONTENT "${TWX_TEXT_CONTENT}")
+  string(REPLACE "\r" "" TWX_TEXT_CONTENT "${TWX_TEXT_CONTENT}")
   file(WRITE "${TWX_BEACON_BUILD_A}/beacon_relay.${TWX_TEXT_EXT}" "${TWX_TEXT_CONTENT}")
 endforeach()
 
