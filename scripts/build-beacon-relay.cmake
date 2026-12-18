@@ -337,21 +337,19 @@ foreach(TWX_BEACON_EXT IN ITEMS bin lst sym)
   endif()
 endforeach()
 
-# DASM emits CRLF in its text outputs on Windows; normalize to LF so the
-# pinned listing and symbol digests match on every platform.
-foreach(TWX_TEXT_EXT IN ITEMS lst sym)
-  file(READ "${TWX_BEACON_BUILD_A}/beacon_relay.${TWX_TEXT_EXT}" TWX_TEXT_CONTENT)
-  string(REPLACE "\r" "" TWX_TEXT_CONTENT "${TWX_TEXT_CONTENT}")
-  file(WRITE "${TWX_BEACON_BUILD_A}/beacon_relay.${TWX_TEXT_EXT}" "${TWX_TEXT_CONTENT}")
-endforeach()
-
 file(SIZE "${TWX_BEACON_BUILD_A}/beacon_relay.bin" TWX_BEACON_ACTUAL_SIZE)
 if(NOT TWX_BEACON_ACTUAL_SIZE EQUAL BEACON_IMAGE_SIZE)
   beacon_fail(BEACON_IMAGE_EXTENT "${TWX_BEACON_BOARD} produced ${TWX_BEACON_ACTUAL_SIZE} bytes; expected ${BEACON_IMAGE_SIZE}")
 endif()
 file(SHA256 "${TWX_BEACON_BUILD_A}/beacon_relay.bin" TWX_BEACON_IMAGE_SHA256)
-file(SHA256 "${TWX_BEACON_BUILD_A}/beacon_relay.lst" TWX_BEACON_LISTING_SHA256)
-file(SHA256 "${TWX_BEACON_BUILD_A}/beacon_relay.sym" TWX_BEACON_SYMBOL_SHA256)
+# DASM writes the listing and symbol in different line-ending modes on
+# Windows. Hash a CR-stripped copy so the pinned LF digests match.
+file(READ "${TWX_BEACON_BUILD_A}/beacon_relay.lst" TWX_LISTING_TEXT)
+string(REPLACE "\r" "" TWX_LISTING_TEXT "${TWX_LISTING_TEXT}")
+string(SHA256 TWX_BEACON_LISTING_SHA256 "${TWX_LISTING_TEXT}")
+file(READ "${TWX_BEACON_BUILD_A}/beacon_relay.sym" TWX_SYMBOL_TEXT)
+string(REPLACE "\r" "" TWX_SYMBOL_TEXT "${TWX_SYMBOL_TEXT}")
+string(SHA256 TWX_BEACON_SYMBOL_SHA256 "${TWX_SYMBOL_TEXT}")
 foreach(TWX_BEACON_OUTPUT_KIND IN ITEMS IMAGE LISTING SYMBOL)
   if(TWX_BEACON_OUTPUT_KIND STREQUAL "IMAGE")
     set(TWX_BEACON_ACTUAL_DIGEST "${TWX_BEACON_IMAGE_SHA256}")
