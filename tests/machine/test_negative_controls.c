@@ -476,6 +476,8 @@ static int run_named_control(const char *name, const char *image_path)
         return 42;
     }
     if (strcmp(name, "crash") == 0) {
+        (void)puts("CRASH_CONTROL: deliberate abort");
+        (void)fflush(stdout);
         (void)raise(SIGABRT);
         return 43;
     }

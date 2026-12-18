@@ -831,7 +831,7 @@ accepted as evidence.
 
 [`test_negative_controls.c`](../machine/test_negative_controls.c), source
 revision `cc8871d`, SHA-256
-`1c1b1a824305a4a8adffac768165e23eeb27befc103a7445bf461fe728cc6324`, uses
+`02be1538d3a43ae5a0a515886efd7e69e9cbbd397c70c03f15858f7dbc31764c`, uses
 the authored `boot` image and temporary in-memory mutations. It checks a
 wrong marker and raster oracle, malformed image refusal with preserved
 continuation, an unsupported opcode with truthful prefix, and missing-capture

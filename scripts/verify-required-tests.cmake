@@ -178,7 +178,7 @@ function(twx_classify_ctest_results RUN_RESULT RUN_OUTPUT LABEL REGISTERED_COUNT
       set(${OUT_DETAIL} "${LABEL} test process timed out" PARENT_SCOPE)
     elseif(NOT CRASH_POSITION EQUAL -1 OR
        "${RUN_RESULT}${RUN_OUTPUT}" MATCHES
-         "[Ss]ignal|[Ss]egmentation fault|[Aa]bort")
+         "[Ss]ignal|[Ss]egmentation fault|[Aa]bort|0[xX]C0000005|3221225477|-1073741819|[Ee]xception|CRASH_CONTROL")
       set(${OUT_CLASS} "HARNESS_CRASH" PARENT_SCOPE)
       set(${OUT_DETAIL} "${LABEL} contains a crashed test process" PARENT_SCOPE)
     elseif("${RUN_OUTPUT}" MATCHES
