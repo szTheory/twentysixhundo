@@ -4,6 +4,7 @@
 _Static_assert(sizeof(float)==4,"SDL F32 input requires a32-bit float");
 #ifdef TWX_HOST_TEST
 unsigned twx_test_init_attempts;
+uint64_t (*twx_sdl_test_now)(void);
 static bool observed_init(SDL_InitFlags flags)
 { ++twx_test_init_attempts; return SDL_Init(flags); }
 #else
@@ -189,12 +190,19 @@ bool twx_sdl_handle(twx_host *h,const SDL_Event *e,uint64_t now)
     }
     return true;
 }
+static uint64_t sdl_now_ns(void)
+{
+#ifdef TWX_HOST_TEST
+    if(twx_sdl_test_now) return twx_sdl_test_now();
+#endif
+    return SDL_GetTicksNS();
+}
 bool twx_sdl_events(twx_host *h,twx_app *a,unsigned *processed)
 {
     SDL_Event event; unsigned n=0;
     while(n<64 && !h->quit && SDL_PollEvent(&event)) {
         ++n;
-        if(!twx_sdl_handle(h,&event,SDL_GetTicksNS())) {
+        if(!twx_sdl_handle(h,&event,sdl_now_ns())) {
             if(h->stopped) fprintf(stderr,"%s\n",twx_host_error_message(h->error));
             if(a->audio)(void)twx_app_audio(a,h,false);
             return false;

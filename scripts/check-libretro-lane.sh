@@ -182,6 +182,7 @@ release)
         twx_libretro_video_frame twx_libretro_video_fallback \
         twx_libretro_title_control_12 \
         twx_libretro_audio_frame twx_libretro_audio_parity \
+        twx_libretro_zero_allocation \
         twx_libretro_audio_lifecycle \
         twx_libretro_savestate \
         twx_libretro_runahead \
@@ -219,6 +220,7 @@ sanitized)
         twx_libretro_video_frame twx_libretro_video_fallback \
         twx_libretro_title_control_12 \
         twx_libretro_audio_frame twx_libretro_audio_parity \
+        twx_libretro_zero_allocation \
         twx_libretro_audio_lifecycle \
         twx_libretro_savestate \
         twx_libretro_runahead \

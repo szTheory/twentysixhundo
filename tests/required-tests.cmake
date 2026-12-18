@@ -308,6 +308,33 @@ set(TWX_REQUIRED_TESTS
   "title_replay_manifest|core"
 )
 
+# Phase 43 EFF-02: the zero-allocation advance lane and its injection control.
+# Both are portable C executables that link the instrumented test core.
+list(APPEND TWX_REQUIRED_TESTS
+  "zero_allocation_advance|core"
+  "zero_allocation_injection|core")
+
+# Phase 43 EFF-02: the deterministic work ratchet's positive and observation
+# lanes plus its raise and strict-refusal controls.
+list(APPEND TWX_REQUIRED_TESTS
+  "work_ratchet|core"
+  "work_ratchet_observe|core"
+  "work_ratchet_raise|core"
+  "work_ratchet_refuse|core")
+
+# Phase 43 EFF-01: the determinism lint inspects a dedicated uninstrumented core
+# archive with nm and objdump, so its lanes are registered only on UNIX hosts
+# and the Windows inventory stays exact.
+if(UNIX)
+  list(APPEND TWX_REQUIRED_TESTS
+    "determinism_lint|core"
+    "determinism_lint_host_symbol|core"
+    "determinism_lint_writable_global|core"
+    "determinism_lint_floating_point|core"
+    "determinism_lint_symbols|core"
+    "determinism_lint_refusals|core")
+endif()
+
 # Host registrations are separate from the invariant headless inventory.
 set(TWX_REQUIRED_HOST_TESTS installed_sdl3_tracer installed_sdl3_build_controls installed_sdl3_presentation installed_sdl3_source_pixels installed_sdl3_video installed_sdl3_files installed_sdl3_controls installed_sdl3_events installed_sdl3_pcm installed_sdl3_pacing installed_sdl3_audio_queue installed_sdl3_perf_controls installed_sdl3_inventory_controls installed_sdl3_f8game installed_sdl3_object_picture)
 list(APPEND TWX_REQUIRED_HOST_TESTS installed_sdl3_beacon_f6_route)
@@ -364,6 +391,12 @@ list(APPEND TWX_REQUIRED_HOST_MARKERS
   "installed_sdl3_palette_drift|SDL3_PALETTE_DRIFT_PASS"
   "installed_sdl3_palette_native_index|SDL3_PALETTE_NATIVE_INDEX_PASS"
   "installed_sdl3_palette_machine_unchanged|SDL3_PALETTE_MACHINE_UNCHANGED_PASS")
+
+# Phase 43 EFF-03: a pinned fake clock that never advances must increment the
+# underflow counter and fail the pacing gate predicate.
+list(APPEND TWX_REQUIRED_HOST_TESTS installed_sdl3_pacing_starved_clock)
+list(APPEND TWX_REQUIRED_HOST_MARKERS
+  "installed_sdl3_pacing_starved_clock|SDL3_PACING_STARVED_CLOCK_PASS")
 
 # These integration tests exercise POSIX file semantics (O_NOFOLLOW, regular-file
 # admission, temporary staging, and atomic replacement) and POSIX `sh` launcher
@@ -492,6 +525,12 @@ set(TWX_REQUIRED_LIBRETRO_TESTS
   libretro_triage_contract_stale_pacing
   libretro_title_control_12
   libretro_triage_contract_content_byte
+  # Phase 43 EFF-02: the in-process retro_run zero-allocation lane and its
+  # injection and no-op-replay controls, raising the required libretro
+  # inventory from 105 to 108.
+  libretro_zero_allocation
+  libretro_zero_allocation_injection
+  libretro_zero_allocation_no_progress
 )
 
 # The declared, explicit definition of what the Linux-only observed set must

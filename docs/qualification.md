@@ -21,14 +21,14 @@ artifact hashes and the admitted fixture hashes before cleanup.
 | CMake / CTest | 4.4.3 / 4.4.3 |
 | Generator / configuration | Unix Makefiles / Release |
 | Language mode | C17, required, extensions disabled; core and installed consumer compile commands checked |
-| Regular canonical inventory | Observed required inventory: 205 required core lanes and 135 installed consumer and host lanes: 172 pre-Phase-26 core lanes plus 10 Phase 26 core lanes plus 4 Phase 30 core lanes plus 4 Phase 38 core lanes plus 8 Phase 39 core lanes plus 3 Phase 41 core lanes plus 4 Phase 42 doc-gate core lanes; 102 installed consumer lanes; 33 SDL3 host lanes (28 pre-Phase-26 plus one Phase 26 host lane plus four Phase 42 host lanes); all required lanes executed and passed |
-| Sanitized canonical inventory | Observed required inventory: 205 core lanes and 135 installed consumer and host lanes, with the relocated consumers and host instrumented too |
+| Regular canonical inventory | Observed required inventory: 217 required core lanes and 136 installed consumer and host lanes: 172 pre-Phase-26 core lanes plus 10 Phase 26 core lanes plus 4 Phase 30 core lanes plus 4 Phase 38 core lanes plus 8 Phase 39 core lanes plus 3 Phase 41 core lanes plus 4 Phase 42 doc-gate core lanes plus 12 Phase 43 core lanes; 102 installed consumer lanes; 34 SDL3 host lanes (28 pre-Phase-26 plus one Phase 26 host lane plus four Phase 42 host lanes plus one Phase 43 host lane); all required lanes executed and passed |
+| Sanitized canonical inventory | Observed required inventory: 217 core lanes and 136 installed consumer and host lanes, with the relocated consumers and host instrumented too |
 | Fixture inventory | The 26 authored probe images (the fourteen original 4 KiB images, the stack, edge, object-probe, frame-probe, audio-probe and frame-stall guests, and the F8, F6 and F4 probe images with their reset-any variants), the admitted 2048 image, the two finite scenario images, the admitted 8 KiB F8 game image, and the pinned missingno MIT source subset with its 14 assembled RAM-verdict self-test images; the authored probes and admitted images are checked against `tests/fixtures/PROVENANCE.md` and the missingno subset against its manifest |
 | Host runtime | SDL SDK and runtime 3.4.22 with the dummy video and audio drivers; no window or audio device |
 | Core runtime dependencies | None |
 
 The core and installed additions are registered exactly once in the fail-closed inventory:
-the exact 205 core, 102 consumer and 33 SDL3 host entries match the committed
+the exact 217 core, 102 consumer and 34 SDL3 host entries match the committed
 manifest, no required lane is disabled, skipped or `WILL_FAIL`, and every host
 lane is matched to its own numbered marker row. The canonical check rejects a
 missing, extra, duplicated, disabled, skipped or inverted required lane before
@@ -48,15 +48,16 @@ The 2026-12-08 paired run predates the twenty-three core lanes added in Phases
 installed lanes; its recorded 149/120 counts remain that run's observation. The 2026-12-10 pair predates the Phase 25 owner-launch host lane
 and the Phase 26 diagnostics lanes; its recorded 172/129 counts remain that
 run's observation (102 consumer and 27 SDL3 host lanes). The exact current
-inventory is 205 required core lanes and 135
+inventory is 217 required core lanes and 136
 installed consumer and host lanes: 172 pre-Phase-26 core lanes plus 10 Phase 26
 core lanes plus 4 Phase 30 core lanes plus 4 Phase 38 core lanes
 (`tia_audio_model_freeze`, `tia_audio_model`, `tia_audio_model_controls`,
 `tia_audio_model_independence`) plus 8 Phase 39 core lanes plus 3 Phase 41 core
-lanes plus 4 Phase 42 doc-gate core lanes, 102 installed consumer lanes
-unchanged, and 28 pre-Phase-26 SDL3 host lanes plus one Phase 26 host lane plus
-four Phase 42 host lanes. The observed run recorded 205/205 core lanes and
-135/135 installed consumer and host lanes.
+lanes plus 4 Phase 42 doc-gate core lanes plus 12 Phase 43 core lanes, 102
+installed consumer lanes unchanged, and 28 pre-Phase-26 SDL3 host lanes plus one
+Phase 26 host lane plus four Phase 42 host lanes plus one Phase 43 host lane.
+The observed run recorded 217/217 core lanes and
+136/136 installed consumer and host lanes.
 
 ## Candidate and unavailable environments
 
@@ -90,26 +91,33 @@ Command, run in the background with the SDL dummy drivers and no window opened:
     cmake -DTWX_DASM_ARCHIVE=build/inputs/dasm-v2.20.18.tar.gz -DTWX_ENABLE_SDL3_HOST=ON -P scripts/qualify.cmake
 
 This pair is the latest full Darwin canonical run. It supersedes the
-`6adaf8b8c3fb4933465f3f2c` pair for the current inventory; that pair's 198/198
-core and 131/131 installed counts remain its own observation. This Darwin run
+`b34e84034c234e6d23876485` pair for the current inventory; that pair's 205/205
+core and 135/135 installed counts remain its own observation. This Darwin run
 does not build the Linux libretro module, so the Phase 40 savestate, run-ahead
 and latency lanes and the Phase 42 palette option lanes are measured in the
 pinned Linux lane and only their live fail-closed count is recorded here.
 
 | Field | Observed value |
 |---|---|
-| Run token | `b34e84034c234e6d23876485`; bound 180 seconds per canonical run |
+| Run token | `c06797fc8a676393781b989f`; bound 180 seconds per canonical run |
 | Date | 2026-12-17 (UTC) |
-| Source identity | Base commit `529d641cf171910c4b80829203b1c356143b3221`; source tree SHA-256 `ee0b77b6756a9e71ee24eceaaaff2f6c8e765954a63ffedabe722a8aeb16bf0c`, identical in both transcripts |
+| Source identity | Base commit `357b02b9f9aa0ad5f80586e41a568dab7cc8e067`; source tree SHA-256 `8b09b021ee795d0ee9b6b9e702dbe12489674fb940d244f4da50d7eff4088e62`, identical in both transcripts |
 | Toolchain | CMake/CTest 4.4.3; AppleClang 21.0.0.21000101; Darwin/arm64; SDL 3.4.22 SDK/runtime; Unix Makefiles, Release, C17 |
 | Result lines | Both modes: `FULL_HOST_CHECK_PASSED`, retained in each mode's transcript; the outer driver printed `QUALIFICATION_PASSED: regular and ASan+UBSan canonical runs` and exited 0; that output and exit status are not part of the retained per-mode transcripts |
-| Regular | 205/205 core lanes (8.15 s CTest) and 135/135 installed consumer/host lanes (12.31 s CTest); relocated consumer build 1.27797 s; whole mode 30.4086 s, 17% of its bound |
-| ASan + UBSan | 205/205 core lanes (32.13 s CTest) and 135/135 installed consumer/host lanes (36.43 s CTest); relocated consumer build 1.59682 s; whole mode 77.8126 s, 43% of its bound; no sanitizer finding |
-| Artifact identities | Core archive `e3b0f0278c6803318e2f7e30d8c73c7a3ee3db502fe1fae9de14b6bdbe968e8a` (regular) and `ad37c0c19e16c5723dc5096a99d932fb953def927456b92f32d0df1ec2216872` (ASan+UBSan); relocated `twx_object_probe_consumer` `70380398929cb22d788dcfe6616a34829527ccf5af5ca1fda474096fe32ed3ad` / `1e1eaef9e8fcc81e780f50fa87bb3dd174046b948748004e07700fbff00881f1`; host `sdl3/twx_sdl3_pcm` `b3e26b927036b70a03fa9f13bfc68f6ee9381e9c9a7dfd3b74b8db9e0d86c1da` / `b1fe8f4c236a738328b297f4ab6f5aaddec86644c3980ccedf98428a5e5a26f2` and `sdl3/twx_sdl3_object_picture` `79290f39885acfb8ab4ff20bde53b6f580004fce055a83933112d98915cf07c7` / `28594f93213cdacc538f8bf567325e3f545d534d036fb0be7a136ab356688f47`; the complete consumer and host set is in the retained transcripts |
+| Regular | 217/217 core lanes (8.23 s CTest) and 136/136 installed consumer/host lanes (11.48 s CTest); relocated consumer build 1.08533 s; whole mode 27.6763 s, 15% of its bound |
+| ASan + UBSan | 217/217 core lanes (30.74 s CTest) and 136/136 installed consumer/host lanes (31.83 s CTest); relocated consumer build 1.47374 s; whole mode 71.796 s, 40% of its bound; no sanitizer finding |
+| Artifact identities | Core archive `0d0dd25e52d3f0d45fbc764c942dc9be52873af09a9208c2ed4b015c791c2190` (regular) and `6044592c5c2753ef6dbbc8457442f98a4e053fad940c1cb4c4715bae2b6d46af` (ASan+UBSan); relocated `twx_object_probe_consumer` `70380398929cb22d788dcfe6616a34829527ccf5af5ca1fda474096fe32ed3ad` / `48823db5385af5651daeb444a44a0e2e1e2f9d448a23d7b1c542c9ad40ef800e`; host `sdl3/twx_sdl3_pcm` `ab38bca5bfe811bb30e8a4649323b35f8d6c75c72dcd28479d17e8262a028e9b` / `ebf29f56f46d1de74b91ab6b4d7ffc9897d2ed3c0d49907a20328d01779f42a5` and `sdl3/twx_sdl3_object_picture` `e783784aa629fe3231d6f40fb837d476821cc1d8ef0826ad0f0fbb7b0d973748` / `68608676299a71a9a84295ad867a468b052bdd0a2e65ec2ec5dac676fe88e869`; the complete consumer and host set is in the retained transcripts |
 | Missingno cross-check | `MISSINGNO_ADMISSION_OK tests=14 selected=14` and `MISSINGNO_SELFTEST_PASS tests=14 selected=14`; admission and the differential runner remain part of the core CTest total |
 | SDL output | SDL SDK/runtime 3.4.22; both video and audio used dummy drivers; `SDL3_DUMMY_READY` confirmed a hidden software renderer |
-| Libretro lanes | This Darwin run does not build the Linux libretro module. The live fail-closed libretro inventory is 105/105 lanes, measured in the pinned Linux x86_64 release lane (`LIBRETRO_INVENTORY_PASS: lanes=105`); the Phase 42 palette option lane and its two controls pass there, the savestate PCM-vacuity control is now a required lane, and the Phase 40 savestate, latency and run-ahead lanes and their four broken-host controls remain part of that pinned lane |
-| Transcripts | `regular.log` and `asan-ubsan.log` under `build/qualification-b34e84034c234e6d23876485/`; per-mode build roots were removed by the driver |
+| Libretro lanes | This Darwin run does not build the Linux libretro module. The live fail-closed libretro inventory is 108/108 lanes, measured in the pinned Linux x86_64 release lane (`LIBRETRO_INVENTORY_PASS: lanes=108`); the Phase 42 palette option lane and its two controls pass there, the savestate PCM-vacuity control is now a required lane, and the Phase 40 savestate, latency and run-ahead lanes and their four broken-host controls, plus the Phase 43 determinism, work and pacing lanes, remain part of that pinned lane |
+| Transcripts | `regular.log` and `asan-ubsan.log` under `build/qualification-c06797fc8a676393781b989f/`; per-mode build roots were removed by the driver |
+
+The `b34e84034c234e6d23876485` pair of 2026-12-17 remains historical. At base
+commit `529d641cf171910c4b80829203b1c356143b3221` and source tree SHA-256
+`ee0b77b6756a9e71ee24eceaaaff2f6c8e765954a63ffedabe722a8aeb16bf0c` it recorded
+205/205 core and 135/135 installed consumer/host lanes before the twelve Phase 43
+core lanes, the one Phase 43 host lane and the three Phase 43 libretro lanes were
+added; those counts remain that run's observation.
 
 The `6adaf8b8c3fb4933465f3f2c` pair of 2026-12-16 remains historical. At base
 commit `72dad38a2b97458d90c1f9791bb65074c19140f5` and source tree SHA-256
@@ -1254,8 +1262,9 @@ Phase 40 adds 16 libretro lanes: four savestate, two core-info controls, three
 latency, three run-ahead depths and four run-ahead controls. The live
 fail-closed lists are therefore 201/201 core, 131/131 installed consumer and
 host, and 101/101 libretro. Phase 41 later raised the core list from 198 to 201
-and the libretro list from 99 to 101. The savestate PCM-vacuity control is a
-later required lane, so the current libretro inventory is 105.
+and the libretro list from 99 to 101. The savestate PCM-vacuity control and
+the Phase 42 and Phase 43 lanes are later required lanes,
+so the current libretro inventory is 108.
 
 | Lane | Kind | Registration and named control |
 |---|---|---|
@@ -1327,9 +1336,9 @@ Phase 42 replaces the hand-authored presentation palette with the documented
 before host conversion, declares the exact video rationals and exposes a
 presentation-only Palette core option. The Phase 42 additions are four core
 doc-gate lanes, four host lanes and three libretro lanes. The current inventory
-is 205 required core lanes, 135 installed consumer and host lanes (102
-installed consumer lanes and 33 SDL3 host lanes) and
-105 required libretro lanes. Each lane below is registered exactly once in the
+is 217 required core lanes, 136 installed consumer and host lanes (102
+installed consumer lanes and 34 SDL3 host lanes) and
+108 required libretro lanes. Each lane below is registered exactly once in the
 fail-closed inventory.
 
 | Lane | Kind | Registration and named control |
@@ -1351,7 +1360,66 @@ and three Phase 42 libretro lanes. They raise the required core inventory from
 201 to 205, the installed consumer and host inventory from 131 to 135 (102
 installed consumer lanes and 33 SDL3 host lanes) and the required libretro
 inventory from 101 to 104. The savestate PCM-vacuity control is a later
-required lane, so the live libretro inventory is 105. Every Phase 42 lane is
+required lane, and Phase 43 adds three more,
+so the live libretro inventory is 108. Every Phase 42 lane is
 registered exactly once in the fail-closed inventory, and the canonical check
 rejects a missing, extra, duplicated, disabled, skipped or inverted lane.
+
+## Phase 43 determinism, work and pacing matrix
+
+Phase 43 adds twelve core lanes, one host lane and three libretro lanes. They
+raise the required core inventory from 205 to 217, the installed consumer and
+host inventory from 135 to 136 (102 consumer and 34 SDL3 host) and the required
+libretro inventory from 105 to 108. The current inventory is
+217 required core lanes, 136 installed consumer and host lanes and
+108 required libretro lanes. Each lane below is registered exactly once in the
+fail-closed inventory.
+
+| Lane | Kind | Registration and named control |
+|---|---|---|
+| `determinism_lint` | core | The uninstrumented `twx_determinism_core` archive passes the eleven-member determinism lint and reports the instruction total. Marker `DETERMINISM_LINT_PASS: members=11 instructions=<n>`. |
+| `determinism_lint_host_symbol` | core | Named control: a reference to a host symbol in the linted archive is rejected. Marker `DETERMINISM_LINT_CONTROL_HOST_PASS`. |
+| `determinism_lint_writable_global` | core | Named control: a writable global in the linted archive is rejected. Marker `DETERMINISM_LINT_CONTROL_GLOBAL_PASS`. |
+| `determinism_lint_floating_point` | core | Named control: a floating-point instruction in the linted archive is rejected, with `fmov` explicitly allowed because `sha256.c.o` contains an integer bit-move through a vector register. Marker `DETERMINISM_LINT_CONTROL_FLOAT_PASS`. |
+| `determinism_lint_symbols` | core | Named control: an undefined symbol is rejected without the entry-point guard, and the refusal control exercises that guard directly. Marker `DETERMINISM_LINT_CONTROL_SYMBOLS_PASS`. |
+| `determinism_lint_refusals` | core | Named control: the refusal cases reject missing, duplicate and unknown lint inputs with fixed diagnostics. Marker `DETERMINISM_LINT_CONTROL_REFUSALS_PASS: cases=<n>`. |
+| `zero_allocation_advance` | core | The advance path allocates nothing across the measured frames, asserted by the allocation-delta predicate. Marker `ZERO_ALLOCATION_ADVANCE_PASS`. |
+| `zero_allocation_injection` | core | Named control: an injected allocation is detected by the same allocation-delta predicate the positive lane uses. Marker `ZERO_ALLOCATION_INJECTION_PASS`. |
+| `work_ratchet` | core | The frame-probe workload matches the committed deterministic work baseline for color clocks, CPU cycles and bus accesses. Marker `WORK_RATCHET_PASS`. |
+| `work_ratchet_observe` | core | The observe mode prints the measured counters without gating. Marker `WORK_RATCHET_OBSERVE`. |
+| `work_ratchet_raise` | core | Named control: an in-memory baseline of one more bus access is accepted after a genuine improvement while the fixed color-clock and CPU-cycle extents still hold. Marker `WORK_RATCHET_RAISE_PASS`. |
+| `work_ratchet_refuse` | core | Named control: malformed, duplicate, unknown and missing workloads are refused by the strict parser. Marker `WORK_RATCHET_REFUSE_PASS: cases=<n>`. |
+| `libretro_zero_allocation` | libretro | The adapter's `retro_run` path allocates nothing across sixty frames. Marker `LIBRETRO_ZERO_ALLOCATION_PASS: frames=60`. |
+| `libretro_zero_allocation_injection` | libretro | Named control: an injected allocation in the adapter path is detected by the same predicate. Marker `LIBRETRO_ZERO_ALLOCATION_INJECTION_PASS`. |
+| `libretro_zero_allocation_no_progress` | libretro | Named control: an allocation-free call that makes no progress is still rejected. Marker `LIBRETRO_ZERO_ALLOCATION_NO_PROGRESS_PASS`. |
+| `installed_sdl3_pacing_starved_clock` | host | The pinned fake clock that never advances increments the underflow counter and fails the pacing gate predicate. Marker `SDL3_PACING_STARVED_CLOCK_PASS`. |
+
+Every Phase 43 lane is registered exactly once in the fail-closed inventory and
+no lane is exempted. The Linux x86_64 lane is build and qualification evidence
+only and is never performance evidence.
+
+## Phase 44 qualification and release evidence
+
+The paired canonical qualification and the pinned Linux x86_64 libretro release
+and sanitized lanes were run on the tree that carries the Phase 44 documentation
+and version changes. Every value below is this run's observation.
+
+| Field | Observed value |
+|---|---|
+| Source commit | `357b02b9f9aa0ad5f80586e41a568dab7cc8e067` (the tree carrying the Phase 44 documentation and version changes); the record commit's only delta from this qualified tree is this evidence section in the two qualification records |
+| Toolchain | Darwin/arm64; CMake/CTest 4.4.3; AppleClang 21.0.0.21000101; Unix Makefiles, Release, C17; SDL SDK/runtime 3.4.22 |
+| Paired driver | `QUALIFICATION_PASSED: regular and ASan+UBSan canonical runs`, exit 0; both mode transcripts end with `FULL_HOST_CHECK_PASSED` |
+| Regular lane counts and duration | 217/217 core lanes and 136/136 installed consumer and host lanes; core CTest 8.23 s, consumer/host CTest 11.48 s, relocated consumer build 1.08533 s, whole mode 27.6763 s |
+| ASan + UBSan lane counts and duration | 217/217 core lanes and 136/136 installed consumer and host lanes; core CTest 30.74 s, consumer/host CTest 31.83 s, relocated consumer build 1.47374 s, whole mode 71.796 s; no AddressSanitizer, LeakSanitizer or UBSan finding |
+| Retained transcripts | `build/qualification-c06797fc8a676393781b989f/regular.log` and `build/qualification-c06797fc8a676393781b989f/asan-ubsan.log` |
+| Libretro image ID and toolchain | `twx-libretro-build:ubuntu24.04`, image ID `sha256:ca69ab0b67f53a18b43c0bdda3b5a49c23bb1a6a46de8c77b060dec21b6b678d`; GCC 13.3.0, CMake/CTest 3.28.3, binutils 2.42, `file` 5.45, glibc 2.39 |
+| Release lane | `LIBRETRO_LANE_MODE_PASS: mode=release tests=113` |
+| Sanitized lane | `LIBRETRO_LANE_MODE_PASS: mode=sanitized tests=96`; no AddressSanitizer, LeakSanitizer or UBSan report |
+| Combined lane | `LIBRETRO_LANE_PASS: release=113 sanitized=96`, exit 0 |
+| Inventory | `LIBRETRO_INVENTORY_PASS: lanes=108` in both modes |
+| Canonical check | `FULL_HOST_CHECK_PASSED`; 217/217 core and 136/136 installed consumer and host lanes |
+
+These counts and markers are this run's observation. The Linux x86_64 lane is
+build and qualification evidence only and is never performance evidence, and no
+portable wall-clock threshold is recorded.
 

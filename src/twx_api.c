@@ -40,6 +40,22 @@ void twx_test_clear_machine_allocation_failure(void)
 {
     fail_next_machine_allocation = false;
 }
+
+twx_test_work_stats twx_test_work_query(const twx_machine *machine)
+{
+    twx_test_work_stats stats;
+
+    if (machine == NULL) {
+        stats.color_clocks = 0u;
+        stats.cpu_cycles = 0u;
+        stats.bus_accesses = 0u;
+        return stats;
+    }
+    stats.color_clocks = machine->guest_color_clock;
+    stats.cpu_cycles = machine->cpu_cycle_count;
+    stats.bus_accesses = machine->bus_access_count;
+    return stats;
+}
 #endif
 
 static const twx_profile_info diagnostic_profile = {

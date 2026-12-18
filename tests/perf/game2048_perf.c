@@ -347,10 +347,16 @@ static int mode(const char *path,unsigned channels,bool short_run)
 static int host_observations(void)
 {
     twx_host h={0};
-    if(!twx_host_clock(&h,0)||!twx_host_clock(&h,100000000)||h.debt!=357954)return fail("PACING_MISMATCH","100ms exact debt");
+    /* Anchored pacing: the deadline target comes from the absolute anchor, so
+     * the one-frame (59736-clock) lag is the overrun threshold and a 100 ms
+     * elapsed interval rebases instead of accumulating 357954 clocks of debt. */
+    if(!twx_host_clock(&h,0)||!twx_host_clock(&h,16688200)||h.debt!=59736||h.overruns)
+        return fail("PACING_MISMATCH","exact one-frame anchored lag");
     uint64_t lag=h.debt;
-    if(!twx_host_clock(&h,100000280)||h.overruns!=1||h.debt || !twx_host_clock(&h,200000281)||h.overruns!=2)
-        return fail("PACING_MISMATCH","debt and jump rebase");
+    if(!twx_host_clock(&h,100000000)||h.overruns!=1||h.debt ||
+       !twx_host_clock(&h,100000280)||h.overruns!=1||h.debt!=1 ||
+       !twx_host_clock(&h,200000281)||h.overruns!=2||h.debt)
+        return fail("PACING_MISMATCH","anchored overrun and jump rebase");
     printf("PERF_HOST: fake_lag_cc=%llu fake_overruns=%llu final_debt_cc=%llu dummy_queue_highwater_input_bytes=%llu dummy_overflows=%llu actual_submitted_pcm=%llu\n",(unsigned long long)lag,(unsigned long long)h.overruns,(unsigned long long)h.debt,(unsigned long long)app.queue_highwater,(unsigned long long)app.queue_overflows,(unsigned long long)app.submitted);
     twx_app fake={0};fake.ops=twx_app_defaults();fake.audio=(SDL_AudioStream *)&fake;
     fake.ops.queued_audio=fake_queued;fake.ops.put_audio=fake_put;fake.ops.clear_audio=fake_clear;fake.ops.resume_audio=fake_ok;

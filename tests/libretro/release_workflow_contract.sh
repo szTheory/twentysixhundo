@@ -148,6 +148,15 @@ check_positive() {
     printf '%s\n' "$publish" | grep -q -- '--draft=false' \
         || fail "publish job does not clear the draft state on an existing release"
 
+    # Both packagers name the archive with the release version, so the expected
+    # list must assert the versioned prefixes the tag run actually produces.
+    require_text "$publish" \
+        'twentysixhundo-sdl3-linux-x86_64-${GITHUB_REF_NAME}.tar.gz' \
+        "publish job does not assert the versioned SDL3 archive"
+    require_text "$publish" \
+        'twentysixhundo-libretro-linux-x86_64-${GITHUB_REF_NAME}.tar.gz' \
+        "publish job does not assert the versioned libretro archive"
+
     # The host build job packages and uploads; it does not publish.
     require_text "$build_host" 'upload-artifact@v4' \
         "build-host does not upload an artifact"

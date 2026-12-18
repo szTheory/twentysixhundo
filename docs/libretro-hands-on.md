@@ -90,6 +90,22 @@ are lane results, not a Deck observation: the
 Linux x86_64 lane is build and qualification evidence only, it is never
 performance evidence, and this route makes no hardware claim.
 
+## Palette option
+
+The core registers one core option, `twx_palette`, with exactly one value,
+`ntsc`. The option is presentation-only: it selects the project-authored
+palette that turns the raw color plane into host RGB, and it changes no machine
+state, frame boundary or native-index plane. A change takes effect at load, so
+reload the content after changing it.
+
+## Input latency
+
+The first guest sample change and the first changed output frame occur on the
+same retro_run call that polls the input, so the adapter adds no extra frame of
+input latency. This is a lane result rather than a host display-latency claim:
+the Linux x86_64 lanes are build and qualification evidence only and make no
+hardware or Deck claim.
+
 ## Expected log
 
 The log prefix varies by RetroArch version, so match the fields, not the

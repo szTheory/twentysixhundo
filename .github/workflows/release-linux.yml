@@ -253,10 +253,10 @@ jobs:
         # release. Fail here instead of after the release exists.
         run: |
           set -eu
-          expected="dist/twentysixhundo-linux-x86_64.tar.gz
-          dist/twentysixhundo-linux-x86_64.tar.gz.sha256
-          dist/twentysixhundo-libretro-linux-x86_64.tar.gz
-          dist/twentysixhundo-libretro-linux-x86_64.tar.gz.sha256"
+          expected="dist/twentysixhundo-sdl3-linux-x86_64-${GITHUB_REF_NAME}.tar.gz
+          dist/twentysixhundo-sdl3-linux-x86_64-${GITHUB_REF_NAME}.tar.gz.sha256
+          dist/twentysixhundo-libretro-linux-x86_64-${GITHUB_REF_NAME}.tar.gz
+          dist/twentysixhundo-libretro-linux-x86_64-${GITHUB_REF_NAME}.tar.gz.sha256"
           status=0
           for asset in $expected; do
             if [ ! -s "$asset" ]; then

@@ -524,6 +524,7 @@ file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/tia_object_anchors.h"
 file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/tia_object_scenarios.h"
   TWX_OBJECT_COMPOSITOR_SCENARIOS_SHA256)
 target_compile_definitions(tia_object_compositor PRIVATE
+  TWX_TEST_TRACE=1
   TWX_TIA_OBJECT_MODEL_SHA256="${TWX_OBJECT_COMPOSITOR_MODEL_SHA256}"
   TWX_TIA_OBJECT_ANCHORS_SHA256="${TWX_OBJECT_COMPOSITOR_ANCHORS_SHA256}"
   TWX_TIA_OBJECT_SCENARIOS_SHA256="${TWX_OBJECT_COMPOSITOR_SCENARIOS_SHA256}"
@@ -786,6 +787,7 @@ set_target_properties(tia_observer PROPERTIES
   C_EXTENSIONS NO
 )
 target_link_libraries(tia_observer PRIVATE twx_test_core)
+target_compile_definitions(tia_observer PRIVATE TWX_TEST_TRACE=1)
 twx_enable_test_sanitizers(tia_observer)
 add_test(NAME tia_observer COMMAND tia_observer)
 set_tests_properties(tia_observer PROPERTIES TIMEOUT 10)
@@ -1284,6 +1286,89 @@ target_include_directories(twx_allocation_probe PRIVATE "${PROJECT_SOURCE_DIR}/t
 target_link_libraries(twx_allocation_probe PRIVATE twx_test_core)
 set_target_properties(twx_allocation_probe PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
 twx_enable_test_sanitizers(twx_allocation_probe)
+
+# Phase 43 EFF-02: the fail-closed zero-allocation advance lane. The probe links
+# the instrumented test core so twx_test_allocation_* resolves, and builds the
+# authored frame-probe guest itself, so the lane needs no private image.
+add_executable(twx_zero_allocation
+  perf/zero_allocation.c
+  fixtures/diagnostic_recipe.c
+)
+set_target_properties(twx_zero_allocation PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO
+)
+target_compile_definitions(twx_zero_allocation PRIVATE
+  TWX_TEST_TRACE=1
+  TWX_FIXTURE_NO_MAIN=1
+)
+target_include_directories(twx_zero_allocation PRIVATE
+  "${PROJECT_SOURCE_DIR}/tests/fixtures"
+)
+target_link_libraries(twx_zero_allocation PRIVATE twx_test_core)
+twx_enable_test_sanitizers(twx_zero_allocation)
+add_test(NAME zero_allocation_advance COMMAND twx_zero_allocation)
+set_tests_properties(zero_allocation_advance PROPERTIES
+  TIMEOUT 30
+  PASS_REGULAR_EXPRESSION "ZERO_ALLOCATION_ADVANCE_PASS"
+  FAIL_REGULAR_EXPRESSION "not ok"
+)
+add_test(NAME zero_allocation_injection
+  COMMAND twx_zero_allocation --control injection)
+set_tests_properties(zero_allocation_injection PROPERTIES
+  TIMEOUT 30
+  PASS_REGULAR_EXPRESSION "ZERO_ALLOCATION_INJECTION_PASS"
+  FAIL_REGULAR_EXPRESSION "not ok"
+)
+
+# Phase 43 EFF-02: deterministic work counters under a dated per-workload
+# ratchet. The probe links the instrumented test core, builds the authored
+# frame-probe guest itself and compares the measured counters with the tracked
+# baseline. The observe lane bootstraps the measured bus count before the
+# ratchet file pins it.
+add_executable(twx_work_ratchet
+  perf/work_ratchet.c
+  fixtures/diagnostic_recipe.c
+)
+set_target_properties(twx_work_ratchet PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO
+)
+target_compile_definitions(twx_work_ratchet PRIVATE
+  TWX_TEST_TRACE=1
+  TWX_FIXTURE_NO_MAIN=1
+)
+target_include_directories(twx_work_ratchet PRIVATE
+  "${PROJECT_SOURCE_DIR}/tests/fixtures"
+)
+target_link_libraries(twx_work_ratchet PRIVATE twx_test_core)
+twx_enable_test_sanitizers(twx_work_ratchet)
+add_test(NAME work_ratchet
+  COMMAND twx_work_ratchet
+    "${PROJECT_SOURCE_DIR}/tests/perf/work-ratchet.txt")
+set_tests_properties(work_ratchet PROPERTIES
+  TIMEOUT 60
+  PASS_REGULAR_EXPRESSION "WORK_RATCHET_PASS"
+)
+add_test(NAME work_ratchet_observe COMMAND twx_work_ratchet --observe)
+set_tests_properties(work_ratchet_observe PROPERTIES
+  TIMEOUT 60
+  PASS_REGULAR_EXPRESSION "WORK_RATCHET_OBSERVE"
+)
+add_test(NAME work_ratchet_raise
+  COMMAND twx_work_ratchet --control raise
+    "${PROJECT_SOURCE_DIR}/tests/perf/work-ratchet.txt")
+set_tests_properties(work_ratchet_raise PROPERTIES
+  TIMEOUT 60
+  PASS_REGULAR_EXPRESSION "WORK_RATCHET_RAISE_PASS"
+)
+add_test(NAME work_ratchet_refuse COMMAND twx_work_ratchet --control refuse)
+set_tests_properties(work_ratchet_refuse PROPERTIES
+  TIMEOUT 60
+  PASS_REGULAR_EXPRESSION "WORK_RATCHET_REFUSE_PASS"
+)
 set_target_properties(diagnostic_perf PROPERTIES
   C_STANDARD 17
   C_STANDARD_REQUIRED YES
@@ -1395,4 +1480,40 @@ add_subdirectory(oracle)
 # inventory. The manifest reader lane above is the canonical lane.
 if(TWX_BUILD_TITLE_REPLAY_HARNESS)
   add_subdirectory(titles)
+endif()
+
+# Phase 43 EFF-01: object-level determinism lint over the dedicated
+# uninstrumented core archive (twx_determinism_core). nm and objdump are hard
+# requirements, so the lane and its controls are registered only on UNIX hosts.
+# Each lane owns a distinct work root so parallel CTest runs cannot collide.
+if(UNIX)
+  function(twx_add_determinism_lint_lane TEST_NAME WORK_SUFFIX MARKER CONTROL)
+    set(_lint_args
+      "-DTWX_LINT_ARCHIVE=$<TARGET_FILE:twx_determinism_core>"
+      "-DTWX_LINT_CC=${CMAKE_C_COMPILER}"
+      "-DTWX_LINT_PLATFORM=${CMAKE_SYSTEM_NAME}"
+      "-DTWX_LINT_WORK=${CMAKE_CURRENT_BINARY_DIR}/determinism-lint${WORK_SUFFIX}"
+      "-DTWX_LINT_BUILD=${CMAKE_BINARY_DIR}")
+    if(NOT CONTROL STREQUAL "")
+      list(APPEND _lint_args "-DTWX_LINT_CONTROL=${CONTROL}")
+    endif()
+    add_test(NAME ${TEST_NAME}
+      COMMAND "${CMAKE_COMMAND}" ${_lint_args}
+        -P "${PROJECT_SOURCE_DIR}/tests/determinism_lint.cmake")
+    set_tests_properties(${TEST_NAME} PROPERTIES
+      TIMEOUT 60
+      PASS_REGULAR_EXPRESSION "${MARKER}")
+  endfunction()
+
+  twx_add_determinism_lint_lane(determinism_lint "" "DETERMINISM_LINT_PASS" "")
+  twx_add_determinism_lint_lane(determinism_lint_host_symbol "-host"
+    "DETERMINISM_LINT_CONTROL_HOST_PASS" "host")
+  twx_add_determinism_lint_lane(determinism_lint_writable_global "-global"
+    "DETERMINISM_LINT_CONTROL_GLOBAL_PASS" "global")
+  twx_add_determinism_lint_lane(determinism_lint_floating_point "-float"
+    "DETERMINISM_LINT_CONTROL_FLOAT_PASS" "float")
+  twx_add_determinism_lint_lane(determinism_lint_symbols "-symbols"
+    "DETERMINISM_LINT_CONTROL_SYMBOLS_PASS" "symbols")
+  twx_add_determinism_lint_lane(determinism_lint_refusals "-refusals"
+    "DETERMINISM_LINT_CONTROL_REFUSALS_PASS" "refusals")
 endif()

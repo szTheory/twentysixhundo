@@ -12,6 +12,10 @@ static void start_session(twx_machine *machine)
     machine->input_snapshot = (twx_input){0};
     machine->guest_color_clock = 0u;
     machine->cpu_divider_phase = 0u;
+#ifdef TWX_TEST_TRACE
+    /* A reset or cartridge commit starts a fresh deterministic work window. */
+    machine->bus_access_count = 0u;
+#endif
     machine->audio_output = (twx_audio_output_state){0};
     machine->audio_pcm_count = 0u;
 }

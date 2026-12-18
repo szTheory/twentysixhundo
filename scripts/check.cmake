@@ -632,10 +632,10 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "102 installed consumer lanes"
     "29 SDL3 host lanes"
     "131 installed consumer and host lanes"
-    "205 required core lanes"
-    "135 installed consumer and host lanes"
-    "33 SDL3 host lanes"
-    "105 required libretro lanes"
+    "217 required core lanes"
+    "136 installed consumer and host lanes"
+    "34 SDL3 host lanes"
+    "108 required libretro lanes"
     "## Phase 39 band-limited audio output stage matrix"
     "`audio_output_resampler`"
     "`audio_output_coefficients`"
@@ -693,10 +693,10 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "201/201 core and 131/131"
     "101 required libretro lanes"
     "101/101 libretro"
-    "205 required core lanes"
-    "135 installed consumer and host lanes"
-    "33 SDL3 host lanes"
-    "105 required libretro lanes")
+    "217 required core lanes"
+    "136 installed consumer and host lanes"
+    "34 SDL3 host lanes"
+    "108 required libretro lanes")
   twx_require_document_fields("${TWX_PROJECT_ROOT}/docs/libfuturo-extension-request.md"
     libfuturo-extension-request
     "# LibFuturo extension request"
@@ -756,7 +756,13 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "undefined symbol"
     "quit"
     "Evidence limits"
-    "Apache-2.0")
+    "Apache-2.0"
+    "savestate = \"true\""
+    "savestate_features = \"deterministic\""
+    "twx_palette"
+    "presentation-only"
+    "same retro_run call"
+    "561-byte")
   twx_require_document_fields("${TWX_PROJECT_ROOT}/docs/deck-repro-triage.md"
     deck-repro-triage
     "# twentysixhundo Deck repro triage"
@@ -968,6 +974,8 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "project-authored"
     "no third-party"
     "not a measured composite"
+    "twx_palette"
+    "presentation-only"
     "No PAL profile")
   execute_process(
     COMMAND "${CMAKE_COMMAND}"
@@ -1605,12 +1613,15 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
   # control), raising it to 101. Phase 42 adds three lanes (the palette option
   # lane and its pal-value and machine-changed controls), raising it to 104.
   # The savestate PCM-vacuity control is now a required lane, raising it to 105.
+  # Phase 43 adds the two zero-allocation lanes (the in-process retro_run lane
+  # and its injection control), raising it to 107, plus the no-op-replay
+  # progress control, raising it to 108.
   # The Phase 34 section keeps its historical
   # 49-lane statement; the live count is asserted here and again by the Phase
   # 35, Phase 36 and Phase 41 blocks.
-  if(NOT TWX_REQUIRED_LIBRETRO_COUNT EQUAL 105)
+  if(NOT TWX_REQUIRED_LIBRETRO_COUNT EQUAL 108)
     message(FATAL_ERROR
-      "INVENTORY_MATRIX_MISSING: required libretro inventory has ${TWX_REQUIRED_LIBRETRO_COUNT}, expected 105")
+      "INVENTORY_MATRIX_MISSING: required libretro inventory has ${TWX_REQUIRED_LIBRETRO_COUNT}, expected 108")
   endif()
   foreach(TWX_PHASE34_FIELD IN ITEMS
       "7 Phase 34 lanes"
@@ -1704,9 +1715,9 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
       "INVENTORY_MATRIX_MISSING: Phase 35 lane list has ${TWX_PHASE35_LANE_COUNT}, expected 25")
   endif()
   list(LENGTH TWX_REQUIRED_LIBRETRO_TESTS TWX_REQUIRED_LIBRETRO_COUNT)
-  if(NOT TWX_REQUIRED_LIBRETRO_COUNT EQUAL 105)
+  if(NOT TWX_REQUIRED_LIBRETRO_COUNT EQUAL 108)
     message(FATAL_ERROR
-      "INVENTORY_MATRIX_MISSING: required libretro inventory has ${TWX_REQUIRED_LIBRETRO_COUNT}, expected 105")
+      "INVENTORY_MATRIX_MISSING: required libretro inventory has ${TWX_REQUIRED_LIBRETRO_COUNT}, expected 108")
   endif()
   foreach(TWX_PHASE35_FIELD IN ITEMS
       "25 Phase 35 lanes"
@@ -1789,9 +1800,9 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
       "INVENTORY_MATRIX_MISSING: Phase 36 lane list has ${TWX_PHASE36_LANE_COUNT}, expected 7")
   endif()
   list(LENGTH TWX_REQUIRED_LIBRETRO_TESTS TWX_REQUIRED_LIBRETRO_COUNT)
-  if(NOT TWX_REQUIRED_LIBRETRO_COUNT EQUAL 105)
+  if(NOT TWX_REQUIRED_LIBRETRO_COUNT EQUAL 108)
     message(FATAL_ERROR
-      "INVENTORY_MATRIX_MISSING: required libretro inventory has ${TWX_REQUIRED_LIBRETRO_COUNT}, expected 105")
+      "INVENTORY_MATRIX_MISSING: required libretro inventory has ${TWX_REQUIRED_LIBRETRO_COUNT}, expected 108")
   endif()
   foreach(TWX_PHASE36_FIELD IN ITEMS
       "7 Phase 36 lanes"
@@ -1882,7 +1893,7 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
   # section can satisfy them. Every lane must be backticked there and registered
   # in one of the three fail-closed inventories: the core/consumer list, the host
   # list or the Linux-only libretro list. The section must also state the current
-  # 205/135/105 required inventory, so a stale count fails closed here.
+  # 217/136/108 required inventory, so a stale count fails closed here.
   set(TWX_PHASE42_MATRIX_LANES
     palette_doc_check
     palette_doc_drift_entry
@@ -1939,14 +1950,91 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
       "INVENTORY_MATRIX_MISSING: Phase 42 lane list has ${TWX_PHASE42_LANE_COUNT}, expected 11")
   endif()
   foreach(TWX_PHASE42_FIELD IN ITEMS
-      "205 required core lanes"
-      "135 installed consumer and host lanes"
-      "105 required libretro lanes")
+      "217 required core lanes"
+      "136 installed consumer and host lanes"
+      "108 required libretro lanes")
     string(FIND "${TWX_PHASE42_MATRIX_SECTION}" "${TWX_PHASE42_FIELD}"
       TWX_PHASE42_FIELD_POSITION)
     if(TWX_PHASE42_FIELD_POSITION EQUAL -1)
       message(FATAL_ERROR
         "DOCUMENTATION_FIELD_MISSING: qualification Phase 42 section lacks '${TWX_PHASE42_FIELD}'")
+    endif()
+  endforeach()
+
+  # Phase 43 determinism, work and pacing lanes have their own matrix section so
+  # no other section can satisfy them. Every lane must be backticked there and
+  # registered in exactly one of the three fail-closed inventories. The section
+  # must also state the current 217/136/108 required inventory, so a stale count
+  # fails closed here.
+  set(TWX_PHASE43_MATRIX_LANES
+    determinism_lint
+    determinism_lint_host_symbol
+    determinism_lint_writable_global
+    determinism_lint_floating_point
+    determinism_lint_symbols
+    determinism_lint_refusals
+    zero_allocation_advance
+    zero_allocation_injection
+    work_ratchet
+    work_ratchet_observe
+    work_ratchet_raise
+    work_ratchet_refuse
+    libretro_zero_allocation
+    libretro_zero_allocation_injection
+    libretro_zero_allocation_no_progress
+    installed_sdl3_pacing_starved_clock)
+  file(READ "${TWX_PROJECT_ROOT}/docs/qualification.md"
+    TWX_PHASE43_MATRIX_DOCUMENT)
+  string(FIND "${TWX_PHASE43_MATRIX_DOCUMENT}"
+    "## Phase 43 determinism, work and pacing matrix"
+    TWX_PHASE43_MATRIX_START)
+  if(TWX_PHASE43_MATRIX_START EQUAL -1)
+    message(FATAL_ERROR
+      "DOCUMENTATION_FIELD_MISSING: qualification lacks the Phase 43 matrix section")
+  endif()
+  string(SUBSTRING "${TWX_PHASE43_MATRIX_DOCUMENT}"
+    ${TWX_PHASE43_MATRIX_START} -1 TWX_PHASE43_MATRIX_SECTION)
+  string(SUBSTRING "${TWX_PHASE43_MATRIX_SECTION}" 3 -1
+    TWX_PHASE43_MATRIX_TAIL)
+  string(FIND "${TWX_PHASE43_MATRIX_TAIL}" "\n## " TWX_PHASE43_MATRIX_NEXT)
+  if(NOT TWX_PHASE43_MATRIX_NEXT EQUAL -1)
+    math(EXPR TWX_PHASE43_MATRIX_NEXT "${TWX_PHASE43_MATRIX_NEXT} + 3")
+    string(SUBSTRING "${TWX_PHASE43_MATRIX_SECTION}" 0
+      ${TWX_PHASE43_MATRIX_NEXT} TWX_PHASE43_MATRIX_SECTION)
+  endif()
+  foreach(TWX_PHASE43_LANE IN LISTS TWX_PHASE43_MATRIX_LANES)
+    string(FIND "${TWX_PHASE43_MATRIX_SECTION}" "`${TWX_PHASE43_LANE}`"
+      TWX_PHASE43_IN_DOC)
+    if(TWX_PHASE43_IN_DOC EQUAL -1)
+      message(FATAL_ERROR
+        "INVENTORY_MATRIX_MISSING: ${TWX_PHASE43_LANE} is not named in the Phase 43 matrix")
+    endif()
+    if("${TWX_PHASE43_LANE}|core" IN_LIST TWX_REQUIRED_TESTS OR
+       TWX_PHASE43_LANE IN_LIST TWX_REQUIRED_HOST_TESTS OR
+       TWX_PHASE43_LANE IN_LIST TWX_REQUIRED_LIBRETRO_TESTS)
+      set(TWX_PHASE43_IN_INVENTORY TRUE)
+    else()
+      set(TWX_PHASE43_IN_INVENTORY FALSE)
+    endif()
+    if(NOT TWX_PHASE43_IN_INVENTORY)
+      message(FATAL_ERROR
+        "INVENTORY_MATRIX_MISSING: ${TWX_PHASE43_LANE} is not in the required inventory")
+    endif()
+  endforeach()
+  list(LENGTH TWX_PHASE43_MATRIX_LANES TWX_PHASE43_LANE_COUNT)
+  if(NOT TWX_PHASE43_LANE_COUNT EQUAL 16)
+    message(FATAL_ERROR
+      "INVENTORY_MATRIX_MISSING: Phase 43 lane list has ${TWX_PHASE43_LANE_COUNT}, expected 16")
+  endif()
+  foreach(TWX_PHASE43_FIELD IN ITEMS
+      "217 required core lanes"
+      "136 installed consumer and host lanes"
+      "108 required libretro lanes")
+    string(FIND "${TWX_PHASE43_MATRIX_SECTION}" "${TWX_PHASE43_FIELD}"
+      TWX_PHASE43_FIELD_POSITION)
+    if(TWX_PHASE43_FIELD_POSITION EQUAL -1)
+      message(FATAL_ERROR
+        "DOCUMENTATION_FIELD_MISSING: qualification Phase 43 section lacks '${TWX_PHASE43_FIELD}'")
     endif()
   endforeach()
 

@@ -1,6 +1,10 @@
 #include "app.h"
 #include "host.h"
 
+#ifndef TWX_HOST_TEST
+#error "the paced lane requires the TWX_HOST_TEST event-clock seam"
+#endif
+
 #include <errno.h>
 #include <inttypes.h>
 #include <stdio.h>
@@ -34,6 +38,8 @@ typedef struct paced_metrics {
     uint64_t cc_delta;
     uint64_t pcm_delta;
     uint64_t overruns;
+    uint64_t underflows;
+    uint64_t wakeups;
     uint64_t input_p99_ns;
 } paced_metrics;
 
@@ -42,6 +48,8 @@ typedef struct paced_gate {
     bool cc;
     bool pcm;
     bool overruns;
+    bool underflows;
+    bool wakeups;
     bool input;
 } paced_gate;
 
@@ -72,8 +80,9 @@ static paced_run *active_run;
 static unsigned paced_starve_divisor = 1;
 static uint64_t paced_starve_base;
 
-/* The gate always reads this independent monotonic clock. Only the host's
- * injected now_ns op may be scaled by a control; the two never share a value. */
+/* The gate always reads this independent monotonic clock. The host deadline
+ * and event timestamps both come from the injected now_ns op, which a control
+ * may scale; measure_ns stays unscaled so the gate measures real elapsed time. */
 static uint64_t measure_ns(void)
 {
     return SDL_GetTicksNS();
@@ -92,6 +101,12 @@ static uint64_t frequency_op(void *context)
 {
     (void)context;
     return SDL_GetPerformanceFrequency();
+}
+
+/* Zero-argument adapter for the event-clock seam. */
+static uint64_t paced_now(void)
+{
+    return now_ns_op(NULL);
 }
 
 static bool events_op(void *context, twx_host *host)
@@ -184,6 +199,8 @@ static int compute_metrics(const paced_run *run, paced_metrics *metrics)
     metrics->cc_delta = run->end.guest_cc - run->start.guest_cc;
     metrics->pcm_delta = run->end.submitted - run->start.submitted;
     metrics->overruns = run->host.overruns;
+    metrics->underflows = run->host.underflows;
+    metrics->wakeups = run->host.wakeups;
     metrics->input_p99_ns = nearest_rank(paced_samples, run->sample_count, 99);
     return 0;
 }
@@ -191,7 +208,7 @@ static int compute_metrics(const paced_run *run, paced_metrics *metrics)
 /* Exact integer cross-multiplied bounds. No boundary compares a float. */
 static paced_gate evaluate_gate(const paced_metrics *m)
 {
-    paced_gate gate = {false, false, false, false, false};
+    paced_gate gate = {false, false, false, false, false, false, false};
     if(m->elapsed_ns == 0 || m->cc_delta >= UINT64_C(1000000000) ||
        m->pcm_delta >= UINT64_C(1000000000)) return gate;
     gate.fps = (m->elapsed_ns * 59u <= PACED_INTERVALS * UINT64_C(1000000000)) &&
@@ -202,13 +219,16 @@ static paced_gate evaluate_gate(const paced_metrics *m)
     gate.pcm = (m->pcm_delta * UINT64_C(1000000000) >= UINT64_C(47520) * m->elapsed_ns) &&
                (m->pcm_delta * UINT64_C(1000000000) <= UINT64_C(48480) * m->elapsed_ns);
     gate.overruns = m->overruns <= 1;
+    gate.underflows = m->underflows == 0;
+    gate.wakeups = m->wakeups > 0;
     gate.input = m->input_p99_ns <= UINT64_C(8000000);
     return gate;
 }
 
 static bool gate_passes(const paced_gate *gate)
 {
-    return gate->fps && gate->cc && gate->pcm && gate->overruns && gate->input;
+    return gate->fps && gate->cc && gate->pcm && gate->overruns &&
+        gate->underflows && gate->wakeups && gate->input;
 }
 
 static double rate_per_second(uint64_t delta, uint64_t elapsed_ns)
@@ -233,6 +253,8 @@ static void failing_bounds(const paced_gate *gate, char *out, size_t capacity)
     if(!gate->cc) add_failure(out, capacity, "cc_per_s");
     if(!gate->pcm) add_failure(out, capacity, "pcm_per_s");
     if(!gate->overruns) add_failure(out, capacity, "overruns");
+    if(!gate->underflows) add_failure(out, capacity, "underflows");
+    if(!gate->wakeups) add_failure(out, capacity, "wakeups");
     if(!gate->input) add_failure(out, capacity, "input_p99");
 }
 
@@ -288,9 +310,11 @@ static void print_run(unsigned index, const paced_metrics *m)
 {
     printf("PACED_RUN: run=%u frames=%" PRIu64 " intervals=%" PRIu64
            " elapsed_ns=%" PRIu64 " cc=%" PRIu64 " pcm=%" PRIu64
-           " overruns=%" PRIu64 " input_p99_ns=%" PRIu64 "\n",
+           " overruns=%" PRIu64 " underflows=%" PRIu64 " wakeups=%" PRIu64
+           " input_p99_ns=%" PRIu64 "\n",
            index, m->frames_delta + 1, m->frames_delta, m->elapsed_ns,
-           m->cc_delta, m->pcm_delta, m->overruns, m->input_p99_ns);
+           m->cc_delta, m->pcm_delta, m->overruns, m->underflows, m->wakeups,
+           m->input_p99_ns);
 }
 
 static void print_host(void)
@@ -340,10 +364,11 @@ static int run_control(const twx_cli *cli, paced_run *run)
     }
     printf("PACED_STARVE_RUN: frames=%" PRIu64 " intervals=%" PRIu64
            " elapsed_ns=%" PRIu64 " cc=%" PRIu64 " pcm=%" PRIu64
-           " overruns=%" PRIu64 " input_p99_ns=%" PRIu64 "\n",
+           " overruns=%" PRIu64 " underflows=%" PRIu64 " wakeups=%" PRIu64
+           " input_p99_ns=%" PRIu64 "\n",
            metrics.frames_delta + 1, metrics.frames_delta, metrics.elapsed_ns,
            metrics.cc_delta, metrics.pcm_delta, metrics.overruns,
-           metrics.input_p99_ns);
+           metrics.underflows, metrics.wakeups, metrics.input_p99_ns);
     paced_gate gate = evaluate_gate(&metrics);
     if(gate_passes(&gate)) {
         fputs("HARNESS_FAILURE: starved control passed\n", stderr);
@@ -376,6 +401,11 @@ int main(int argc, char **argv)
         return 2;
     }
     paced_starve_divisor = divisor;
+    /* Event handling must read the same injected clock as the host deadline.
+     * Otherwise a rebasing event (P, F5, F7, focus loss) sets h->now_ns to the
+     * real time while the next clock sample is scaled below it, and the host
+     * stops on clock reversal (or the control stalls on focus loss). */
+    twx_sdl_test_now = paced_now;
     twx_cli cli;
     if(!twx_cli_parse(argc, argv, &cli, stderr)) return 2;
     if(cli.help) return 2;
@@ -417,11 +447,13 @@ int main(int argc, char **argv)
         printf("SDL3_PACED_PASS: chosen_run=%zu fps=%.2f fps_bounds=59.0-60.5 "
                "cc_per_s=%.0f cc_bounds=3520000-3610000 "
                "pcm_per_s=%.0f pcm_bounds=47520-48480 overruns=%" PRIu64
-               " max_overruns=1 input_p99_ns=%" PRIu64 " max_input_p99_ns=8000000\n",
+               " max_overruns=1 underflows=%" PRIu64 " max_underflows=0"
+               " wakeups=%" PRIu64 " min_wakeups=1"
+               " input_p99_ns=%" PRIu64 " max_input_p99_ns=8000000\n",
                chosen + 1, rate_per_second(c->frames_delta, c->elapsed_ns),
                rate_per_second(c->cc_delta, c->elapsed_ns),
                rate_per_second(c->pcm_delta, c->elapsed_ns),
-               c->overruns, c->input_p99_ns);
+               c->overruns, c->underflows, c->wakeups, c->input_p99_ns);
         return 0;
     }
     /* No run passed. Report the fastest run's failing bounds as the

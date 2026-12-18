@@ -128,6 +128,22 @@ and input p99 stayed inside their bounds. That expected failure is the evidence
 that the gate is not vacuous. The lane is not part of the canonical check, is
 not a threshold, and makes no other-host or physical-display claim.
 
+### CPU-time observation (2026-12-17)
+
+The fake-clock pacing lane wraps its bounded positive turn-loop workload in
+`clock()` and prints `PACING_CPU_TIME_OBSERVATION` before its pass marker. The
+workload is two host turns over the injected fake clock: one zero-elapsed turn
+that requests the clamped 4 ms deadline sleep, then one 5 ms wake that consumes
+four 4096-clock chunks (16,384 guest color clocks) and records one wakeup. The
+recorded run measured `cpu_ns=78000` (0.078 ms); five consecutive samples on the
+same host ranged 76,000-93,000 ns.
+
+The recorded host is an Apple M5 Pro on macOS 26.6.2 with AppleClang
+21.0.0.21000101, CMake/CTest 4.4.3 and SDL 3.4.10, the same shared host named in
+the paced-lane observation above. The host was not reserved, so the value is
+load-sensitive. These are observations, not thresholds. The lane imposes
+no portable wall-clock threshold, makes no real-time claim and makes no
+other-host or physical-display claim.
 ## v0.4 receipt (2026-12-04; historical)
 
 The installed, uninstrumented Release run used source commit

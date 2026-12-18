@@ -82,7 +82,7 @@ bool twx_host_replace(twx_host *h,const char *path)
     clear_restore_pending(h);
     h->physical_down=0;
     h->input=(twx_input){0}; h->guest_cc=h->calls=h->native_boundaries=0;
-    h->debt=h->remainder=0; h->clock_initialized=false;
+    h->debt=h->remainder=0; h->clock_initialized=false; h->slept_last_turn=false;
     twx_presentation_reset(&h->presentation); h->audio_pcm_count=0u; ++h->audio_epoch;
     h->refused=false; h->stopped=false; h->error=TWX_HOST_OK;
     return true;
@@ -149,7 +149,7 @@ bool twx_host_first_fault_message(const twx_host *h,char *out,size_t capacity)
 static bool stop(twx_host *h,twx_host_error error)
 {
     clear_restore_pending(h);
-    h->error=error; h->stopped=true; h->debt=h->remainder=0;
+    h->error=error; h->stopped=true; h->debt=h->remainder=0; h->slept_last_turn=false;
     h->input=(twx_input){0}; h->audio_pcm_count=0u; ++h->audio_epoch;
     /* The single stop transition is the only print site. A clock, oracle,
      * no-progress or harness stop never presents a stale first fault. */
@@ -201,8 +201,22 @@ bool twx_host_advance(twx_host *h, uint64_t budget)
             h->audio_pcm_count=0u;
         }
     }
-    h->guest_cc=r.guest_color_clock_after;
-    h->guest_clock_pending=false;
+    {
+        /* resume_state seeds guest_clock_pending because the restored native
+         * machine carries an absolute guest clock while the host pacing epoch
+         * starts at zero. Re-anchor to the adopted clock on the first accepted
+         * advance; otherwise the anchored target stays a whole saved session
+         * behind and the host sleeps without advancing until wall time catches
+         * up. The debt for this turn was computed against the old epoch and is
+         * still owed, so it is deliberately left for the turn loop to consume. */
+        const bool adopted_absolute_clock =
+            h->guest_clock_pending && h->clock_initialized;
+        h->guest_cc=r.guest_color_clock_after;
+        h->guest_clock_pending=false;
+        if(adopted_absolute_clock) {
+            h->anchor_ns=h->now_ns; h->anchor_cc=h->guest_cc;
+        }
+    }
     h->first_advance_pending=false;
     h->first_advance_input=(twx_input){0};
     ++h->calls; h->native_boundaries += r.observed_frame_boundaries;
@@ -270,6 +284,7 @@ static bool resume_state(twx_host *h)
     h->guest_cc=h->calls=h->native_boundaries=0;
     h->now_ns=h->remainder=h->debt=0;
     h->clock_initialized=false;
+    h->slept_last_turn=false;
     ++h->audio_epoch;
     h->refused=false;
     h->stopped=false;
@@ -380,26 +395,57 @@ const char *twx_host_error_message(twx_host_error e)
 }
 void twx_host_rebase(twx_host *h, uint64_t now)
 {
+    /* An ordinary rebase re-anchors wall time to the current guest clock. The
+     * cumulative overruns/underflows/wakeups counters deliberately survive. */
+    h->anchor_ns = now; h->anchor_cc = h->guest_cc;
     h->now_ns = now; h->clock_initialized = true; h->debt = h->remainder = 0;
+    h->slept_last_turn = false;
 }
 bool twx_host_clock(twx_host *h, uint64_t now)
 {
     if (!h->clock_initialized || h->paused) { twx_host_rebase(h, now); return true; }
     if (now < h->now_ns || h->remainder>=UINT64_C(11000000000)) return stop(h,TWX_HOST_CLOCK_FAILURE);
+    const bool slept = h->slept_last_turn;
+    h->slept_last_turn = false;
     uint64_t delta = now - h->now_ns; h->now_ns = now;
     if (delta > 100000000) {
+        if (slept) {
+            if(h->wakeups==UINT64_MAX) return stop(h,TWX_HOST_CLOCK_FAILURE);
+            ++h->wakeups;
+        }
         if(h->overruns==UINT64_MAX) return stop(h,TWX_HOST_CLOCK_FAILURE);
         ++h->overruns; twx_host_rebase(h, now); h->audio_pcm_count=0u; ++h->audio_epoch; return true;
     }
-    uint64_t numerator = h->remainder + delta * 39375000;
-    uint64_t entitlement=numerator/UINT64_C(11000000000);
-    if(h->debt>UINT64_MAX-entitlement) return stop(h,TWX_HOST_CLOCK_FAILURE);
-    h->debt += entitlement;
-    h->remainder = numerator % 11000000000ULL;
-    if (h->debt > 357954) {
+    /* Absolute anchored target, split so neither the multiplication nor the
+     * addition can overflow uint64. */
+    const uint64_t elapsed = now - h->anchor_ns;
+    const uint64_t seconds = elapsed / UINT64_C(11000000000);
+    const uint64_t rem = elapsed % UINT64_C(11000000000);
+    if (seconds > UINT64_MAX / UINT64_C(39375000)) return stop(h,TWX_HOST_CLOCK_FAILURE);
+    const uint64_t whole = seconds * UINT64_C(39375000);
+    if (h->anchor_cc > UINT64_MAX - whole) return stop(h,TWX_HOST_CLOCK_FAILURE);
+    const uint64_t target_whole = h->anchor_cc + whole;
+    const uint64_t fractional = (rem * UINT64_C(39375000)) / UINT64_C(11000000000);
+    if (target_whole > UINT64_MAX - fractional) return stop(h,TWX_HOST_CLOCK_FAILURE);
+    const uint64_t target_cc = target_whole + fractional;
+    const uint64_t behind = target_cc > h->guest_cc ? target_cc - h->guest_cc : 0;
+    if (slept) {
+        if (behind == 0) {
+            if(h->underflows==UINT64_MAX) return stop(h,TWX_HOST_CLOCK_FAILURE);
+            ++h->underflows;
+        } else {
+            if(h->wakeups==UINT64_MAX) return stop(h,TWX_HOST_CLOCK_FAILURE);
+            ++h->wakeups;
+        }
+    }
+    if (behind > UINT64_C(59736)) {
+        /* One full 262x228 frame behind: rebase wall time instead of skipping
+         * guest execution. */
         if(h->overruns==UINT64_MAX) return stop(h,TWX_HOST_CLOCK_FAILURE);
         ++h->overruns; twx_host_rebase(h, now); h->audio_pcm_count=0u; ++h->audio_epoch;
+        return true;
     }
+    h->debt = behind;
     return true;
 }
 bool twx_host_turn(twx_host *h,const twx_turn_ops *ops)
@@ -423,7 +469,21 @@ bool twx_host_turn(twx_host *h,const twx_turn_ops *ops)
         h->debt-=budget;
         if(!ops->audio(ops->context,h,true))return false;
     }
-    if(!h->debt && !h->quit)ops->sleep_ns(ops->context,2000000);
+    if(!h->debt && !h->quit) {
+        /* Sleep toward the next frame deadline remainder. The remainder is
+         * derived from the bounded next_frame_cc - guest_cc delta, never from
+         * the unbounded next_frame_cc - anchor_cc, so the product below cannot
+         * overflow however long the session runs. */
+        const uint64_t frame_index = h->guest_cc / UINT64_C(59736);
+        if (frame_index >= UINT64_MAX / UINT64_C(59736)) return stop(h,TWX_HOST_CLOCK_FAILURE);
+        const uint64_t next_frame_cc = (frame_index + 1u) * UINT64_C(59736);
+        const uint64_t remaining_cc = next_frame_cc - h->guest_cc;
+        uint64_t sleep = (remaining_cc * UINT64_C(11000000000)) / UINT64_C(39375000);
+        if (sleep < UINT64_C(1000000)) sleep = UINT64_C(1000000);
+        if (sleep > UINT64_C(4000000)) sleep = UINT64_C(4000000);
+        ops->sleep_ns(ops->context, sleep);
+        h->slept_last_turn = true;
+    }
     return true;
 }
 void twx_host_close(twx_host *h)

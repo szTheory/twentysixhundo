@@ -37,5 +37,12 @@ bool twx_app_audio(twx_app *,twx_host *,bool submit);
 bool twx_app_audio_stop(twx_app *,twx_host *);
 bool twx_sdl_handle(twx_host *,const SDL_Event *,uint64_t);
 bool twx_sdl_events(twx_host *,twx_app *,unsigned *processed);
+#ifdef TWX_HOST_TEST
+/* Test-only clock seam. The paced starve control injects one scaled clock for
+ * both the host deadline and event timestamps, so an event that re-bases the
+ * host clock cannot move it to an unscaled real time. NULL means the real SDL
+ * monotonic clock. */
+extern uint64_t (*twx_sdl_test_now)(void);
+#endif
 bool twx_sdl_push(SDL_Event *,bool (*push)(SDL_Event *));
 #endif

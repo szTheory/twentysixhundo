@@ -350,6 +350,10 @@ struct twx_machine {
     size_t test_trace_count;
     size_t test_trace_capacity;
     bool test_trace_overflow;
+    /* Deterministic work counter: every guest bus read and write increments it
+     * unconditionally, unlike the bounded 4,096-record trace ring above. It is
+     * test-only state, never read by emulation logic and never serialized. */
+    uint64_t bus_access_count;
 #endif
 
 #ifdef TWX_ENABLE_PC_TRACE
@@ -420,6 +424,16 @@ typedef struct twx_test_allocation_stats {
     uint64_t attempts, successes, requested_bytes, live_bytes, peak_bytes;
 } twx_test_allocation_stats;
 twx_test_allocation_stats twx_test_allocation_query(void);
+
+/* Deterministic work accounting for the dated ratchet. Every value comes from
+ * existing deterministic machine state: the consumed color clock, the CPU
+ * cycle count and the test-only bus-access counter. No host clock or wall time
+ * participates, and the query returns zeros for a NULL machine. */
+#define TWX_TEST_WORK_COUNTERS 1
+typedef struct twx_test_work_stats {
+    uint64_t color_clocks, cpu_cycles, bus_accesses;
+} twx_test_work_stats;
+twx_test_work_stats twx_test_work_query(const twx_machine *machine);
 bool twx_test_allocation_reset(void);
 void twx_test_fail_next_machine_allocation(void);
 bool twx_test_machine_allocation_failure_pending(void);

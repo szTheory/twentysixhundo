@@ -112,6 +112,26 @@ if(BUILD_TESTING)
     C_EXTENSIONS NO
   )
 
+  # Phase 43 EFF-01: the object-level determinism lint inspects built core
+  # objects. This archive is deliberately uninstrumented: no TWX_TEST_TRACE, no
+  # TWX_ENABLE_PC_TRACE and no sanitizer compile options. In regular mode it is
+  # symbol-equivalent to the shipped archive (same TWX_CORE_SOURCES, same
+  # Release flags); in the ASan+UBSan qualification run it stays clean, so the
+  # same lane is meaningful in both modes. It is the only archive the lint
+  # inspects; hosts legitimately call host services and are out of scope.
+  if(UNIX)
+    add_library(twx_determinism_core STATIC ${TWX_CORE_SOURCES})
+    target_include_directories(twx_determinism_core PUBLIC
+      ${CMAKE_CURRENT_SOURCE_DIR}/include
+      ${CMAKE_CURRENT_SOURCE_DIR}/src
+    )
+    set_target_properties(twx_determinism_core PROPERTIES
+      C_STANDARD 17
+      C_STANDARD_REQUIRED YES
+      C_EXTENSIONS NO
+    )
+  endif()
+
   add_executable(diagnostic_recipe tests/fixtures/diagnostic_recipe.c)
   set_target_properties(diagnostic_recipe PROPERTIES
     C_STANDARD 17

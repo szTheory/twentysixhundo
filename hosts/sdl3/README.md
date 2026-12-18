@@ -139,12 +139,16 @@ core's1024-sample scratch. Pause, focus loss, reboot, replacement and fatal stop
 clear only the per-call host buffer; the persistent core stage state survives
 them, and refused replacement retains it.
 
-Pacing uses exact nominal39375000/11 guest clocks per second, a retained integer
-remainder, at most four4096-clock advances per event turn and at most2ms requested
-sleeps. Events are polled between chunks. VSync is off. A backward clock stops
-the host; more than100ms of elapsed time or wall debt counts an overrun and
-rebases wall time without skipping guest execution. Repeated overruns indicate
-degraded pacing rather than realtime performance.
+Pacing anchors each frame to an absolute monotonic deadline using exact nominal
+39375000/11 guest clocks per second, and rebases the anchor on overrun. At most
+four4096-clock advances run per event turn, with events polled between chunks.
+VSync is off. The host carries underflow, wakeup and overrun counters: a sleep
+that wakes with no work owed counts an underflow, a sleep that wakes with work
+owed counts a wakeup, and a lag of more than one59736-clock frame (or more than
+100ms of elapsed time) counts an overrun and rebases wall time without skipping
+guest execution. When caught up, the host sleeps toward the next frame deadline
+remainder, clamped to1-4ms, instead of a fixed2ms tick. Repeated overruns
+indicate degraded pacing rather than realtime performance.
 
 One main-thread producer prefills the initially paused AudioStream and resumes
 it after copying PCM. Input is capped at19200bytes; overflow clears stale input

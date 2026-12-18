@@ -404,6 +404,9 @@ endif()
 if(BUILD_TESTING)
   add_test(NAME installed_sdl3_pacing COMMAND twx_sdl3_pacing)
   set_tests_properties(installed_sdl3_pacing PROPERTIES TIMEOUT 15 PASS_REGULAR_EXPRESSION "SDL3_PACING_PASS:")
+  add_test(NAME installed_sdl3_pacing_starved_clock COMMAND twx_sdl3_pacing --control starved-clock)
+  set_tests_properties(installed_sdl3_pacing_starved_clock PROPERTIES TIMEOUT 15
+    PASS_REGULAR_EXPRESSION "SDL3_PACING_STARVED_CLOCK_PASS")
 endif()
 
 if(TWX_ENABLE_PACED_LANE)
@@ -411,6 +414,7 @@ if(TWX_ENABLE_PACED_LANE)
     app.c host.c rom.c state_file.c presentation.c video.c)
   set_target_properties(twx_sdl3_paced_lane PROPERTIES
     C_STANDARD 17 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
+  target_compile_definitions(twx_sdl3_paced_lane PRIVATE TWX_HOST_TEST=1)
   target_include_directories(twx_sdl3_paced_lane PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
   target_link_libraries(twx_sdl3_paced_lane PRIVATE twentysixhundo::core SDL3::SDL3)
   if(TWX_ENABLE_SANITIZERS)

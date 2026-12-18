@@ -1,0 +1,7 @@
+# work-ratchet v1
+# date: 2026-12-17
+# workload: frame-probe 600 frames, 228-clock lines, fixed neutral inputs
+# format: workload<TAB>color_clocks<TAB>cpu_cycles<TAB>bus_accesses
+# observed on macOS/arm64 (Apple clang 21) and Linux/x86_64 (gcc 13.3.0); both
+# printed bus_accesses=1276831, so one row covers the canonical lanes.
+frame_probe_600	35841600	11947200	1276831

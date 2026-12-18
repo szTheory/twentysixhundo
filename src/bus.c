@@ -111,6 +111,11 @@ uint8_t twx_bus_read(twx_machine *machine, uint16_t address)
         break;
     }
     trace_bus(machine, physical_address, value, device, false);
+#ifdef TWX_TEST_TRACE
+    /* Unconditional test-only work counter: unlike the trace ring it counts
+     * every access, including those beyond the 4,096-record bound. */
+    machine->bus_access_count++;
+#endif
 #ifdef TWX_ENABLE_PC_TRACE
     trace_pc_bus(machine, physical_address, value, device, false);
 #endif
@@ -137,6 +142,10 @@ void twx_bus_write(twx_machine *machine, uint16_t address, uint8_t value)
         break;
     }
     trace_bus(machine, physical_address, value, device, true);
+#ifdef TWX_TEST_TRACE
+    /* Every guest write is a bus access; the counter is never bounded. */
+    machine->bus_access_count++;
+#endif
 #ifdef TWX_ENABLE_PC_TRACE
     trace_pc_bus(machine, physical_address, value, device, true);
 #endif

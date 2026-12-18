@@ -26,7 +26,7 @@ target_compile_options(twx_libretro PRIVATE -fvisibility=hidden)
 target_link_options(twx_libretro PRIVATE
   -Wl,--no-undefined
   -Wl,--exclude-libs,ALL)
-target_compile_definitions(twx_libretro PRIVATE TWX_LIBRETRO_VERSION="0.8.0")
+target_compile_definitions(twx_libretro PRIVATE TWX_LIBRETRO_VERSION="0.9.0")
 if(TWX_ENABLE_SANITIZERS)
   target_compile_options(twx_libretro PRIVATE ${TWX_SANITIZER_COMPILE_OPTIONS})
   target_link_options(twx_libretro PRIVATE ${TWX_SANITIZER_LINK_OPTIONS})
@@ -335,6 +335,47 @@ if(TWX_ENABLE_SANITIZERS)
     ${TWX_SANITIZER_COMPILE_OPTIONS})
   target_link_options(twx_libretro_audio_parity PRIVATE
     ${TWX_SANITIZER_LINK_OPTIONS})
+endif()
+
+# Phase 43 EFF-02: the in-process retro_run zero-allocation lane. It compiles
+# the tracked adapter sources against the instrumented test core (the real
+# module hides its symbols and links the production core, so the private
+# twx_test_allocation_* hooks are not reachable through dlsym) and drives a
+# fixed frame-probe replay with direct retro_* addresses. It links the test
+# core, so it exists only when testing is enabled.
+if(BUILD_TESTING)
+add_executable(twx_libretro_zero_allocation
+  ../../tests/libretro/zero_allocation.c
+  ../../tests/libretro/harness_common.c
+  ../../tests/fixtures/diagnostic_recipe.c
+  libretro.c
+  core_options.c
+  mapper.c
+  video.c
+  audio.c
+  ../../hosts/sdl3/presentation.c)
+set_target_properties(twx_libretro_zero_allocation PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO)
+target_include_directories(twx_libretro_zero_allocation PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}"
+  "${PROJECT_SOURCE_DIR}/tests/libretro"
+  "${PROJECT_SOURCE_DIR}/tests/fixtures"
+  "${PROJECT_SOURCE_DIR}/hosts/sdl3"
+  "${PROJECT_SOURCE_DIR}/src"
+  "${PROJECT_SOURCE_DIR}/include")
+target_link_libraries(twx_libretro_zero_allocation PRIVATE
+  ${CMAKE_DL_LIBS} twx_test_core)
+target_compile_definitions(twx_libretro_zero_allocation PRIVATE
+  TWX_FIXTURE_NO_MAIN=1
+  TWX_TEST_TRACE=1)
+if(TWX_ENABLE_SANITIZERS)
+  target_compile_options(twx_libretro_zero_allocation PRIVATE
+    ${TWX_SANITIZER_COMPILE_OPTIONS})
+  target_link_options(twx_libretro_zero_allocation PRIVATE
+    ${TWX_SANITIZER_LINK_OPTIONS})
+endif()
 endif()
 
 # The audio lifecycle harness dlopens the real module and links the static core
@@ -788,6 +829,32 @@ if(BUILD_TESTING)
     FAIL_REGULAR_EXPRESSION
       "LIBRETRO_HARNESS_MISMATCH|LIBRETRO_AUDIO_PARITY_MISMATCH|LIBRETRO_AUDIO_PARITY_FAIL|CALLBACK_AFTER_UNLOAD|HARNESS_FAILURE")
 
+  # Phase 43 EFF-02: zero allocations across a fixed retro_run replay, with an
+  # injection control that proves the predicate is non-vacuous.
+  add_test(NAME libretro_zero_allocation
+    COMMAND twx_libretro_zero_allocation)
+  set_tests_properties(libretro_zero_allocation PROPERTIES
+    TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "LIBRETRO_ZERO_ALLOCATION_PASS"
+    FAIL_REGULAR_EXPRESSION
+      "LIBRETRO_HARNESS_MISMATCH|CALLBACK_AFTER_UNLOAD|HARNESS_FAILURE|not ok")
+
+  add_test(NAME libretro_zero_allocation_injection
+    COMMAND twx_libretro_zero_allocation --control injection)
+  set_tests_properties(libretro_zero_allocation_injection PROPERTIES
+    TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "LIBRETRO_ZERO_ALLOCATION_INJECTION_PASS"
+    FAIL_REGULAR_EXPRESSION
+      "LIBRETRO_HARNESS_MISMATCH|CALLBACK_AFTER_UNLOAD|HARNESS_FAILURE|not ok")
+
+  add_test(NAME libretro_zero_allocation_no_progress
+    COMMAND twx_libretro_zero_allocation --control no-progress)
+  set_tests_properties(libretro_zero_allocation_no_progress PROPERTIES
+    TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "LIBRETRO_ZERO_ALLOCATION_NO_PROGRESS_PASS"
+    FAIL_REGULAR_EXPRESSION
+      "LIBRETRO_HARNESS_MISMATCH|CALLBACK_AFTER_UNLOAD|HARNESS_FAILURE|not ok")
+
   add_test(NAME libretro_audio_lifecycle
     COMMAND twx_libretro_audio_lifecycle $<TARGET_FILE:twx_libretro>)
   set_tests_properties(libretro_audio_lifecycle PROPERTIES
@@ -1231,7 +1298,7 @@ if(BUILD_TESTING)
             --abi $<TARGET_FILE:twx_libretro_dlopen_lifecycle>
             --license "${PROJECT_SOURCE_DIR}/LICENSE"
             --notice "${PROJECT_SOURCE_DIR}/NOTICE"
-            --version v0.8.0-preview.1)
+            --version v0.9.0-preview.1)
   set_tests_properties(libretro_packaging_contract PROPERTIES
     TIMEOUT 120
     PASS_REGULAR_EXPRESSION "LIBRETRO_PACKAGING_PASS"
@@ -1265,7 +1332,7 @@ if(BUILD_TESTING)
               --abi $<TARGET_FILE:twx_libretro_dlopen_lifecycle>
               --license "${PROJECT_SOURCE_DIR}/LICENSE"
               --notice "${PROJECT_SOURCE_DIR}/NOTICE"
-              --version v0.8.0-preview.1
+              --version v0.9.0-preview.1
               --control "${CONTROL}")
     set_tests_properties(libretro_packaging_contract_${CONTROL} PROPERTIES
       TIMEOUT 120

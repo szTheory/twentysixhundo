@@ -17,7 +17,9 @@ screenshot was used as an oracle. The derivation is:
     channel = clamp(32 * luma + offset[hue][channel], 0, 255)
     rgb     = 0xff000000 | (red << 16) | (green << 8) | blue
 
-for code `hue * 8 + luma`. The 16x3 offset table is:
+for code `hue * 8 + luma`. The libretro adapter exposes the selection through
+the presentation-only `twx_palette` core option, and the option cannot alter
+machine state. The 16x3 offset table is:
 
 | hue | red | green | blue |
 |-----|-----|-------|------|
