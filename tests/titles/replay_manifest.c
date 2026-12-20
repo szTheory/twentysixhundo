@@ -16,10 +16,13 @@
  *
  * This is a port of the verified replay-metadata rules in
  * scripts/verify-game2048-replay.cmake (8,192-byte bound, trailing newline,
- * NUL/';'/CR refusal, exact ordered field count) plus the Phase 41 additions:
+ * NUL/';' refusal, exact ordered field count) plus the Phase 41 additions:
  * a bare image filename, an exact allowlisted extent tied to the mapper, a
- * 64-character lowercase digest, and the adapter chunk. The reader never
- * evaluates the text and writes nothing on a refusal. */
+ * 64-character lowercase digest, and the adapter chunk. CRLF line endings are
+ * admitted so a CMake text-mode write on Windows is not refused; a carriage
+ * return is accepted only as the first half of a CRLF line ending, and a lone
+ * carriage return or one before any non-LF byte is still refused. The reader
+ * never evaluates the text and writes nothing on a refusal. */
 
 #define TWX_TITLE_DIGEST_CHARS 64u
 #define TWX_TITLE_TITLE_CHARS 32u
@@ -121,6 +124,12 @@ static bool take_line(const uint8_t **cursor, const uint8_t *end,
     }
     *line = *cursor;
     *length = (size_t)(newline - *cursor);
+    /* The control-byte pre-scan admits a carriage return only directly before
+     * a line feed, so at most one CR can trail this line. Strip it here so
+     * every field value and every input token is CR-free. */
+    if (*length > 0u && (*cursor)[*length - 1u] == '\r') {
+        (*length)--;
+    }
     *cursor = newline + 1;
     return true;
 }
@@ -305,7 +314,14 @@ twx_status twx_title_manifest_parse(const uint8_t *bytes, size_t size,
         return TWX_INVALID_ARGUMENT;
     }
     for (i = 0u; i < size; i++) {
-        if (bytes[i] == 0u || bytes[i] == ';' || bytes[i] == '\r') {
+        if (bytes[i] == 0u || bytes[i] == ';') {
+            return TWX_INVALID_ARGUMENT;
+        }
+        /* A CR is admitted only as the first half of a CRLF line ending: the
+         * next byte must exist and be LF. A lone CR (including one at the end
+         * of the buffer) and a CR before any other byte stay refused. */
+        if (bytes[i] == '\r' &&
+            (i + 1u >= size || bytes[i + 1u] != '\n')) {
             return TWX_INVALID_ARGUMENT;
         }
     }

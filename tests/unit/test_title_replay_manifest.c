@@ -30,7 +30,7 @@
 #define VALID_DIGEST \
     "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
-#define REFUSAL_CASES 25u
+#define REFUSAL_CASES 27u
 #define IMAGE_BYTES 4096u
 
 static const char *valid_manifest =
@@ -44,18 +44,69 @@ static const char *valid_manifest =
     "input=1 reset\n"
     "input=120 up,fire\n";
 
+/* The same manifest with every line ending CRLF, matching the bytes a CMake
+ * text-mode write produces on Windows. It must be admitted with exactly the
+ * fields of its LF twin. */
+static const char *valid_manifest_crlf =
+    "title=missile-command\r\n"
+    "mapper=unbanked-4k\r\n"
+    "image=missile.a26\r\n"
+    "extent=4096\r\n"
+    "sha256=" VALID_DIGEST "\r\n"
+    "chunk=228\r\n"
+    "call_cap=400\r\n"
+    "input=1 reset\r\n"
+    "input=120 up,fire\r\n";
+
 static int fail(const char *message)
 {
     (void)printf("TITLE_REPLAY_MANIFEST_FAIL: %s\n", message);
     return 1;
 }
 
+/* The admitted fields shared by the LF and CRLF manifests. */
+static int verify_admitted_fields(const twx_title_manifest *manifest)
+{
+    const twx_input *first;
+    const twx_input *second;
+
+    if (strcmp(manifest->title, "missile-command") != 0 ||
+        manifest->mapper != TWX_CART_UNBANKED_4K ||
+        strcmp(manifest->image, "missile.a26") != 0 ||
+        manifest->extent != 4096u || manifest->chunk != 228u ||
+        manifest->call_cap != 400u || manifest->input_count != 2u) {
+        return fail("an admitted field differs from the authored value");
+    }
+    /* The first eight digest bytes prove the hex pairs were decoded in order. */
+    if (manifest->sha256[0] != 0x01u || manifest->sha256[1] != 0x23u ||
+        manifest->sha256[2] != 0x45u || manifest->sha256[3] != 0x67u ||
+        manifest->sha256[4] != 0x89u || manifest->sha256[5] != 0xabu ||
+        manifest->sha256[6] != 0xcdu || manifest->sha256[7] != 0xefu) {
+        return fail("the digest was not decoded from the authored hex");
+    }
+    if (manifest->inputs[0].call != 1u || manifest->inputs[1].call != 120u) {
+        return fail("the input schedule call indices differ");
+    }
+    first = &manifest->inputs[0].input;
+    if (!first->console_reset || first->joystick_up || first->joystick_down ||
+        first->joystick_left || first->joystick_right || first->joystick_fire ||
+        first->console_select) {
+        return fail("the reset entry did not set exactly console_reset");
+    }
+    second = &manifest->inputs[1].input;
+    if (!second->joystick_up || !second->joystick_fire ||
+        second->joystick_down || second->joystick_left ||
+        second->joystick_right || second->console_reset ||
+        second->console_select) {
+        return fail("the up,fire entry did not set exactly up and fire");
+    }
+    return 0;
+}
+
 static int run_valid(void)
 {
     twx_title_manifest manifest;
     twx_status status;
-    const twx_input *first;
-    const twx_input *second;
 
     memset(&manifest, 0xa5, sizeof(manifest));
     status = twx_title_manifest_parse((const uint8_t *)valid_manifest,
@@ -63,38 +114,22 @@ static int run_valid(void)
     if (status != TWX_OK) {
         return fail("a valid manifest was refused");
     }
-    if (strcmp(manifest.title, "missile-command") != 0 ||
-        manifest.mapper != TWX_CART_UNBANKED_4K ||
-        strcmp(manifest.image, "missile.a26") != 0 ||
-        manifest.extent != 4096u || manifest.chunk != 228u ||
-        manifest.call_cap != 400u || manifest.input_count != 2u) {
-        return fail("an admitted field differs from the authored value");
+    if (verify_admitted_fields(&manifest) != 0) {
+        return 1;
     }
-    /* The first eight digest bytes prove the hex pairs were decoded in order. */
-    if (manifest.sha256[0] != 0x01u || manifest.sha256[1] != 0x23u ||
-        manifest.sha256[2] != 0x45u || manifest.sha256[3] != 0x67u ||
-        manifest.sha256[4] != 0x89u || manifest.sha256[5] != 0xabu ||
-        manifest.sha256[6] != 0xcdu || manifest.sha256[7] != 0xefu) {
-        return fail("the digest was not decoded from the authored hex");
+
+    memset(&manifest, 0xa5, sizeof(manifest));
+    status = twx_title_manifest_parse((const uint8_t *)valid_manifest_crlf,
+                                      strlen(valid_manifest_crlf), &manifest);
+    if (status != TWX_OK) {
+        return fail("a CRLF manifest was refused");
     }
-    if (manifest.inputs[0].call != 1u || manifest.inputs[1].call != 120u) {
-        return fail("the input schedule call indices differ");
-    }
-    first = &manifest.inputs[0].input;
-    if (!first->console_reset || first->joystick_up || first->joystick_down ||
-        first->joystick_left || first->joystick_right || first->joystick_fire ||
-        first->console_select) {
-        return fail("the reset entry did not set exactly console_reset");
-    }
-    second = &manifest.inputs[1].input;
-    if (!second->joystick_up || !second->joystick_fire ||
-        second->joystick_down || second->joystick_left ||
-        second->joystick_right || second->console_reset ||
-        second->console_select) {
-        return fail("the up,fire entry did not set exactly up and fire");
+    if (verify_admitted_fields(&manifest) != 0) {
+        return 1;
     }
 
     (void)puts("TITLE_REPLAY_MANIFEST_PASS: fields=7 inputs=2");
+    (void)puts("TITLE_REPLAY_MANIFEST_CRLF_PASS");
     return 0;
 }
 
@@ -181,8 +216,8 @@ static int run_refusal_matrix(void)
     }
     cases++;
 
-    /* 5: ';' in a value and '\r' on a line end */
-    length = build_manifest(text, sizeof(text), "bad;name", "unbanked-4k\r",
+    /* 5: ';' in a value */
+    length = build_manifest(text, sizeof(text), "bad;name", "unbanked-4k",
                             "missile.a26", "4096", VALID_DIGEST, "228", "400",
                             "");
     if (length == 0u ||
@@ -428,6 +463,27 @@ static int run_refusal_matrix(void)
     }
     cases++;
 
+    /* 26: a lone carriage return at end of buffer (the final LF replaced by a
+     * bare CR) is refused, not treated as a line ending. */
+    length = strlen(valid_manifest);
+    memcpy(text, valid_manifest, length);
+    text[length - 1u] = '\r';
+    if (expect_refusal("lone-cr-eof", (const uint8_t *)text, length)) {
+        return 1;
+    }
+    cases++;
+
+    /* 27: a carriage return inside a value immediately followed by a normal
+     * byte is refused; only a CR directly before LF is admitted. */
+    length = build_manifest(text, sizeof(text), "missile-command",
+                            "unbanked\r-4k", "missile.a26", "4096",
+                            VALID_DIGEST, "228", "400", "");
+    if (length == 0u ||
+        expect_refusal("cr-before-non-lf", (const uint8_t *)text, length)) {
+        return 1;
+    }
+    cases++;
+
     if (cases != REFUSAL_CASES) {
         (void)printf("TITLE_REPLAY_MANIFEST_FAIL: matrix ran %zu cases, "
                      "expected %u\n",
@@ -440,7 +496,7 @@ static int run_refusal_matrix(void)
 /* The admission refusals exercise POSIX filesystem semantics (mkdtemp,
  * symlink, mkdir, unlink); the pure parse/refusal matrix above stays
  * platform-independent. On a non-POSIX host this section is skipped so the
- * lane still compiles and runs its 25-case matrix. */
+ * lane still compiles and runs its 27-case matrix. */
 #if defined(__unix__) || defined(__APPLE__)
 static bool write_file(const char *path, const uint8_t *bytes, size_t size)
 {
