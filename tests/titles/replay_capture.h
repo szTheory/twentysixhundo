@@ -102,4 +102,19 @@ twx_silent_loop_class twx_silent_loop_classify(
     const twx_pc_trace_record *records, size_t count,
     uint64_t frame_boundaries, twx_silent_loop_evidence *evidence);
 
+/* Classify a retained PC ring tail without the frame-boundary gate. This is
+ * the post-boundary window sibling: the driver clears the ring at each observed
+ * boundary, so the retained tail is the window after the last boundary. The
+ * legacy twx_silent_loop_classify above keeps its n/a contract for a syncing
+ * run and is not redefined.
+ *
+ * Same LOGIC/WAIT body as the legacy classifier: a LOGIC loop shows repeated
+ * bus writes over a PC span wider than eight bytes; a hardware WAIT shows no
+ * writes, at least one read and a PC pinned to a small polling region. An
+ * empty ring fails closed as UNCLASSIFIED. Pure: no globals, I/O or
+ * allocation. */
+twx_silent_loop_class twx_silent_loop_classify_window(
+    const twx_pc_trace_record *records, size_t count,
+    twx_silent_loop_evidence *evidence);
+
 #endif

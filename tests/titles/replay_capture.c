@@ -128,3 +128,78 @@ twx_silent_loop_class twx_silent_loop_classify(
     }
     return TWX_SILENT_LOOP_UNCLASSIFIED;
 }
+
+/* The window sibling applies the same LOGIC/WAIT body without the boundary
+ * gate. It deliberately duplicates the body so the legacy classifier above
+ * keeps its exact behavior, including the frame-probe classification=n/a
+ * contract asserted by scripts/verify-title-replay.cmake. */
+twx_silent_loop_class twx_silent_loop_classify_window(
+    const twx_pc_trace_record *records, size_t count,
+    twx_silent_loop_evidence *evidence)
+{
+    uint16_t distinct[TWX_SILENT_LOOP_DISTINCT_CAPACITY];
+    size_t distinct_count = 0u;
+    size_t read_count = 0u;
+    size_t write_count = 0u;
+    uint16_t pc_min;
+    uint16_t pc_max;
+    uint32_t pc_span;
+    size_t i;
+    size_t j;
+
+    if (evidence != NULL) {
+        memset(evidence, 0, sizeof(*evidence));
+    }
+    if (records == NULL || count == 0u) {
+        return TWX_SILENT_LOOP_UNCLASSIFIED;
+    }
+
+    pc_min = records[0].pc;
+    pc_max = records[0].pc;
+    for (i = 0u; i < count; i++) {
+        const uint16_t pc = records[i].pc;
+
+        if (records[i].write) {
+            write_count++;
+        } else {
+            read_count++;
+        }
+        if (pc < pc_min) {
+            pc_min = pc;
+        }
+        if (pc > pc_max) {
+            pc_max = pc;
+        }
+        if (distinct_count < TWX_SILENT_LOOP_DISTINCT_CAPACITY) {
+            for (j = 0u; j < distinct_count; j++) {
+                if (distinct[j] == pc) {
+                    break;
+                }
+            }
+            if (j == distinct_count) {
+                distinct[distinct_count++] = pc;
+            }
+        }
+    }
+    pc_span = (uint32_t)pc_max - (uint32_t)pc_min;
+
+    if (evidence != NULL) {
+        evidence->record_count = count;
+        evidence->read_count = read_count;
+        evidence->write_count = write_count;
+        evidence->distinct_pc_count = distinct_count;
+        evidence->pc_min = pc_min;
+        evidence->pc_max = pc_max;
+        evidence->pc_span = pc_span;
+        evidence->frames_observed = 0u;
+    }
+
+    if (write_count >= 2u && distinct_count >= 4u && pc_span > 8u) {
+        return TWX_SILENT_LOOP_LOGIC;
+    }
+    if (write_count == 0u && read_count >= 1u && distinct_count <= 8u &&
+        pc_span <= 32u) {
+        return TWX_SILENT_LOOP_WAIT;
+    }
+    return TWX_SILENT_LOOP_UNCLASSIFIED;
+}

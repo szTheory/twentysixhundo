@@ -326,27 +326,83 @@ static const char *const twx_beacon_live_complete[18] = {
     "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
 };
 
-static inline uint8_t twx_beacon_slot_color(uint8_t slot, uint8_t count,
-                                            uint8_t filled, int x, int y,
-                                            uint8_t top)
+/* Terminal-meter geometry, derived from the ROM's TerminalMeterPosition write
+ * schedule, the documented reset latencies and the shared NUSIZ D2:D0 copy
+ * decode. The terminal kernel positions two players and two missiles, writes
+ * NUSIZ0/NUSIZ1, and lights GRP=$F0 (the first four of eight player clocks)
+ * with ENAM=2 (missile width NUSIZ D5:D4=2, four clocks).
+ *
+ * f4 (count 8): NUSIZ=$23 selects three copies at 16-clock spacing. The
+ *   writes are RESP0 h105, RESP1 h120, RESM0 h153, RESM1 h168 and HMOVE
+ *   h177 with HMP0=$80/HMP1=$F0/HMM0=$90/HMM1=0. The documented player 1x
+ *   latency W+5 and missile latency W+4, together with the HMOVE deltas
+ *   P0 -8, P1 -1, M0 -7, M1 0, place the first pixels at P0=50, P1=58,
+ *   M0=96, M1=104. Each object repeats its three copies, so the meter draws
+ *   12 runs: 50,66,82 | 58,74,90 | 96,112,128 | 104,120,136.
+ *
+ * f6 (count 4): NUSIZ=$20 selects one copy. The writes are RESP0 h123,
+ *   RESP1 h132, RESM0 h141, RESM1 h150 and HMOVE h159 with HMP0=$A0/
+ *   HMP1=$B0/HMM0=$D0/HMM1=$E0, placing the first pixels at P0=66, P1=74,
+ *   M0=80, M1=88. One copy each, so the meter draws four runs:
+ *   66 | 74 | 80 | 88.
+ *
+ * The two players draw the first count-2 runs on the centered 8-clock grid.
+ * The two missiles draw the last two slots and repeat the same copy count,
+ * so the missile tail is 2*copies runs and the total is 2*(count-2). No value
+ * here is sampled from a guest. */
+static inline uint8_t twx_beacon_meter_copies(uint8_t count)
+{
+    return (uint8_t)((count - 2u) / 2u);
+}
+
+static inline uint8_t twx_beacon_meter_run_count(uint8_t count)
+{
+    return (uint8_t)(2u * (count - 2u));
+}
+
+static inline int twx_beacon_meter_missile_first(uint8_t count,
+                                                 uint8_t missile)
+{
+    /* Derived first pixels from the RESM write clocks, the W+4 latency and
+     * the HMOVE deltas recorded above. */
+    if (count == (uint8_t)TWX_BEACON_F4_BANKS) {
+        return missile == 0u ? 96 : 104;
+    }
+    return missile == 0u ? 80 : 88;
+}
+
+static inline uint8_t twx_beacon_meter_run_color(uint8_t run, uint8_t count,
+                                                 uint8_t filled, int x, int y,
+                                                 uint8_t top)
 {
     const int left = (TWX_BEACON_CROP_WIDTH -
                       ((int)count - 1) * TWX_BEACON_METER_PITCH -
                       TWX_BEACON_METER_WIDTH) / 2;
-    /* Phase 21: the terminal meter's last two slots are drawn by the
-     * missile/ball correction objects, whose armed reset latency is W+4
-     * instead of the earlier bounded W+6, so those two slots sit two pixels
-     * left of the player-drawn slots. */
-    const int slot_shift = (int)slot + 2 >= (int)count ? -2 : 0;
-    const int slot_left =
-        left + (int)slot * TWX_BEACON_METER_PITCH + slot_shift;
-    const int local_x = x - slot_left;
-    const int local_y = y - top;
-    if (local_x < 0 || local_x >= TWX_BEACON_METER_WIDTH ||
-        local_y < 0 || local_y >= 8) {
-        return TWX_BEACON_CODE_BLACK;
+    const uint8_t player_runs = (uint8_t)(count - 2u);
+    int run_left;
+
+    if (run < player_runs) {
+        run_left = left + (int)run * TWX_BEACON_METER_PITCH;
+    } else {
+        const uint8_t tail = (uint8_t)(run - player_runs);
+        const uint8_t missile = (uint8_t)(tail % 2u);
+        const uint8_t copy = (uint8_t)(tail / 2u);
+        /* The two players interleave at the 8-clock pitch, so a NUSIZ copy
+         * spacing of 16 clocks is two pitches. */
+        run_left = twx_beacon_meter_missile_first(count, missile) +
+                   (int)copy * 2 * TWX_BEACON_METER_PITCH;
     }
-    if (filled != 0 || local_x == 0 || local_x == 3 || local_y == 0 || local_y == 7) {
+
+    {
+        const int local_x = x - run_left;
+        const int local_y = y - top;
+        if (local_x < 0 || local_x >= TWX_BEACON_METER_WIDTH ||
+            local_y < 0 || local_y >= 8) {
+            return TWX_BEACON_CODE_BLACK;
+        }
+    }
+    if (filled != 0 || x - run_left == 0 || x - run_left == 3 ||
+        y - top == 0 || y - top == 7) {
         return TWX_BEACON_CODE_SECONDARY;
     }
     return TWX_BEACON_CODE_BLACK;
@@ -424,9 +480,12 @@ static inline uint8_t twx_beacon_color_at(const twx_beacon_state *state,
                        : TWX_BEACON_CODE_BLACK;
         }
         if (board != NULL) {
-            for (index = 0; index < board->target_count; ++index) {
-                pixel = twx_beacon_slot_color(index, board->target_count, 1,
-                                              x, y, TWX_BEACON_TERMINAL_METER_Y);
+            const uint8_t runs =
+                twx_beacon_meter_run_count(board->target_count);
+            for (index = 0; index < runs; ++index) {
+                pixel = twx_beacon_meter_run_color(index, board->target_count,
+                                                   1, x, y,
+                                                   TWX_BEACON_TERMINAL_METER_Y);
                 if (pixel != TWX_BEACON_CODE_BLACK) {
                     return pixel;
                 }

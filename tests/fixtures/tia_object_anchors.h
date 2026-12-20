@@ -61,7 +61,9 @@ enum {
     TWX_TIA_FAMILY_HMOVE = 8,
     TWX_TIA_FAMILY_PRIORITY = 9,
     TWX_TIA_FAMILY_PLAYFIELD = 10,
-    TWX_TIA_FAMILY_COUNT = 11
+    TWX_TIA_FAMILY_MISSILE_COPY = 11,
+    TWX_TIA_FAMILY_RESMP = 12,
+    TWX_TIA_FAMILY_COUNT = 13
 };
 
 typedef struct twx_tia_object_anchor {
@@ -2245,6 +2247,506 @@ static const twx_tia_object_anchor twx_tia_object_anchors[] = {
         .second_first_x = 0,
         .second_run_width = 0,
         .second_copies = 0,
+        .second_spacing = 0,
+        .counter_clock = 0xFF,
+        .expected_count = 0,
+        .expected_quarter = 0
+    },
+    {
+        .name = "vdel flip p0 set then clear",
+        .family = TWX_TIA_FAMILY_VDEL,
+        .source_rank = 2,
+        .source = "TIA Hardware Notes VDEL cross-load",
+        .derivation =
+            "VDELP0=0 lets GRP0=FF set the P0 new latch. The GRP1=00 write "
+            "unconditionally cross-loads P0 new=FF into P0 old. GRP0=00 then "
+            "sets P0 new=00 while P0 old stays FF, and VDELP0=1 selects the "
+            "old latch, so x=0..1 are lit. The VDELP0=0 write at clock 70 "
+            "selects new=00 for x=2..7.",
+        .color = 0x0F,
+        .background = 0x00,
+        .hblank = 68,
+        .first_x = 0,
+        .run_width = 8,
+        .copies = 1,
+        .spacing = 0,
+        .tier = 3,
+        .collisions = 0,
+        .change_clock = 70,
+        .second_first_x = 0,
+        .second_run_width = 0,
+        .second_copies = 0,
+        .second_spacing = 0,
+        .counter_clock = 0xFF,
+        .expected_count = 0,
+        .expected_quarter = 0
+    },
+    {
+        .name = "vdel flip p1 set then clear",
+        .family = TWX_TIA_FAMILY_VDEL,
+        .source_rank = 2,
+        .source = "TIA Hardware Notes VDEL cross-load",
+        .derivation =
+            "VDELP1=0 lets GRP1=FF set the P1 new latch. The GRP0=00 write "
+            "unconditionally cross-loads P1 new=FF into P1 old. GRP1=00 then "
+            "sets P1 new=00 while P1 old stays FF, and VDELP1=1 selects the "
+            "old latch, so x=0..1 are lit. The VDELP1=0 write at clock 70 "
+            "selects new=00 for x=2..7.",
+        .color = 0x1E,
+        .background = 0x00,
+        .hblank = 68,
+        .first_x = 0,
+        .run_width = 8,
+        .copies = 1,
+        .spacing = 0,
+        .tier = 2,
+        .collisions = 0,
+        .change_clock = 70,
+        .second_first_x = 0,
+        .second_run_width = 0,
+        .second_copies = 0,
+        .second_spacing = 0,
+        .counter_clock = 0xFF,
+        .expected_count = 0,
+        .expected_quarter = 0
+    },
+    {
+        .name = "vdel flip ball set then clear",
+        .family = TWX_TIA_FAMILY_VDEL,
+        .source_rank = 2,
+        .source = "TIA Hardware Notes VDEL cross-load",
+        .derivation =
+            "VDELBL=0 lets ENABL=02 set the ball new enable. The GRP1=00 "
+            "write unconditionally cross-loads ball new=02 into the ball old "
+            "enable. ENABL=00 then sets ball new=00 while the old enable "
+            "stays 02, and VDELBL=1 selects the old enable, so x=0..1 are "
+            "lit. The VDELBL=0 write at clock 70 selects new=00 for x=2..7.",
+        .color = 0x17,
+        .background = 0x00,
+        .hblank = 68,
+        .first_x = 0,
+        .run_width = 8,
+        .copies = 1,
+        .spacing = 0,
+        .tier = 1,
+        .collisions = 0,
+        .change_clock = 70,
+        .second_first_x = 0,
+        .second_run_width = 0,
+        .second_copies = 0,
+        .second_spacing = 0,
+        .counter_clock = 0xFF,
+        .expected_count = 0,
+        .expected_quarter = 0
+    },
+    {
+        .name = "vdel clear draws new with stale old",
+        .family = TWX_TIA_FAMILY_VDEL,
+        .source_rank = 2,
+        .source = "TIA Hardware Notes VDEL cross-load",
+        .derivation =
+            "VDELP0=1 lets GRP0=FF set the P0 new latch. The GRP1=00 write "
+            "unconditionally cross-loads P0 new=FF into P0 old. GRP0=00 then "
+            "sets P0 new=00 while P0 old stays FF. VDELP0=0 at display time "
+            "selects new=00, so nothing is lit even though the old latch is "
+            "stale.",
+        .color = 0x0F,
+        .background = 0x00,
+        .hblank = 68,
+        .first_x = 0,
+        .run_width = 0,
+        .copies = 0,
+        .spacing = 0,
+        .tier = 3,
+        .collisions = 0,
+        .change_clock = 0xFF,
+        .second_first_x = 0,
+        .second_run_width = 0,
+        .second_copies = 0,
+        .second_spacing = 0,
+        .counter_clock = 0xFF,
+        .expected_count = 0,
+        .expected_quarter = 0
+    },
+    {
+        .name = "missile two close copies",
+        .family = TWX_TIA_FAMILY_MISSILE_COPY,
+        .source_rank = 3,
+        .source = "Stella Programmer's Guide NUSIZ table",
+        .derivation =
+            "NUSIZ0 D2:D0=001 selects two copies 16 clocks apart; D5:D4=00 "
+            "is a one-clock missile and the blank-armed RESM0 at clock 0 "
+            "puts first_x at 2, so the copies light x=2 and x=18.",
+        .color = 0x0F,
+        .background = 0x00,
+        .hblank = 68,
+        .first_x = 2,
+        .run_width = 1,
+        .copies = 2,
+        .spacing = 16,
+        .tier = 3,
+        .collisions = 0,
+        .change_clock = 0xFF,
+        .second_first_x = 0,
+        .second_run_width = 0,
+        .second_copies = 0,
+        .second_spacing = 0,
+        .counter_clock = 0xFF,
+        .expected_count = 0,
+        .expected_quarter = 0
+    },
+    {
+        .name = "missile two medium copies",
+        .family = TWX_TIA_FAMILY_MISSILE_COPY,
+        .source_rank = 3,
+        .source = "Stella Programmer's Guide NUSIZ table",
+        .derivation =
+            "NUSIZ0 D2:D0=010 selects two copies 32 clocks apart; D5:D4=00 "
+            "is a one-clock missile and the blank-armed RESM0 at clock 0 "
+            "puts first_x at 2, so the copies light x=2 and x=34.",
+        .color = 0x0F,
+        .background = 0x00,
+        .hblank = 68,
+        .first_x = 2,
+        .run_width = 1,
+        .copies = 2,
+        .spacing = 32,
+        .tier = 3,
+        .collisions = 0,
+        .change_clock = 0xFF,
+        .second_first_x = 0,
+        .second_run_width = 0,
+        .second_copies = 0,
+        .second_spacing = 0,
+        .counter_clock = 0xFF,
+        .expected_count = 0,
+        .expected_quarter = 0
+    },
+    {
+        .name = "missile three close copies",
+        .family = TWX_TIA_FAMILY_MISSILE_COPY,
+        .source_rank = 3,
+        .source = "Stella Programmer's Guide NUSIZ table",
+        .derivation =
+            "NUSIZ0 D2:D0=011 selects three copies 16 clocks apart; "
+            "D5:D4=00 is a one-clock missile and the blank-armed RESM0 at "
+            "clock 0 puts first_x at 2, so the copies light x=2, x=18 and "
+            "x=34.",
+        .color = 0x0F,
+        .background = 0x00,
+        .hblank = 68,
+        .first_x = 2,
+        .run_width = 1,
+        .copies = 3,
+        .spacing = 16,
+        .tier = 3,
+        .collisions = 0,
+        .change_clock = 0xFF,
+        .second_first_x = 0,
+        .second_run_width = 0,
+        .second_copies = 0,
+        .second_spacing = 0,
+        .counter_clock = 0xFF,
+        .expected_count = 0,
+        .expected_quarter = 0
+    },
+    {
+        .name = "missile two wide copies",
+        .family = TWX_TIA_FAMILY_MISSILE_COPY,
+        .source_rank = 3,
+        .source = "Stella Programmer's Guide NUSIZ table",
+        .derivation =
+            "NUSIZ0 D2:D0=100 selects two copies 64 clocks apart; D5:D4=00 "
+            "is a one-clock missile and the blank-armed RESM0 at clock 0 "
+            "puts first_x at 2, so the copies light x=2 and x=66.",
+        .color = 0x0F,
+        .background = 0x00,
+        .hblank = 68,
+        .first_x = 2,
+        .run_width = 1,
+        .copies = 2,
+        .spacing = 64,
+        .tier = 3,
+        .collisions = 0,
+        .change_clock = 0xFF,
+        .second_first_x = 0,
+        .second_run_width = 0,
+        .second_copies = 0,
+        .second_spacing = 0,
+        .counter_clock = 0xFF,
+        .expected_count = 0,
+        .expected_quarter = 0
+    },
+    {
+        .name = "missile mode 5 one unstretched copy",
+        .family = TWX_TIA_FAMILY_MISSILE_COPY,
+        .source_rank = 3,
+        .source = "Stella Programmer's Guide NUSIZ table",
+        .derivation =
+            "NUSIZ0 D2:D0=101 is the player double-width mode; for the "
+            "missile the copy decode is one copy and no scale applies, and "
+            "D5:D4=00 is one clock, so only x=2 is lit.",
+        .color = 0x0F,
+        .background = 0x00,
+        .hblank = 68,
+        .first_x = 2,
+        .run_width = 1,
+        .copies = 1,
+        .spacing = 0,
+        .tier = 3,
+        .collisions = 0,
+        .change_clock = 0xFF,
+        .second_first_x = 0,
+        .second_run_width = 0,
+        .second_copies = 0,
+        .second_spacing = 0,
+        .counter_clock = 0xFF,
+        .expected_count = 0,
+        .expected_quarter = 0
+    },
+    {
+        .name = "missile three medium copies",
+        .family = TWX_TIA_FAMILY_MISSILE_COPY,
+        .source_rank = 3,
+        .source = "Stella Programmer's Guide NUSIZ table",
+        .derivation =
+            "NUSIZ0 D2:D0=110 selects three copies 32 clocks apart; "
+            "D5:D4=00 is a one-clock missile and the blank-armed RESM0 at "
+            "clock 0 puts first_x at 2, so the copies light x=2, x=34 and "
+            "x=66.",
+        .color = 0x0F,
+        .background = 0x00,
+        .hblank = 68,
+        .first_x = 2,
+        .run_width = 1,
+        .copies = 3,
+        .spacing = 32,
+        .tier = 3,
+        .collisions = 0,
+        .change_clock = 0xFF,
+        .second_first_x = 0,
+        .second_run_width = 0,
+        .second_copies = 0,
+        .second_spacing = 0,
+        .counter_clock = 0xFF,
+        .expected_count = 0,
+        .expected_quarter = 0
+    },
+    {
+        .name = "missile mode 7 one unstretched copy",
+        .family = TWX_TIA_FAMILY_MISSILE_COPY,
+        .source_rank = 3,
+        .source = "Stella Programmer's Guide NUSIZ table",
+        .derivation =
+            "NUSIZ0 D2:D0=111 is the player quad-width mode; for the "
+            "missile the copy decode is one copy and no scale applies, and "
+            "D5:D4=00 is one clock, so only x=2 is lit.",
+        .color = 0x0F,
+        .background = 0x00,
+        .hblank = 68,
+        .first_x = 2,
+        .run_width = 1,
+        .copies = 1,
+        .spacing = 0,
+        .tier = 3,
+        .collisions = 0,
+        .change_clock = 0xFF,
+        .second_first_x = 0,
+        .second_run_width = 0,
+        .second_copies = 0,
+        .second_spacing = 0,
+        .counter_clock = 0xFF,
+        .expected_count = 0,
+        .expected_quarter = 0
+    },
+    {
+        .name = "missile copies change mid-line",
+        .family = TWX_TIA_FAMILY_MISSILE_COPY,
+        .source_rank = 3,
+        .source = "Stella Programmer's Guide NUSIZ table",
+        .derivation =
+            "The missile starts in mode 000 (one copy) and NUSIZ0=001 is "
+            "written at clock 70; from that clock the decode is two copies "
+            "16 clocks apart. first_x=2, so the second copy lights x=18 "
+            "(clock 86) and is dark if the write is ignored.",
+        .color = 0x0F,
+        .background = 0x00,
+        .hblank = 68,
+        .first_x = 2,
+        .run_width = 1,
+        .copies = 1,
+        .spacing = 0,
+        .tier = 3,
+        .collisions = 0,
+        .change_clock = 70,
+        .second_first_x = 2,
+        .second_run_width = 1,
+        .second_copies = 2,
+        .second_spacing = 16,
+        .counter_clock = 0xFF,
+        .expected_count = 0,
+        .expected_quarter = 0
+    },
+    {
+        .name = "resmp hides the missile",
+        .family = TWX_TIA_FAMILY_RESMP,
+        .source_rank = 3,
+        .source = "Stella Programmer's Guide RESMP; dbhq 2600 TIA facts",
+        .derivation =
+            "RESMP0 D1 set hides the missile while it stays locked to "
+            "player 0; ENAM0 D1 remains enabled but no missile pixel is "
+            "emitted, so copies=0.",
+        .color = 0x0F,
+        .background = 0x00,
+        .hblank = 68,
+        .first_x = 0,
+        .run_width = 0,
+        .copies = 0,
+        .spacing = 0,
+        .tier = 3,
+        .collisions = 0,
+        .change_clock = 0xFF,
+        .second_first_x = 0,
+        .second_run_width = 0,
+        .second_copies = 0,
+        .second_spacing = 0,
+        .counter_clock = 0xFF,
+        .expected_count = 0,
+        .expected_quarter = 0
+    },
+    {
+        .name = "resmp release 1x",
+        .family = TWX_TIA_FAMILY_RESMP,
+        .source_rank = 3,
+        .source = "Stella Programmer's Guide RESMP; dbhq 2600 TIA facts",
+        .derivation =
+            "RESMP0 1->0 at clock 84 releases the missile to player first "
+            "pixel +4. RESP0 at clock 83 starts the player at x=20 (W+5), "
+            "so the released missile's first pixel is x=24 (clock 92).",
+        .color = 0x0F,
+        .background = 0x00,
+        .hblank = 68,
+        .first_x = 0,
+        .run_width = 0,
+        .copies = 0,
+        .spacing = 0,
+        .tier = 3,
+        .collisions = 0,
+        .change_clock = 92,
+        .second_first_x = 24,
+        .second_run_width = 1,
+        .second_copies = 1,
+        .second_spacing = 0,
+        .counter_clock = 0xFF,
+        .expected_count = 0,
+        .expected_quarter = 0
+    },
+    {
+        .name = "resmp release 2x",
+        .family = TWX_TIA_FAMILY_RESMP,
+        .source_rank = 3,
+        .source = "Stella Programmer's Guide RESMP; dbhq 2600 TIA facts",
+        .derivation =
+            "NUSIZ0=101 makes the player double-width; RESP0 at clock 83 "
+            "uses W+6 and starts it at x=21. RESMP0 1->0 at clock 84 "
+            "releases the missile to x=21+6=27 (clock 95).",
+        .color = 0x0F,
+        .background = 0x00,
+        .hblank = 68,
+        .first_x = 0,
+        .run_width = 0,
+        .copies = 0,
+        .spacing = 0,
+        .tier = 3,
+        .collisions = 0,
+        .change_clock = 95,
+        .second_first_x = 27,
+        .second_run_width = 1,
+        .second_copies = 1,
+        .second_spacing = 0,
+        .counter_clock = 0xFF,
+        .expected_count = 0,
+        .expected_quarter = 0
+    },
+    {
+        .name = "resmp release 4x",
+        .family = TWX_TIA_FAMILY_RESMP,
+        .source_rank = 3,
+        .source = "Stella Programmer's Guide RESMP; dbhq 2600 TIA facts",
+        .derivation =
+            "NUSIZ0=111 makes the player quad-width; RESP0 at clock 83 "
+            "uses W+6 and starts it at x=21. RESMP0 1->0 at clock 84 "
+            "releases the missile to x=21+10=31 (clock 99).",
+        .color = 0x0F,
+        .background = 0x00,
+        .hblank = 68,
+        .first_x = 0,
+        .run_width = 0,
+        .copies = 0,
+        .spacing = 0,
+        .tier = 3,
+        .collisions = 0,
+        .change_clock = 99,
+        .second_first_x = 31,
+        .second_run_width = 1,
+        .second_copies = 1,
+        .second_spacing = 0,
+        .counter_clock = 0xFF,
+        .expected_count = 0,
+        .expected_quarter = 0
+    },
+    {
+        .name = "resmp release in HBLANK",
+        .family = TWX_TIA_FAMILY_RESMP,
+        .source_rank = 3,
+        .source = "Stella Programmer's Guide RESMP; dbhq 2600 TIA facts",
+        .derivation =
+            "RESMP0 1->0 at line 1 clock 60 is inside HBLANK, where the "
+            "player position holds. RESP0 at line 0 clock 83 started the "
+            "player at x=20, so the release plants x=20+4=24 (clock 92 on "
+            "line 1).",
+        .color = 0x0F,
+        .background = 0x00,
+        .hblank = 68,
+        .first_x = 0,
+        .run_width = 0,
+        .copies = 0,
+        .spacing = 0,
+        .tier = 3,
+        .collisions = 0,
+        .change_clock = 92,
+        .second_first_x = 24,
+        .second_run_width = 1,
+        .second_copies = 1,
+        .second_spacing = 0,
+        .counter_clock = 0xFF,
+        .expected_count = 0,
+        .expected_quarter = 0
+    },
+    {
+        .name = "resmp release follows the player",
+        .family = TWX_TIA_FAMILY_RESMP,
+        .source_rank = 3,
+        .source = "Stella Programmer's Guide RESMP; dbhq 2600 TIA facts",
+        .derivation =
+            "The release reads the player's position at the 1->0 edge, not "
+            "the missile's stale position. RESP0 at clock 120 moves the "
+            "player to x=57 (W+5); RESMP0 1->0 at clock 121 releases the "
+            "missile to x=57+4=61 (clock 129), so the earlier x=2+4 and "
+            "x=20+4 positions stay dark.",
+        .color = 0x0F,
+        .background = 0x00,
+        .hblank = 68,
+        .first_x = 0,
+        .run_width = 0,
+        .copies = 0,
+        .spacing = 0,
+        .tier = 3,
+        .collisions = 0,
+        .change_clock = 129,
+        .second_first_x = 61,
+        .second_run_width = 1,
+        .second_copies = 1,
         .second_spacing = 0,
         .counter_clock = 0xFF,
         .expected_count = 0,

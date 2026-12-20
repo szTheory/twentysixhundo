@@ -183,10 +183,10 @@ twx_status twx_machine_reset(twx_machine *machine);
  * per-channel TIA audio generator state (bytes 393-404) and the core-owned
  * output-stage state (bytes 405-560). This implementation saves format 5 only
  * and accepts valid exact formats 1-5 for matching identity. Formats 1-4 seed
- * the appended groups at their documented reset values. Missing format-1
- * latches are seeded from GRP/VDEL; missing format-1/2 object state starts at
- * its reset value; missing earlier-format fields follow the documented legacy
- * seeding rules. Every release advertising a format continues to read valid
+ * the appended groups at their documented reset values. The format-1 player
+ * new latch is seeded from GRP and the old latch from the captured delayed
+ * byte; missing format-1/2 object state starts at its reset value; missing
+ * earlier-format fields follow the documented legacy seeding rules. Every release advertising a format continues to read valid
  * matching records for that format. An incompatible wire layout or stored-state
  * meaning requires a new version. This does not promise equal guest behavior
  * across emulator builds. Format version is independent of TWX_API_VERSION.

@@ -1111,6 +1111,280 @@ static const twx_tia_object_scenario twx_tia_object_scenarios[] = {
             {0x0Au, 0x02u, 0u, 0u},   /* CTRLPF: score mode, no reflect */
             {0x0Du, 0x10u, 0u, 148u}  /* PF0 D4 lights x=80..83 */
         }
+    },
+    {
+        .name = "vdel flip p0 set then clear",
+        .family = TWX_TIA_FAMILY_VDEL,
+        .anchor = 83,
+        .lines = 1,
+        .write_count = 7,
+        .writes = {
+            {0x06u, 0x1Eu, 0u, 0u},   /* COLUP0: lit code 0x0F */
+            {0x25u, 0x00u, 0u, 0u},   /* VDELP0 clear for the writes */
+            {0x1Bu, 0xFFu, 0u, 0u},   /* P0 new=FF */
+            {0x1Cu, 0x00u, 0u, 0u},   /* P0 old=P0 new=FF */
+            {0x1Bu, 0x00u, 0u, 0u},   /* P0 new=00, old stays FF */
+            {0x25u, 0x01u, 0u, 0u},   /* VDELP0 set selects old=FF */
+            {0x25u, 0x00u, 0u, 70u}   /* clear at x=2 selects new=00 */
+        }
+    },
+    {
+        .name = "vdel flip p1 set then clear",
+        .family = TWX_TIA_FAMILY_VDEL,
+        .anchor = 84,
+        .lines = 1,
+        .write_count = 7,
+        .writes = {
+            {0x07u, 0x3Cu, 0u, 0u},   /* COLUP1: lit code 0x1E */
+            {0x26u, 0x00u, 0u, 0u},   /* VDELP1 clear for the writes */
+            {0x1Cu, 0xFFu, 0u, 0u},   /* P1 new=FF */
+            {0x1Bu, 0x00u, 0u, 0u},   /* P1 old=P1 new=FF */
+            {0x1Cu, 0x00u, 0u, 0u},   /* P1 new=00, old stays FF */
+            {0x26u, 0x01u, 0u, 0u},   /* VDELP1 set selects old=FF */
+            {0x26u, 0x00u, 0u, 70u}   /* clear at x=2 selects new=00 */
+        }
+    },
+    {
+        .name = "vdel flip ball set then clear",
+        .family = TWX_TIA_FAMILY_VDEL,
+        .anchor = 85,
+        .lines = 1,
+        .write_count = 8,
+        .writes = {
+            {0x08u, 0x2Eu, 0u, 0u},   /* COLUPF: lit code 0x17 */
+            {0x0Au, 0x30u, 0u, 0u},   /* CTRLPF: eight-clock ball */
+            {0x27u, 0x00u, 0u, 0u},   /* VDELBL clear for the writes */
+            {0x1Fu, 0x02u, 0u, 0u},   /* ball new=02 */
+            {0x1Cu, 0x00u, 0u, 0u},   /* ball old=ball new=02 */
+            {0x1Fu, 0x00u, 0u, 0u},   /* ball new=00, old stays 02 */
+            {0x27u, 0x01u, 0u, 0u},   /* VDELBL set selects old=02 */
+            {0x27u, 0x00u, 0u, 70u}   /* clear at x=2 selects new=00 */
+        }
+    },
+    {
+        .name = "vdel clear draws new with stale old",
+        .family = TWX_TIA_FAMILY_VDEL,
+        .anchor = 86,
+        .lines = 1,
+        .write_count = 6,
+        .writes = {
+            {0x06u, 0x1Eu, 0u, 0u},   /* COLUP0: lit code 0x0F */
+            {0x25u, 0x01u, 0u, 0u},   /* VDELP0 set for the writes */
+            {0x1Bu, 0xFFu, 0u, 0u},   /* P0 new=FF */
+            {0x1Cu, 0x00u, 0u, 0u},   /* P0 old=P0 new=FF */
+            {0x1Bu, 0x00u, 0u, 0u},   /* P0 new=00, old stays FF */
+            {0x25u, 0x00u, 0u, 0u}    /* clear selects new=00: nothing lit */
+        }
+    },
+    {
+        .name = "missile two close copies",
+        .family = TWX_TIA_FAMILY_MISSILE_COPY,
+        .anchor = 87,
+        .lines = 1,
+        .write_count = 5,
+        .writes = {
+            {0x06u, 0x1Eu, 0u, 0u},   /* COLUP0: lit code 0x0F */
+            {0x1Bu, 0x00u, 0u, 0u},   /* GRP0: player dark */
+            {0x1Du, 0x02u, 0u, 0u},   /* ENAM0: missile enabled */
+            {0x04u, 0x01u, 0u, 0u},   /* NUSIZ0: two close copies */
+            {0x12u, 0x00u, 0u, 0u}    /* RESM0: blank-armed first_x=2 */
+        }
+    },
+    {
+        .name = "missile two medium copies",
+        .family = TWX_TIA_FAMILY_MISSILE_COPY,
+        .anchor = 88,
+        .lines = 1,
+        .write_count = 5,
+        .writes = {
+            {0x06u, 0x1Eu, 0u, 0u},   /* COLUP0: lit code 0x0F */
+            {0x1Bu, 0x00u, 0u, 0u},   /* GRP0: player dark */
+            {0x1Du, 0x02u, 0u, 0u},   /* ENAM0: missile enabled */
+            {0x04u, 0x02u, 0u, 0u},   /* NUSIZ0: two medium copies */
+            {0x12u, 0x00u, 0u, 0u}    /* RESM0: blank-armed first_x=2 */
+        }
+    },
+    {
+        .name = "missile three close copies",
+        .family = TWX_TIA_FAMILY_MISSILE_COPY,
+        .anchor = 89,
+        .lines = 1,
+        .write_count = 5,
+        .writes = {
+            {0x06u, 0x1Eu, 0u, 0u},   /* COLUP0: lit code 0x0F */
+            {0x1Bu, 0x00u, 0u, 0u},   /* GRP0: player dark */
+            {0x1Du, 0x02u, 0u, 0u},   /* ENAM0: missile enabled */
+            {0x04u, 0x03u, 0u, 0u},   /* NUSIZ0: three close copies */
+            {0x12u, 0x00u, 0u, 0u}    /* RESM0: blank-armed first_x=2 */
+        }
+    },
+    {
+        .name = "missile two wide copies",
+        .family = TWX_TIA_FAMILY_MISSILE_COPY,
+        .anchor = 90,
+        .lines = 1,
+        .write_count = 5,
+        .writes = {
+            {0x06u, 0x1Eu, 0u, 0u},   /* COLUP0: lit code 0x0F */
+            {0x1Bu, 0x00u, 0u, 0u},   /* GRP0: player dark */
+            {0x1Du, 0x02u, 0u, 0u},   /* ENAM0: missile enabled */
+            {0x04u, 0x04u, 0u, 0u},   /* NUSIZ0: two wide copies */
+            {0x12u, 0x00u, 0u, 0u}    /* RESM0: blank-armed first_x=2 */
+        }
+    },
+    {
+        .name = "missile mode 5 one unstretched copy",
+        .family = TWX_TIA_FAMILY_MISSILE_COPY,
+        .anchor = 91,
+        .lines = 1,
+        .write_count = 5,
+        .writes = {
+            {0x06u, 0x1Eu, 0u, 0u},   /* COLUP0: lit code 0x0F */
+            {0x1Bu, 0x00u, 0u, 0u},   /* GRP0: player dark */
+            {0x1Du, 0x02u, 0u, 0u},   /* ENAM0: missile enabled */
+            {0x04u, 0x05u, 0u, 0u},   /* NUSIZ0: double width, one copy */
+            {0x12u, 0x00u, 0u, 0u}    /* RESM0: blank-armed first_x=2 */
+        }
+    },
+    {
+        .name = "missile three medium copies",
+        .family = TWX_TIA_FAMILY_MISSILE_COPY,
+        .anchor = 92,
+        .lines = 1,
+        .write_count = 5,
+        .writes = {
+            {0x06u, 0x1Eu, 0u, 0u},   /* COLUP0: lit code 0x0F */
+            {0x1Bu, 0x00u, 0u, 0u},   /* GRP0: player dark */
+            {0x1Du, 0x02u, 0u, 0u},   /* ENAM0: missile enabled */
+            {0x04u, 0x06u, 0u, 0u},   /* NUSIZ0: three medium copies */
+            {0x12u, 0x00u, 0u, 0u}    /* RESM0: blank-armed first_x=2 */
+        }
+    },
+    {
+        .name = "missile mode 7 one unstretched copy",
+        .family = TWX_TIA_FAMILY_MISSILE_COPY,
+        .anchor = 93,
+        .lines = 1,
+        .write_count = 5,
+        .writes = {
+            {0x06u, 0x1Eu, 0u, 0u},   /* COLUP0: lit code 0x0F */
+            {0x1Bu, 0x00u, 0u, 0u},   /* GRP0: player dark */
+            {0x1Du, 0x02u, 0u, 0u},   /* ENAM0: missile enabled */
+            {0x04u, 0x07u, 0u, 0u},   /* NUSIZ0: quad width, one copy */
+            {0x12u, 0x00u, 0u, 0u}    /* RESM0: blank-armed first_x=2 */
+        }
+    },
+    {
+        .name = "missile copies change mid-line",
+        .family = TWX_TIA_FAMILY_MISSILE_COPY,
+        .anchor = 94,
+        .lines = 1,
+        .write_count = 6,
+        .writes = {
+            {0x06u, 0x1Eu, 0u, 0u},   /* COLUP0: lit code 0x0F */
+            {0x1Bu, 0x00u, 0u, 0u},   /* GRP0: player dark */
+            {0x1Du, 0x02u, 0u, 0u},   /* ENAM0: missile enabled */
+            {0x04u, 0x00u, 0u, 0u},   /* NUSIZ0: one copy at first */
+            {0x12u, 0x00u, 0u, 0u},   /* RESM0: blank-armed first_x=2 */
+            {0x04u, 0x01u, 0u, 70u}   /* NUSIZ0: two close copies at x=2 */
+        }
+    },
+    {
+        .name = "resmp hides the missile",
+        .family = TWX_TIA_FAMILY_RESMP,
+        .anchor = 95,
+        .lines = 1,
+        .write_count = 6,
+        .writes = {
+            {0x06u, 0x1Eu, 0u, 0u},   /* COLUP0: lit code 0x0F */
+            {0x1Bu, 0x00u, 0u, 0u},   /* GRP0: player dark */
+            {0x1Du, 0x02u, 0u, 0u},   /* ENAM0: missile enabled */
+            {0x28u, 0x02u, 0u, 0u},   /* RESMP0: hide and lock */
+            {0x04u, 0x00u, 0u, 0u},   /* NUSIZ0: one copy */
+            {0x12u, 0x00u, 0u, 0u}    /* RESM0: blank-armed first_x=2 */
+        }
+    },
+    {
+        .name = "resmp release 1x",
+        .family = TWX_TIA_FAMILY_RESMP,
+        .anchor = 96,
+        .lines = 1,
+        .write_count = 6,
+        .writes = {
+            {0x06u, 0x1Eu, 0u, 0u},   /* COLUP0: lit code 0x0F */
+            {0x1Bu, 0x00u, 0u, 0u},   /* GRP0: player dark */
+            {0x1Du, 0x02u, 0u, 0u},   /* ENAM0: missile enabled */
+            {0x28u, 0x02u, 0u, 0u},   /* RESMP0: hide and lock */
+            {0x10u, 0x00u, 0u, 83u},  /* RESP0: player first pixel x=20 */
+            {0x28u, 0x00u, 0u, 84u}   /* RESMP0 1->0: release x=24 */
+        }
+    },
+    {
+        .name = "resmp release 2x",
+        .family = TWX_TIA_FAMILY_RESMP,
+        .anchor = 97,
+        .lines = 1,
+        .write_count = 7,
+        .writes = {
+            {0x06u, 0x1Eu, 0u, 0u},   /* COLUP0: lit code 0x0F */
+            {0x1Bu, 0x00u, 0u, 0u},   /* GRP0: player dark */
+            {0x1Du, 0x02u, 0u, 0u},   /* ENAM0: missile enabled */
+            {0x28u, 0x02u, 0u, 0u},   /* RESMP0: hide and lock */
+            {0x04u, 0x05u, 0u, 0u},   /* NUSIZ0: double width before RESP0 */
+            {0x10u, 0x00u, 0u, 83u},  /* RESP0: player first pixel x=21 */
+            {0x28u, 0x00u, 0u, 84u}   /* RESMP0 1->0: release x=27 */
+        }
+    },
+    {
+        .name = "resmp release 4x",
+        .family = TWX_TIA_FAMILY_RESMP,
+        .anchor = 98,
+        .lines = 1,
+        .write_count = 7,
+        .writes = {
+            {0x06u, 0x1Eu, 0u, 0u},   /* COLUP0: lit code 0x0F */
+            {0x1Bu, 0x00u, 0u, 0u},   /* GRP0: player dark */
+            {0x1Du, 0x02u, 0u, 0u},   /* ENAM0: missile enabled */
+            {0x28u, 0x02u, 0u, 0u},   /* RESMP0: hide and lock */
+            {0x04u, 0x07u, 0u, 0u},   /* NUSIZ0: quad width before RESP0 */
+            {0x10u, 0x00u, 0u, 83u},  /* RESP0: player first pixel x=21 */
+            {0x28u, 0x00u, 0u, 84u}   /* RESMP0 1->0: release x=31 */
+        }
+    },
+    {
+        .name = "resmp release in HBLANK",
+        .family = TWX_TIA_FAMILY_RESMP,
+        .anchor = 99,
+        .lines = 2,
+        .write_count = 8,
+        .writes = {
+            {0x06u, 0x1Eu, 0u, 0u},   /* COLUP0: lit code 0x0F */
+            {0x1Bu, 0x00u, 0u, 0u},   /* GRP0: player dark */
+            {0x1Du, 0x02u, 0u, 0u},   /* ENAM0: missile enabled */
+            {0x28u, 0x02u, 0u, 0u},   /* RESMP0: hide and lock */
+            {0x04u, 0x00u, 0u, 0u},   /* NUSIZ0: one copy */
+            {0x12u, 0x00u, 0u, 0u},   /* RESM0: blank-armed first_x=2 */
+            {0x10u, 0x00u, 0u, 83u},  /* RESP0: player first pixel x=20 */
+            {0x28u, 0x00u, 1u, 60u}   /* RESMP0 1->0 in HBLANK: x=24 */
+        }
+    },
+    {
+        .name = "resmp release follows the player",
+        .family = TWX_TIA_FAMILY_RESMP,
+        .anchor = 100,
+        .lines = 1,
+        .write_count = 9,
+        .writes = {
+            {0x06u, 0x1Eu, 0u, 0u},   /* COLUP0: lit code 0x0F */
+            {0x1Bu, 0x00u, 0u, 0u},   /* GRP0: player dark */
+            {0x1Du, 0x02u, 0u, 0u},   /* ENAM0: missile enabled */
+            {0x28u, 0x02u, 0u, 0u},   /* RESMP0: hide and lock */
+            {0x04u, 0x00u, 0u, 0u},   /* NUSIZ0: one copy */
+            {0x12u, 0x00u, 0u, 0u},   /* RESM0: blank-armed first_x=2 */
+            {0x10u, 0x00u, 0u, 83u},  /* RESP0: player first_x=20 */
+            {0x10u, 0x00u, 0u, 120u}, /* RESP0: player first_x=57 */
+            {0x28u, 0x00u, 0u, 121u}  /* RESMP0 1->0: release x=61 */
+        }
     }
 };
 

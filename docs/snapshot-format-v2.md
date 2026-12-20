@@ -20,8 +20,8 @@ format-4, and 561-byte format-5 records.
 Format 1 is specified in [snapshot-format.md](snapshot-format.md); every
 release that advertises either legacy format must keep reading valid matching
 records. A format-1 record does not contain the in-flight player graphics
-latches added to format 2. When format 1 is restored, those missing fields
-are initialized from the selected current GRP or delayed-graphics source.
+latches added to format 2. When format 1 is restored, the new latch is
+initialized from GRP and the old latch from the format-1 delayed-graphics byte.
 
 Neither format has a checksum. Neither promises cross-emulator interchange,
 state migration, equal gameplay across emulator builds, or continued format-1

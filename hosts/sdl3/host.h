@@ -32,9 +32,10 @@ typedef struct twx_host {
     twx_presentation presentation;
     uint64_t guest_cc, calls, native_boundaries;
     /* Anchored pacing tracks an absolute monotonic anchor (anchor_ns/anchor_cc)
-     * and derives the deadline target from it. `remainder` is retained only as
-     * a zeroed compatibility field for the host state-reset lanes; anchored
-     * pacing never accumulates a rational remainder. */
+     * and derives the deadline target from it. `remainder` is a zeroed
+     * compatibility field; the bounded check in twx_host_clock refuses an
+     * externally corrupted or uninitialized host state. Anchored pacing never
+     * writes it. */
     uint64_t now_ns, remainder, debt, overruns;
     uint64_t anchor_ns, anchor_cc, underflows, wakeups;
     bool quit, paused, clock_initialized, slept_last_turn;

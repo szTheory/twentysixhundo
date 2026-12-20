@@ -48,9 +48,9 @@ clone and CI are unaffected.
 
 Continuous integration does not need the private repository. The public
 workflows build and test the public tree only. `scripts/check-public-tree.sh`
-is the publication guard; it needs only the public checkout and fails if
-`.planning/` is tracked, if `.gitmodules` references it, or if
-`git archive HEAD` contains it.
+runs in the canonical check as well as the publication guard and the pre-push
+hook; it needs only the public checkout and fails if `.planning/` is tracked,
+if `.gitmodules` references it, or if `git archive HEAD` contains it.
 
 ## Scope
 

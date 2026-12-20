@@ -196,40 +196,61 @@ static void audio_phase_b(twx_tia_audio_channel *channel)
     }
 }
 
-static bool player_pixel(const twx_machine *machine, size_t player_index)
+/* The frozen NUSIZ D2:D0 decode: copy count and spacing in visible clocks,
+ * plus the double/quad horizontal scale. Shared by the player and missile
+ * predicates so one decode governs both composition and collisions. */
+static const uint8_t copies_by_mode[8] = {1u, 2u, 2u, 3u,
+                                          2u, 1u, 3u, 1u};
+static const uint8_t spacing_by_mode[8] = {0u, 16u, 32u, 16u,
+                                           64u, 0u, 32u, 0u};
+static const uint8_t scale_by_mode[8] = {1u, 1u, 1u, 1u,
+                                         1u, 2u, 1u, 4u};
+
+/* Return the visible-clock index inside the first copy window that covers
+ * the object, or -1. `width` is the object's lit window in visible clocks
+ * (8*scale for the player, NUSIZ D5:D4 for the missile). The wrap
+ * arithmetic is the frozen rule: a copy start is a phase offset, and the
+ * subtraction is modulo 160 to carry a copy across the line wrap. */
+static int copy_window_relative(uint8_t phase, unsigned int mode,
+                                unsigned int width)
 {
-    /* The frozen NUSIZ table: copy count and spacing in visible clocks,
-     * plus the double/quad horizontal scale. The player's phase is its
-     * object-relative visible counter, so copy starts are phase offsets;
-     * subtraction is modulo 160 to carry a copy across the line wrap. */
-    static const uint8_t copies_by_mode[8] = {1u, 2u, 2u, 3u,
-                                              2u, 1u, 3u, 1u};
-    static const uint8_t spacing_by_mode[8] = {0u, 16u, 32u, 16u,
-                                               64u, 0u, 32u, 0u};
-    static const uint8_t scale_by_mode[8] = {1u, 1u, 1u, 1u,
-                                             1u, 2u, 1u, 4u};
-    const twx_tia_player *player = &machine->tia_players[player_index];
-    const uint8_t mode =
-        (uint8_t)(machine->tia_registers[0x04u + player_index] & 7u);
-    const uint8_t graphics = player->old_graphics;
-    /* REFP D3 reverses the serialized bit order: D0 first when set. */
-    const bool reflected =
-        (machine->tia_registers[0x0bu + player_index] & 0x08u) != 0u;
     const unsigned int copies = copies_by_mode[mode];
     const unsigned int spacing = spacing_by_mode[mode];
-    const unsigned int scale = scale_by_mode[mode];
-    const unsigned int width = 8u * scale;
     unsigned int copy;
 
     for (copy = 0u; copy < copies; copy++) {
         const unsigned int offset = copy * spacing;
         const unsigned int relative =
-            (unsigned int)(player->phase + 160u - offset % 160u) % 160u;
+            (unsigned int)(phase + 160u - offset % 160u) % 160u;
         if (relative < width) {
-            const unsigned int bit_index = relative / scale;
-            const unsigned int bit = reflected ? bit_index : 7u - bit_index;
-            if ((graphics & (1u << bit)) != 0u) return true;
+            return (int)relative;
         }
+    }
+    return -1;
+}
+
+static bool player_pixel(const twx_machine *machine, size_t player_index)
+{
+    const twx_tia_player *player = &machine->tia_players[player_index];
+    const uint8_t mode =
+        (uint8_t)(machine->tia_registers[0x04u + player_index] & 7u);
+    /* VDELPn is read every pixel: clear selects the new latch, set selects
+     * the old latch that only the opposite player's write cross-loads. */
+    const uint8_t vdel =
+        (uint8_t)(machine->tia_registers[0x25u + player_index] & 1u);
+    const uint8_t graphics =
+        vdel != 0u ? player->old_graphics : player->new_graphics;
+    /* REFP D3 reverses the serialized bit order: D0 first when set. */
+    const bool reflected =
+        (machine->tia_registers[0x0bu + player_index] & 0x08u) != 0u;
+    const unsigned int scale = scale_by_mode[mode];
+    const unsigned int width = 8u * scale;
+    const int relative = copy_window_relative(player->phase, mode, width);
+
+    if (relative >= 0) {
+        const unsigned int bit_index = (unsigned int)relative / scale;
+        const unsigned int bit = reflected ? bit_index : 7u - bit_index;
+        return (graphics & (1u << bit)) != 0u;
     }
     return false;
 }
@@ -258,17 +279,24 @@ static void objects_tick(twx_machine *machine)
 
 static bool missile_pixel(const twx_machine *machine, size_t missile_index)
 {
-    /* NUSIZ D5:D4 encodes missile width as 00/01/10/11 = 1/2/4/8 clocks. */
+    /* Missiles reuse the player copy decode (NUSIZ D2:D0) with no stretch:
+     * modes 5 and 7 are one unstretched copy. Width comes from NUSIZ D5:D4
+     * (00/01/10/11 = 1/2/4/8 clocks) in every mode, so the helper's width
+     * argument is already the full lit window and scale never applies. */
     static const uint8_t widths[4] = {1u, 2u, 4u, 8u};
     const uint8_t nusiz = machine->tia_registers[0x04u + missile_index];
-    const unsigned int width_code = (nusiz >> 4u) & 3u;
+    const unsigned int mode = (unsigned int)(nusiz & 7u);
+    const unsigned int width = widths[(nusiz >> 4u) & 3u];
     const twx_tia_object *missile = &machine->tia_missiles[missile_index];
     const uint8_t enable = machine->tia_registers[0x1du + missile_index];
     /* RESMP D1 hides the missile at its player and suppresses emission. */
     if ((machine->tia_registers[0x28u + missile_index] & 0x02u) != 0u) {
         return false;
     }
-    return (enable & 2u) != 0u && missile->phase < widths[width_code];
+    if ((enable & 2u) == 0u) {
+        return false;
+    }
+    return copy_window_relative(missile->phase, mode, width) >= 0;
 }
 
 static bool ball_pixel(const twx_machine *machine)
@@ -276,7 +304,13 @@ static bool ball_pixel(const twx_machine *machine)
     static const uint8_t widths[4] = {1u, 2u, 4u, 8u};
     const unsigned int width_code =
         (machine->tia_registers[0x0au] >> 4u) & 3u;
-    return (machine->tia_ball.old_enable & 2u) != 0u &&
+    /* VDELBL is read every pixel: clear selects the new enable, set selects
+     * the old enable that only a GRP1 write cross-loads. */
+    const uint8_t enable =
+        (machine->tia_registers[0x27u] & 1u) != 0u
+            ? machine->tia_ball.old_enable
+            : machine->tia_ball.new_enable;
+    return (enable & 2u) != 0u &&
            machine->tia_ball.phase < widths[width_code];
 }
 
@@ -723,38 +757,25 @@ void twx_tia_write(twx_machine *machine, uint8_t address, uint8_t value)
 
     if (machine->profile_id == TWX_PROFILE_NTSC_COLOR) {
         if (index == 0x1bu) {
-            /* GRP0 loads the P0 new latch and, unless VDELP0 delays it, the
-             * P0 display latch. The same write cross-loads the P1 new latch
-             * into the P1 display latch when VDELP1 selects the old latch. */
+            /* A GRP0 write sets only the P0 new latch and unconditionally
+             * cross-loads the P1 new latch into the P1 old latch. No VDEL
+             * bit gates the cross-load; the display selects new or old. */
             twx_tia_player *p0 = &machine->tia_players[0];
             p0->new_graphics = value;
-            if ((machine->tia_registers[0x25u] & 1u) == 0u) {
-                p0->old_graphics = value;
-            }
-            if ((machine->tia_registers[0x26u] & 1u) != 0u) {
-                machine->tia_players[1].old_graphics =
-                    machine->tia_players[1].new_graphics;
-            }
+            machine->tia_players[1].old_graphics =
+                machine->tia_players[1].new_graphics;
         } else if (index == 0x1cu) {
-            /* GRP1 is symmetric, and additionally cross-loads the ball new
-             * enable into the ball display latch when VDELBL selects old. */
+            /* A GRP1 write sets only the P1 new latch and unconditionally
+             * cross-loads P0 new into P0 old and the ball new enable into
+             * the ball old enable. */
             twx_tia_player *p1 = &machine->tia_players[1];
             p1->new_graphics = value;
-            if ((machine->tia_registers[0x26u] & 1u) == 0u) {
-                p1->old_graphics = value;
-            }
-            if ((machine->tia_registers[0x25u] & 1u) != 0u) {
-                machine->tia_players[0].old_graphics =
-                    machine->tia_players[0].new_graphics;
-            }
-            if ((machine->tia_registers[0x27u] & 1u) != 0u) {
-                machine->tia_ball.old_enable = machine->tia_ball.new_enable;
-            }
+            machine->tia_players[0].old_graphics =
+                machine->tia_players[0].new_graphics;
+            machine->tia_ball.old_enable = machine->tia_ball.new_enable;
         } else if (index == 0x1fu) {
+            /* An ENABL write sets only the ball new latch. */
             machine->tia_ball.new_enable = value;
-            if ((machine->tia_registers[0x27u] & 1u) == 0u) {
-                machine->tia_ball.old_enable = value;
-            }
         } else if (index == 0x10u || index == 0x11u) {
             /* Player reset: the armed first pixel is W+5 for one-clock
              * copies and W+6 for the 2x/4x width modes (NUSIZ D2:D0 5/7);
@@ -785,6 +806,25 @@ void twx_tia_write(twx_machine *machine, uint8_t address, uint8_t value)
 
             object_reset_phase(&machine->tia_ball.phase,
                                machine->horizontal_clock, start);
+        } else if (index == 0x28u || index == 0x29u) {
+            /* RESMP D1 hides and locks the missile to its player. On the
+             * 1->0 release the missile phase is planted so its first pixel
+             * is the player's first pixel +4 (1x), +6 (2x) or +10 (4x).
+             * The phase counts visible clocks since the object's first
+             * pixel, so the offset subtracts. */
+            const size_t missile_index = (size_t)(index - 0x28u);
+            const uint8_t player_mode = (uint8_t)(
+                machine->tia_registers[0x04u + missile_index] & 7u);
+            const unsigned int offset = player_mode == 5u ? 6u
+                                     : (player_mode == 7u ? 10u : 4u);
+
+            if ((machine->tia_registers[index] & 0x02u) != 0u &&
+                (value & 0x02u) == 0u) {
+                machine->tia_missiles[missile_index].phase = (uint8_t)(
+                    ((unsigned int)machine->tia_players[missile_index].phase +
+                     (unsigned int)TIA_VISIBLE_CLOCKS - offset) %
+                    (unsigned int)TIA_VISIBLE_CLOCKS);
+            }
         } else if (index == 0x2au) {
             /* HMOVE: read the five HMxx high nibbles and either apply the
              * net displacement now or defer it to the next line start. An

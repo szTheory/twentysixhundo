@@ -688,12 +688,13 @@ static bool decode_candidate(const uint8_t *bytes,
             /* Formats 1-3 never store the new latch: it is the GRP register
              * itself. Format 4 carries it explicitly. Formats 2-4 store the
              * displayed old latch; format 1 has no latch field, so seed it
-             * from the delayed byte when VDEL selects old and from GRP
-             * otherwise. The Diagnostic profile never displays the player
-             * latch, and its GRP writes do not update the latch, so a legacy
-             * record can carry a nonzero GRP with an unused latch; seed both
-             * latches zero there rather than rejecting a valid diagnostic
-             * image. */
+             * from the captured delayed byte unconditionally. The corrected
+             * write rule never targets the old latch from a same-player write,
+             * so GRP is not a substitute source. The Diagnostic profile never
+             * displays the player latch, and its GRP writes do not update the
+             * latch, so a legacy record can carry a nonzero GRP with an unused
+             * latch; seed both latches zero there rather than rejecting a
+             * valid diagnostic image. */
             player->new_graphics =
                 has_format4_state
                     ? bytes[i == 0u ? SNAP_OFF_TIA_NEW_GRAPHICS_0
@@ -708,12 +709,10 @@ static bool decode_candidate(const uint8_t *bytes,
             } else if (profile == TWX_PROFILE_NTSC_DIAGNOSTIC) {
                 player->old_graphics = 0u;
             } else {
-                const uint8_t delayed =
-                    bytes[SNAP_OFF_TIA_PLAYER_0 + 1u + i * 5u];
+                /* Byte 1 of the 5-byte player record is old_graphics, written
+                 * by encode_player; it is the old latch captured at save time. */
                 player->old_graphics =
-                    (candidate->tia_registers[0x25u + i] & 1u) != 0u
-                        ? delayed
-                        : candidate->tia_registers[0x1bu + i];
+                    bytes[SNAP_OFF_TIA_PLAYER_0 + 1u + i * 5u];
             }
         }
     }

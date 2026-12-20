@@ -62,6 +62,8 @@ enum {
     TWX_TIA_REG_VDELP0 = 0x25,
     TWX_TIA_REG_VDELP1 = 0x26,
     TWX_TIA_REG_VDELBL = 0x27,
+    TWX_TIA_REG_RESMP0 = 0x28,
+    TWX_TIA_REG_RESMP1 = 0x29,
     TWX_TIA_REG_HMOVE = 0x2A,
     TWX_TIA_REG_HMCLR = 0x2B,
     TWX_TIA_REG_CXCLR = 0x2C,
@@ -140,6 +142,8 @@ typedef struct twx_tia_model_state {
     uint8_t enabl_new; /* pending new ball enable */
     uint8_t enam0;
     uint8_t enam1;
+    uint8_t resmp0; /* RESMP0 D1: the missile is hidden and locked */
+    uint8_t resmp1;
 
     uint8_t pf0;
     uint8_t pf1;
@@ -278,6 +282,26 @@ static inline void twx_tia_model_apply_hmove(twx_tia_model_state *state,
     }
 }
 
+/* RESMP D1 hides and locks the missile to its player. On the stored-bit 1 to
+ * new-bit 0 edge the missile position becomes the player's position +4 (1x),
+ * +6 (2x) or +10 (4x) from the player's NUSIZ width mode. The model stores
+ * positions directly, so the release is a single bounded assignment; a 1-to-1
+ * or 0-to-1 write never plants. */
+static inline void twx_tia_model_resmp_write(int16_t *position,
+                                             uint8_t previous_bit,
+                                             uint8_t new_bit,
+                                             int16_t player_x,
+                                             uint8_t player_nusiz)
+{
+    const uint8_t mode = (uint8_t)(player_nusiz & 7u);
+    const int16_t offset = mode == TWX_TIA_NUSIZ_DOUBLE_WIDTH ? 6
+                         : (mode == TWX_TIA_NUSIZ_QUAD_WIDTH ? 10 : 4);
+
+    if (previous_bit != 0u && new_bit == 0u) {
+        *position = twx_tia_model_wrap_x((int16_t)(player_x + offset));
+    }
+}
+
 static inline void twx_tia_model_write(twx_tia_model_state *state, uint8_t reg,
                                        uint8_t value)
 {
@@ -356,29 +380,13 @@ static inline void twx_tia_model_write(twx_tia_model_state *state, uint8_t reg,
         twx_tia_model_replant(state, &state->xb, 4u, 2u, 0u);
         break;
     case TWX_TIA_REG_GRP0:
-        if (state->vdelp0 != 0u) {
-            state->grp0_new = value;
-        } else {
-            state->grp0 = value;
-            state->grp0_new = value;
-        }
-        if (state->vdelp1 != 0u) {
-            state->grp1 = state->grp1_new; /* cross-load on GRP0 write */
-        }
+        state->grp0_new = value;
+        state->grp1 = state->grp1_new; /* unconditional cross-load */
         break;
     case TWX_TIA_REG_GRP1:
-        if (state->vdelp1 != 0u) {
-            state->grp1_new = value;
-        } else {
-            state->grp1 = value;
-            state->grp1_new = value;
-        }
-        if (state->vdelp0 != 0u) {
-            state->grp0 = state->grp0_new; /* cross-load on GRP1 write */
-        }
-        if (state->vdelbl != 0u) {
-            state->enabl = state->enabl_new; /* ball cross-load on GRP1 write */
-        }
+        state->grp1_new = value;
+        state->grp0 = state->grp0_new;   /* unconditional cross-load */
+        state->enabl = state->enabl_new; /* unconditional ball cross-load */
         break;
     case TWX_TIA_REG_ENAM0:
         state->enam0 = value;
@@ -387,12 +395,7 @@ static inline void twx_tia_model_write(twx_tia_model_state *state, uint8_t reg,
         state->enam1 = value;
         break;
     case TWX_TIA_REG_ENABL:
-        if (state->vdelbl != 0u) {
-            state->enabl_new = value;
-        } else {
-            state->enabl = value;
-            state->enabl_new = value;
-        }
+        state->enabl_new = value;
         break;
     case TWX_TIA_REG_HMP0:
         state->hmp0 = value;
@@ -418,6 +421,22 @@ static inline void twx_tia_model_write(twx_tia_model_state *state, uint8_t reg,
     case TWX_TIA_REG_VDELBL:
         state->vdelbl = (uint8_t)(value & 1u);
         break;
+    case TWX_TIA_REG_RESMP0: {
+        const uint8_t new_bit = (uint8_t)((value >> 1) & 1u);
+
+        twx_tia_model_resmp_write(&state->xm0, state->resmp0, new_bit,
+                                  state->x0, state->nusiz0);
+        state->resmp0 = new_bit;
+        break;
+    }
+    case TWX_TIA_REG_RESMP1: {
+        const uint8_t new_bit = (uint8_t)((value >> 1) & 1u);
+
+        twx_tia_model_resmp_write(&state->xm1, state->resmp1, new_bit,
+                                  state->x1, state->nusiz1);
+        state->resmp1 = new_bit;
+        break;
+    }
     case TWX_TIA_REG_HMOVE:
         if (state->clock == 75u || state->clock == 76u) {
             state->pending_hmove = 1;
@@ -486,7 +505,10 @@ static inline uint8_t twx_tia_model_player_lit(
 {
     const uint8_t nusiz = player == 0u ? state->nusiz0 : state->nusiz1;
     const uint8_t refp = player == 0u ? state->refp0 : state->refp1;
-    const uint8_t grp = player == 0u ? state->grp0 : state->grp1;
+    const uint8_t vdel = player == 0u ? state->vdelp0 : state->vdelp1;
+    const uint8_t grp = vdel != 0u
+                            ? (player == 0u ? state->grp0 : state->grp1)
+                            : (player == 0u ? state->grp0_new : state->grp1_new);
     const int16_t base = player == 0u ? state->x0 : state->x1;
     const uint8_t mode = (uint8_t)(nusiz & 7u);
     uint8_t copies = 1u;
@@ -553,14 +575,57 @@ static inline uint8_t twx_tia_model_missile_lit(
 {
     const uint8_t enam = index == 0u ? state->enam0 : state->enam1;
     const uint8_t nusiz = index == 0u ? state->nusiz0 : state->nusiz1;
+    const uint8_t resmp = index == 0u ? state->resmp0 : state->resmp1;
     const int16_t base = index == 0u ? state->xm0 : state->xm1;
+    const uint8_t mode = (uint8_t)(nusiz & 7u);
     const uint8_t width = (uint8_t)(1u << ((nusiz >> 4) & 3u));
+    uint8_t copies = 1u;
+    uint8_t spacing = 0u;
+    uint8_t copy;
 
     if (((enam >> 1) & 1u) == 0u) {
         return 0u;
     }
-    return (uint8_t)((int16_t)x >= base &&
-                     (int16_t)x < (int16_t)(base + (int16_t)width));
+    if (resmp != 0u) {
+        return 0u;
+    }
+    /* Missiles reuse the player NUSIZ D2:D0 copy decode with no stretch:
+     * modes 5 and 7 are one unstretched copy. Width is D5:D4 in every mode. */
+    switch (mode) {
+    case TWX_TIA_NUSIZ_TWO_CLOSE:
+        copies = 2u;
+        spacing = 16u;
+        break;
+    case TWX_TIA_NUSIZ_TWO_MEDIUM:
+        copies = 2u;
+        spacing = 32u;
+        break;
+    case TWX_TIA_NUSIZ_THREE_CLOSE:
+        copies = 3u;
+        spacing = 16u;
+        break;
+    case TWX_TIA_NUSIZ_TWO_WIDE:
+        copies = 2u;
+        spacing = 64u;
+        break;
+    case TWX_TIA_NUSIZ_THREE_MEDIUM:
+        copies = 3u;
+        spacing = 32u;
+        break;
+    default:
+        break;
+    }
+
+    for (copy = 0u; copy < copies; ++copy) {
+        const int16_t start = twx_tia_model_wrap_x(
+            (int16_t)(base + (int16_t)(copy * spacing)));
+        const int16_t rel = twx_tia_model_wrap_x((int16_t)(x - start));
+
+        if (rel < (int16_t)width) {
+            return 1u;
+        }
+    }
+    return 0u;
 }
 
 static inline uint8_t twx_tia_model_ball_lit(
@@ -568,7 +633,7 @@ static inline uint8_t twx_tia_model_ball_lit(
 {
     const uint8_t width = (uint8_t)(1u << ((state->ctrlpf >> 4) & 3u));
 
-    if (((state->enabl >> 1) & 1u) == 0u) {
+    if ((((state->vdelbl != 0u ? state->enabl : state->enabl_new) >> 1) & 1u) == 0u) {
         return 0u;
     }
     return (uint8_t)((int16_t)x >= state->xb &&

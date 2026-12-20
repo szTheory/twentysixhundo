@@ -1101,16 +1101,15 @@ static void beacon_heading_row6_vdel_recipe(recipe *r)
 
 static bool check_beacon_heading_row6_vdel(const twx_av_sample *samples)
 {
-    /* Live VDEL cross-load re-derivation: a GRP1 write while VDELP0 is set
-     * copies P0 new to the displayed old latch, and a GRP0 write while
-     * VDELP1 is set copies P1 new to the displayed old latch. The recipe's
-     * cross-load writes at h99/h117/h135/h153/h171 therefore change the
-     * remaining clocks of the in-flight window. Phase 21 re-derives this
-     * literal from the documented live-latch rule at the W+6 double-width
-     * starts (the seven line-4 resets at h72/90/108/126/162/180/198 and the
-     * line-3 missile/ball resets), not from observed emulator output. */
+    /* Live VDEL cross-load re-derivation: the GRP1 writes unconditionally
+     * copy P0 new to the P0 old latch, and the recipe clears VDELP0 at
+     * 4*228+171 (h171, x=103). From h171 the display selects the live new0
+     * latch 0xCC. Relative to the x=100 window start, 0xCC is dark where the
+     * old 0xDF was lit at bit 4 (relative 6,7) and bits 1,0 (relative
+     * 12-15): the 12-clock run. The literal is derived from that documented
+     * rule and the clock arithmetic, not from observed emulator output. */
     static const char *const row6_live =
-        "0000000000111111110000111100111100110000111100001111110000011100110000110000111100000000000110000000111100111111111100111111111100110000111100111111111100000000";
+        "0000000000111111110000111100111100110000111100001111110000011100110000110000111100000000000110000000111100001111000000111111111100110000111100001111000000000000";
     twx_beacon_state state;
     bool all_ok = true;
     unsigned int line, h;
@@ -1448,13 +1447,16 @@ static void latches_recipe(recipe *r)
 
 static bool check_latches(const twx_av_sample *s, const char *control)
 {
-    /* The display reads the old latch. The setup GRP0=0x20 leaves old=0x20
-     * (D5, relative two) for lines 2 and 4, so the first copy lights at h97.
-     * Clearing VDELP0/VDELP1 on line 4 does not retroactively copy new into
-     * old: the displayed latch stays 0x20. GRP1's old latch becomes the 0x10
-     * written while VDELP1 was set, so P1 lights at relative three. */
+    /* The display selects new or old at pixel time. On line 2 the P0 old
+     * latch is 0x80 until the h102 GRP1 write cross-loads 0x20, so the
+     * relative-0 clock h95 lights and the relative-2 clock h97 is dark.
+     * Line 3 still reads old 0x20 (relative 2: h97/113/129). Line 4 clears
+     * VDELP0 at h30, so the display reads the new latch 0x08 (relative 4:
+     * h99/115/131). GRP1's old latch is 0x10, so P1 lights at relative
+     * three. The reversed-latch control flips line 2 h113, which is in the
+     * new lit set. */
     static const unsigned int p0[3][3] = {
-        {97,113,129}, {97,113,129}, {97,113,129}
+        {95,113,129}, {97,113,129}, {99,115,131}
     };
     static const unsigned int p1[3][3] = {
         {144,162,178}, {146,162,178}, {146,162,178}
@@ -1496,6 +1498,142 @@ static bool check_focus_live_grp(const twx_av_sample *s)
         const uint8_t expected = h <= 102u ? 17u : 1u;
         if (!pixel(s, 228u + h, expected, "focus-live-grp")) return false;
         if (s[228u + h].video_flags != 0u) return false;
+    }
+    return true;
+}
+
+/* A mid-line VDELP0 clear proves the corrected rule: GRP0 sets only the P0
+ * new latch, the GRP1 write unconditionally cross-loads P0 new to P0 old,
+ * and VDELP0 selects the old latch until the visible-line clear. */
+static void vdel_flip_p0_recipe(recipe *r)
+{
+    player_setup(r);
+    write_now(r, 0x25u, 0u);    /* VDELP0 clear for the writes */
+    write_now(r, 0x1bu, 0xffu); /* P0 new=FF */
+    write_now(r, 0x1cu, 0x00u); /* cross-load P0 old=FF */
+    write_now(r, 0x1bu, 0x00u); /* P0 new=00, old stays FF */
+    write_now(r, 0x25u, 1u);    /* VDELP0 set selects old=FF */
+    byte(r, 0xa9u); byte(r, 0x00u); r->clock += 6u;
+    pad_for_store(r, 318u);
+    store_at(r, 318u, 0x10u); /* RESP0 line 1 h90, first pixel h95 */
+    store_at(r, 327u, 0x25u); /* line 1 h99: clear selects new=00 */
+    end(r);
+}
+
+static bool check_vdel_flip_p0(const twx_av_sample *s, const char *control)
+{
+    unsigned int h;
+    /* The RESP0 reset at line 1 h90 fixes the first pixel at h95; the
+     * default-positioned player before that reset is not part of this case
+     * (the check_crossload precedent starts at the same clock). */
+    for (h = 95u; h < 228u; h++) {
+        uint8_t expected = (h >= 95u && h <= 98u) ? 17u : 1u;
+        if (strcmp(control, "swapped-flip") == 0 && h == 99u) {
+            /* The unmutated run is dark at h99, so this expectation must
+             * fail and the --controls block rejects it. */
+            expected = 17u;
+        }
+        if (!pixel(s, 228u + h, expected, control)) return false;
+        if (s[228u + h].video_flags != 0u) return false;
+        if (s[228u + h].audio_channel_0 != 0u) return false;
+        if (s[228u + h].audio_channel_1 != 0u) return false;
+    }
+    return true;
+}
+
+/* The symmetric P1 flip: GRP1 sets only the P1 new latch, GRP0 unconditionally
+ * cross-loads it to P1 old, and a visible-line VDELP1 clear switches to new. */
+static void vdel_flip_p1_recipe(recipe *r)
+{
+    player_setup(r);
+    write_now(r, 0x26u, 0u);    /* VDELP1 clear for the writes */
+    write_now(r, 0x1cu, 0xffu); /* P1 new=FF */
+    write_now(r, 0x1bu, 0x00u); /* cross-load P1 old=FF */
+    write_now(r, 0x1cu, 0x00u); /* P1 new=00, old stays FF */
+    write_now(r, 0x26u, 1u);    /* VDELP1 set selects old=FF */
+    byte(r, 0xa9u); byte(r, 0x00u); r->clock += 6u;
+    pad_for_store(r, 318u);
+    store_at(r, 318u, 0x11u); /* RESP1 line 1 h90, first pixel h95 */
+    store_at(r, 327u, 0x26u); /* line 1 h99: clear selects new=00 */
+    end(r);
+}
+
+static bool check_vdel_flip_p1(const twx_av_sample *s, const char *control)
+{
+    unsigned int h;
+    for (h = 95u; h < 228u; h++) {
+        uint8_t expected = (h >= 95u && h <= 98u) ? 51u : 1u;
+        if (strcmp(control, "swapped-p1-flip") == 0 && h == 99u)
+            expected = 51u;
+        if (!pixel(s, 228u + h, expected, control)) return false;
+        if (s[228u + h].video_flags != 0u) return false;
+        if (s[228u + h].audio_channel_0 != 0u) return false;
+        if (s[228u + h].audio_channel_1 != 0u) return false;
+    }
+    return true;
+}
+
+/* The ball flip: ENABL sets only the ball new enable, GRP1 unconditionally
+ * cross-loads it to the old enable, and a visible-line VDELBL clear switches
+ * to new.  The RESBL timing matches midline_enable_recipe. */
+static void vdel_flip_ball_recipe(recipe *r)
+{
+    begin(r);
+    write_now(r, 0x09u, 0x03u);
+    write_now(r, 0x08u, 0x8eu);
+    write_now(r, 0x0au, 0x30u); /* ball width eight */
+    write_now(r, 0x1fu, 0x02u); /* ball new=02 */
+    write_now(r, 0x1cu, 0x00u); /* cross-load ball old=02 */
+    write_now(r, 0x1fu, 0x00u); /* ball new=00, old stays 02 */
+    write_now(r, 0x27u, 1u);    /* VDELBL set selects old=02 */
+    byte(r, 0xa9u); byte(r, 0x00u); r->clock += 6u;
+    write_at(r, 411u, 0x14u, 0u); /* RESBL line 1 h183 */
+    byte(r, 0xa9u); byte(r, 0x00u); r->clock += 6u;
+    pad_for_store(r, 648u);
+    store_at(r, 648u, 0x27u); /* line 2 h192: clear selects new=00 */
+    end(r);
+}
+
+static bool check_vdel_flip_ball(const twx_av_sample *s, const char *control)
+{
+    unsigned int h;
+    for (h = 68u; h < 228u; h++) {
+        uint8_t expected = (h >= 187u && h <= 191u) ? 0x47u : 1u;
+        if (strcmp(control, "swapped-ball-flip") == 0 && h == 192u)
+            expected = 0x47u;
+        if (!pixel(s, 2u * 228u + h, expected, control)) return false;
+        if (s[2u * 228u + h].video_flags != 0u) return false;
+        if (s[2u * 228u + h].audio_channel_0 != 0u) return false;
+        if (s[2u * 228u + h].audio_channel_1 != 0u) return false;
+    }
+    return true;
+}
+
+/* VDELP0 clear at display time draws the new latch even though the old latch
+ * is stale, so the whole line stays background. */
+static void vdel_stale_recipe(recipe *r)
+{
+    player_setup(r);
+    write_now(r, 0x25u, 1u);    /* VDELP0 set for the writes */
+    write_now(r, 0x1bu, 0xffu); /* P0 new=FF */
+    write_now(r, 0x1cu, 0x00u); /* cross-load P0 old=FF */
+    write_now(r, 0x1bu, 0x00u); /* P0 new=00, old stays FF */
+    write_now(r, 0x25u, 0u);    /* clear selects new=00: nothing lit */
+    write_at(r, 318u, 0x10u, 0u); /* RESP0 line 1 h90 */
+    end(r);
+}
+
+static bool check_vdel_stale(const twx_av_sample *s, const char *control)
+{
+    unsigned int h;
+    for (h = 68u; h < 228u; h++) {
+        uint8_t expected = 1u;
+        if (strcmp(control, "swapped-stale") == 0 && h == 95u)
+            expected = 17u;
+        if (!pixel(s, 228u + h, expected, control)) return false;
+        if (s[228u + h].video_flags != 0u) return false;
+        if (s[228u + h].audio_channel_0 != 0u) return false;
+        if (s[228u + h].audio_channel_1 != 0u) return false;
     }
     return true;
 }
@@ -1627,6 +1765,65 @@ static bool nusiz_modes(int control)
         nusiz_recipe(&r, mode);
         if (!capture(&r, samples)) return false;
         if (!check_nusiz_mode(samples, mode, control)) return false;
+    }
+    return true;
+}
+
+/* Missile copies reuse the same NUSIZ D2:D0 decode as the player, with no
+ * stretch in modes 5 and 7. RESM0 at line-0 h126 arms W+4, so the first
+ * pixel is x=62 (clock 130); copy starts are +spacing visible clocks. */
+static void missile_copy_recipe(recipe *r, unsigned int mode)
+{
+    player_setup(r);
+    write_now(r, 0x04u, (uint8_t)mode);
+    write_now(r, 0x1du, 0x02u);
+    write_at(r, 126u, 0x12u, 0x00u); /* line 0 h126: first pixel x=62 */
+    end(r);
+}
+
+static bool check_missile_copy(const twx_av_sample *s, unsigned int mode,
+                               int control)
+{
+    /* Literal lit clocks on line 1 (clocks 228..455): the phase is
+     * x - first_pixel and the absolute clock is 68 + x, so copy c lights at
+     * 130 + c*spacing. Modes 5 and 7 are one unstretched copy. Control 1 is
+     * the required bypassed-copy negative: only the single mode-0 run may
+     * light, so modes 1, 2, 3, 4 and 6 must be rejected. */
+    static const unsigned int runs[8][3] = {
+        {130u, 0u, 0u},
+        {130u, 146u, 0u},
+        {130u, 162u, 0u},
+        {130u, 146u, 162u},
+        {130u, 194u, 0u},
+        {130u, 0u, 0u},
+        {130u, 162u, 194u},
+        {130u, 0u, 0u}
+    };
+    static const unsigned int counts[8] = {1u, 2u, 2u, 3u, 2u, 1u, 3u, 1u};
+    const unsigned int count = control == 1 ? 1u : counts[mode];
+    unsigned int h;
+    unsigned int i;
+
+    for (h = 0u; h < 228u; h++) {
+        uint8_t expected = 1u;
+        for (i = 0u; i < count; i++) {
+            if (h == runs[mode][i]) expected = 0x11u;
+        }
+        if (!pixel(s, 228u + h, expected, "missile-nusiz-copy")) return false;
+    }
+    return true;
+}
+
+static bool missile_copy_modes(int control)
+{
+    twx_av_sample samples[CLOCKS + 1u];
+    recipe r;
+    unsigned int mode;
+
+    for (mode = 0u; mode < 8u; mode++) {
+        missile_copy_recipe(&r, mode);
+        if (!capture(&r, samples)) return false;
+        if (!check_missile_copy(samples, mode, control)) return false;
     }
     return true;
 }
@@ -2814,6 +3011,182 @@ static bool focus22_focus(void)
     return true;
 }
 
+/* Missile copies collide because composition and collisions share the emit
+ * predicate. M0 is placed at x=62 (RESM0 at line-0 h126, W+4) and M1 at
+ * x=65 (RESM1 at h129), then HMM1=0x20 with an early HMOVE at h138 moves M1
+ * left two to x=63. A one-clock missile at x=62 cannot reach M1; an
+ * eight-clock missile (NUSIZ0 D5:D4=11) does. Modes 5 and 7 stay one
+ * unstretched clock, so they must not reach M1 either. */
+static bool missile_copy_cxppmm_case(int control)
+{
+    static const struct {
+        uint8_t nusiz0;
+        bool set;
+    } cases[] = {
+        {0x00u, false}, {0x05u, false}, {0x07u, false},
+        {0x30u, true}, {0x35u, true}, {0x37u, true}
+    };
+    size_t i;
+    bool ok = true;
+
+    for (i = 0u; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        focus22_capture cap;
+        focus22_write writes[12];
+        twx_machine *machine;
+        size_t count = 0u;
+        uint8_t cx;
+        bool expect = cases[i].set;
+
+        (void)memset(&cap, 0, sizeof(cap));
+        writes[count++] = (focus22_write){0u, 0u, 0x06u, F22_COLUP0};
+        writes[count++] = (focus22_write){0u, 0u, 0x1Bu, 0x00u}; /* dark P0 */
+        writes[count++] = (focus22_write){0u, 0u, 0x04u, cases[i].nusiz0};
+        writes[count++] = (focus22_write){0u, 0u, 0x05u, 0x00u}; /* NUSIZ1 */
+        writes[count++] = (focus22_write){0u, 0u, 0x23u, 0x20u}; /* HMM1 -2 */
+        writes[count++] = (focus22_write){0u, 126u, 0x12u, 0x00u}; /* M0 x62 */
+        writes[count++] = (focus22_write){0u, 129u, 0x13u, 0x00u}; /* M1 x65 */
+        writes[count++] = (focus22_write){0u, 138u, 0x2Au, 0x00u}; /* HMOVE */
+        /* Enable only after both missiles are positioned so the default
+         * x=0 overlap at the first visible clock cannot latch M0-M1. */
+        writes[count++] = (focus22_write){0u, 180u, 0x1Du, 0x02u}; /* ENAM0 */
+        writes[count++] = (focus22_write){0u, 180u, 0x1Eu, 0x02u}; /* ENAM1 */
+        machine = focus22_drive(writes, count, 2u, &cap);
+        if (machine == NULL) return false;
+        cx = twx_tia_read(machine, 0x37u);
+        free(machine);
+        /* Negative control: expect modes 5 and 7 to stretch into M1. */
+        if (control == 1 &&
+            (cases[i].nusiz0 == 0x05u || cases[i].nusiz0 == 0x07u)) {
+            expect = true;
+        }
+        if (((cx & 0x40u) != 0u) != expect) {
+            (void)printf("# ORACLE_MISMATCH: missile-cxppmm nusiz0=%u "
+                         "expected=%u actual=%u\n",
+                         (unsigned)cases[i].nusiz0, expect ? 1u : 0u,
+                         (cx & 0x40u) != 0u ? 1u : 0u);
+            ok = false;
+        }
+    }
+    return ok;
+}
+
+/* RESMP hides the missile, locks it to the player, and on the 1->0 edge
+ * plants it at player-first-pixel +4 (1x), +6 (2x) or +10 (4x). The release
+ * reads the player phase at release time, so the missile follows a player
+ * repositioned after the lock. Every clock is derived from phase = x -
+ * first_pixel and clock = 68 + x; the run only confirms. */
+static bool resmp_release_case(uint8_t nusiz0, unsigned lit, int control)
+{
+    focus22_capture cap;
+    focus22_write writes[12];
+    twx_machine *machine;
+    size_t count = 0u;
+    unsigned expected_lit = lit;
+    uint8_t color;
+    bool ok = true;
+
+    (void)memset(&cap, 0, sizeof(cap));
+    writes[count++] = (focus22_write){0u, 0u, 0x06u, F22_COLUP0};
+    if (nusiz0 != 0u) {
+        writes[count++] = (focus22_write){0u, 0u, 0x04u, nusiz0};
+    }
+    writes[count++] = (focus22_write){0u, 0u, 0x1Du, 0x02u}; /* ENAM0 */
+    writes[count++] = (focus22_write){0u, 0u, 0x28u, 0x02u}; /* RESMP0 set */
+    writes[count++] = (focus22_write){0u, 83u, 0x10u, 0x00u}; /* RESP0 */
+    writes[count++] = (focus22_write){0u, 84u, 0x28u, 0x00u}; /* release */
+    machine = focus22_drive(writes, count, 1u, &cap);
+    if (machine == NULL) return false;
+    free(machine);
+    if (control == 1) {
+        /* Offset-0 negative: expect the player's first pixel. */
+        expected_lit = nusiz0 == 0u ? 88u : 89u;
+    } else if (control == 2) {
+        /* Plus-sign negative: expect the missile offset to the left. */
+        expected_lit = nusiz0 == 0x05u ? 83u
+                     : (nusiz0 == 0x07u ? 79u : 84u);
+    }
+    color = cap.colors[focus22_index(0u, expected_lit)];
+    if (color != F22_COLUP0_CODE) {
+        (void)printf("# ORACLE_MISMATCH: resmp-release nusiz0=%u clock=%u "
+                     "expected=%u actual=%u\n", (unsigned)nusiz0,
+                     expected_lit, (unsigned)F22_COLUP0_CODE,
+                     (unsigned)color);
+        ok = false;
+    }
+    color = cap.colors[focus22_index(0u, expected_lit - 1u)];
+    if (color != 0u) {
+        (void)printf("# ORACLE_MISMATCH: resmp-release-before nusiz0=%u "
+                     "clock=%u expected=0 actual=%u\n", (unsigned)nusiz0,
+                     expected_lit - 1u, (unsigned)color);
+        ok = false;
+    }
+    return ok;
+}
+
+static bool resmp_hide_lock_release_case(int control)
+{
+    focus22_capture cap;
+    focus22_write writes[12];
+    twx_machine *machine;
+    size_t count = 0u;
+    bool ok = true;
+
+    /* Hide: RESMP set keeps the missile dark even though RESM0 arms it at
+     * x=2 (clock 70), and no collision may latch. */
+    (void)memset(&cap, 0, sizeof(cap));
+    writes[count++] = (focus22_write){0u, 0u, 0x06u, F22_COLUP0};
+    writes[count++] = (focus22_write){0u, 0u, 0x1Du, 0x02u};
+    writes[count++] = (focus22_write){0u, 0u, 0x28u, 0x02u};
+    writes[count++] = (focus22_write){0u, 0u, 0x12u, 0x00u};
+    machine = focus22_drive(writes, count, 1u, &cap);
+    if (machine == NULL) return false;
+    if (cap.colors[focus22_index(0u, 70u)] != 0u) {
+        (void)printf("# ORACLE_MISMATCH: resmp-hide clock=70 expected=0 "
+                     "actual=%u\n",
+                     (unsigned)cap.colors[focus22_index(0u, 70u)]);
+        ok = false;
+    }
+    if (twx_tia_read(machine, 0x30u) != 0u ||
+        twx_tia_read(machine, 0x37u) != 0u) {
+        (void)printf("# ORACLE_MISMATCH: resmp-hide collision latch\n");
+        ok = false;
+    }
+    free(machine);
+
+    /* Release 1x/2x/4x: RESP0 at h83 starts the player at x=20 (1x) or
+     * x=21 (2x/4x, W+6), so the released missile lights at 92/95/99. */
+    ok = resmp_release_case(0x00u, 92u, control) && ok;
+    ok = resmp_release_case(0x05u, 95u, control) && ok;
+    ok = resmp_release_case(0x07u, 99u, control) && ok;
+
+    /* Lock follows the player: RESP0 again at h120 moves the player to
+     * x=57 and the release at h121 plants the missile at x=61 (clock 129).
+     * The stale missile x=2 +4 (clock 74) and the lock-time player x=20 +4
+     * (clock 92) stay background. */
+    (void)memset(&cap, 0, sizeof(cap));
+    count = 0u;
+    writes[count++] = (focus22_write){0u, 0u, 0x06u, F22_COLUP0};
+    writes[count++] = (focus22_write){0u, 0u, 0x1Du, 0x02u};
+    writes[count++] = (focus22_write){0u, 0u, 0x12u, 0x00u}; /* RESM0 x2 */
+    writes[count++] = (focus22_write){0u, 0u, 0x28u, 0x02u}; /* lock */
+    writes[count++] = (focus22_write){0u, 83u, 0x10u, 0x00u}; /* player x20 */
+    writes[count++] = (focus22_write){0u, 120u, 0x10u, 0x00u}; /* player x57 */
+    writes[count++] = (focus22_write){0u, 121u, 0x28u, 0x00u}; /* release */
+    machine = focus22_drive(writes, count, 1u, &cap);
+    if (machine == NULL) return false;
+    free(machine);
+    if (cap.colors[focus22_index(0u, 129u)] != F22_COLUP0_CODE ||
+        cap.colors[focus22_index(0u, 74u)] != 0u ||
+        cap.colors[focus22_index(0u, 92u)] != 0u) {
+        (void)printf("# ORACLE_MISMATCH: resmp-follow 129=%u 74=%u 92=%u\n",
+                     (unsigned)cap.colors[focus22_index(0u, 129u)],
+                     (unsigned)cap.colors[focus22_index(0u, 74u)],
+                     (unsigned)cap.colors[focus22_index(0u, 92u)]);
+        ok = false;
+    }
+    return ok;
+}
+
 /* The public HBLANK flag must agree with the color path on a combed line:
  * clocks 0-75 are flagged and background-colored, clocks 76-227 are not. */
 static bool comb_flag_case(const twx_av_sample *samples)
@@ -2850,7 +3223,10 @@ int main(int argc, char **argv)
     bool beacon_heading_row6_vdel;
     bool object_snapshot, masks;
     bool focus_grp, focus_ball, nusiz_all, ball_width_all, refp_all;
+    bool missile_copy;
+    bool missile_cxppmm, resmp_offsets;
     bool crossload_ok, midline_ok;
+    bool vdel_flips;
     bool counter_advance, counter_wrap;
     const char *control = argc == 2 ? argv[1] : "playfield";
     if (strcmp(control, "--focus22") == 0) {
@@ -2998,6 +3374,9 @@ int main(int argc, char **argv)
     focus_grp = check_focus_live_grp(samples);
     focus_ball = focus_ball_snapshot_continuation();
     nusiz_all = nusiz_modes(0);
+    missile_copy = missile_copy_modes(0);
+    missile_cxppmm = missile_copy_cxppmm_case(0);
+    resmp_offsets = resmp_hide_lock_release_case(0);
     ball_width_all = ball_widths();
     refp_all = refp_modes();
     crossload_recipe(&r);
@@ -3005,6 +3384,26 @@ int main(int argc, char **argv)
         (void)puts("HARNESS_FAILURE: crossload"); return 2;
     }
     crossload_ok = check_crossload(samples, 0);
+    vdel_flip_p0_recipe(&r);
+    if (!capture(&r, samples)) {
+        (void)puts("HARNESS_FAILURE: vdel-flip-p0"); return 2;
+    }
+    vdel_flips = check_vdel_flip_p0(samples, "p0-flip");
+    vdel_flip_p1_recipe(&r);
+    if (!capture(&r, samples)) {
+        (void)puts("HARNESS_FAILURE: vdel-flip-p1"); return 2;
+    }
+    vdel_flips = check_vdel_flip_p1(samples, "p1-flip") && vdel_flips;
+    vdel_flip_ball_recipe(&r);
+    if (!capture(&r, samples)) {
+        (void)puts("HARNESS_FAILURE: vdel-flip-ball"); return 2;
+    }
+    vdel_flips = check_vdel_flip_ball(samples, "ball-flip") && vdel_flips;
+    vdel_stale_recipe(&r);
+    if (!capture(&r, samples)) {
+        (void)puts("HARNESS_FAILURE: vdel-stale"); return 2;
+    }
+    vdel_flips = check_vdel_stale(samples, "stale") && vdel_flips;
     midline_enable_recipe(&r);
     if (!capture(&r, samples)) {
         (void)puts("HARNESS_FAILURE: midline-enable"); return 2;
@@ -3019,7 +3418,7 @@ int main(int argc, char **argv)
         if (!ok || !players || !double_size || !object_latch || !copy_latch ||
             !ball_missile || !beacon_heading_row6_objects ||
             !focus_grp || !focus_ball || !nusiz_all || !ball_width_all ||
-            !refp_all || !crossload_ok || !midline_ok) {
+            !refp_all || !crossload_ok || !midline_ok || !vdel_flips) {
             (void)puts("HARNESS_FAILURE: unmutated oracle"); return 2;
         }
         players_recipe(&r);
@@ -3053,12 +3452,34 @@ int main(int argc, char **argv)
         ok = ok && capture(&r,samples) && check_nusiz_mode(samples,3u,0) &&
              !check_nusiz_mode(samples,3u,1) &&
              !check_nusiz_mode(samples,3u,2);
+        ok = ok && missile_copy_modes(0) && !missile_copy_modes(1);
+        ok = ok && missile_copy_cxppmm_case(0) &&
+             !missile_copy_cxppmm_case(1);
+        ok = ok && resmp_hide_lock_release_case(0) &&
+             !resmp_hide_lock_release_case(1) &&
+             !resmp_hide_lock_release_case(2);
         refp_recipe(&r, 0u, true);
         ok = ok && capture(&r,samples) && check_refp(samples,0u,true,0) &&
              !check_refp(samples,0u,true,3);
         crossload_recipe(&r);
         ok = ok && capture(&r,samples) && check_crossload(samples,0) &&
              !check_crossload(samples,4);
+        vdel_flip_p0_recipe(&r);
+        ok = ok && capture(&r,samples) &&
+             check_vdel_flip_p0(samples,"p0-flip") &&
+             !check_vdel_flip_p0(samples,"swapped-flip");
+        vdel_flip_p1_recipe(&r);
+        ok = ok && capture(&r,samples) &&
+             check_vdel_flip_p1(samples,"p1-flip") &&
+             !check_vdel_flip_p1(samples,"swapped-p1-flip");
+        vdel_flip_ball_recipe(&r);
+        ok = ok && capture(&r,samples) &&
+             check_vdel_flip_ball(samples,"ball-flip") &&
+             !check_vdel_flip_ball(samples,"swapped-ball-flip");
+        vdel_stale_recipe(&r);
+        ok = ok && capture(&r,samples) &&
+             check_vdel_stale(samples,"stale") &&
+             !check_vdel_stale(samples,"swapped-stale");
         (void)puts(ok ? "PASS: semantic controls rejected" : "CONTROL_ACCEPTED");
         return ok ? 0 : 1;
     }
@@ -3067,7 +3488,7 @@ int main(int argc, char **argv)
     wrap_recipe(&r);
     wrap = capture(&r,samples) && check_wrap(samples);
     masks = progression();
-    (void)printf("1..27\n# recipe-source-sha256: %s\n%s 1 - playfield_public_timed_pixels\n",
+    (void)printf("1..31\n# recipe-source-sha256: %s\n%s 1 - playfield_public_timed_pixels\n",
                  TWX_COMPOSITOR_SOURCE_SHA256, ok ? "ok" : "not ok");
     (void)printf("%s 2 - players_public_copies_resp_signed_motion\n",players?"ok":"not ok");
     (void)printf("%s 3 - players_double_size_two_clock_bits\n",double_size?"ok":"not ok");
@@ -3116,12 +3537,21 @@ int main(int argc, char **argv)
                  counter_advance ? "ok" : "not ok");
     (void)printf("%s 27 - counter_wrap_two_wide_second_copy\n",
                  counter_wrap ? "ok" : "not ok");
+    (void)printf("%s 28 - vdel_flip_and_stale_cases\n",
+                 vdel_flips ? "ok" : "not ok");
+    (void)printf("%s 29 - missile_nusiz_copy_spacing_unstretched_5_7\n",
+                 missile_copy ? "ok" : "not ok");
+    (void)printf("%s 30 - missile_copy_1px_8px_cxppmm\n",
+                 missile_cxppmm ? "ok" : "not ok");
+    (void)printf("%s 31 - resmp_hide_lock_release_offsets\n",
+                 resmp_offsets ? "ok" : "not ok");
     return ok && players && double_size && object_latch && copy_latch &&
            object_snapshot && latches && wrap && masks && ball_missile &&
            missile_widths && beacon_dots && beacon_title_row &&
            beacon_heading_row0 && beacon_heading_row1 &&
            beacon_heading_transition && beacon_heading_row6_objects &&
            beacon_heading_row6_vdel && focus_grp && focus_ball && nusiz_all &&
+           missile_copy && missile_cxppmm && resmp_offsets &&
            ball_width_all && refp_all && crossload_ok && midline_ok &&
-           counter_advance && counter_wrap ? 0 : 1;
+           vdel_flips && counter_advance && counter_wrap ? 0 : 1;
 }

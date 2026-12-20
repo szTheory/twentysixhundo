@@ -9,10 +9,17 @@ void twx_riot_restart(twx_machine *machine)
     machine->riot_port_a_ddr = 0u;
     machine->riot_port_b_latch = 0u;
     machine->riot_port_b_ddr = 0u;
-    machine->riot_timer_value = 0u;
-    machine->riot_timer_prescale = 0u;
-    machine->riot_timer_phase = 0u;
-    machine->riot_timer_running = false;
+    /* The R6532 RES clears the four I/O registers and disables interrupts, but
+     * the interval timer is not one of those registers: it free-runs and its
+     * reset value is not specified. The model chooses a deterministic
+     * free-running power-on state: value $FF, divide-by-64 prescale, phase 1.
+     * This is a documented model policy (docs/hardware-timing.md), not a
+     * claimed hardware value. Any TIM1T/TIM8T/TIM64T/T1024T write overrides it
+     * exactly as load_timer specifies. */
+    machine->riot_timer_value = 0xffu;
+    machine->riot_timer_prescale = 64u;
+    machine->riot_timer_phase = 1u;
+    machine->riot_timer_running = true;
     machine->riot_timer_interrupt_flag = false;
     machine->riot_timer_underflow_this_tick = false;
 }

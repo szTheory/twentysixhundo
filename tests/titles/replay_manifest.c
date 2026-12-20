@@ -465,33 +465,44 @@ const char *twx_title_mapper_token(twx_cartridge_id mapper)
     return "unknown";
 }
 
+bool twx_title_infer_mapper(uint64_t extent, twx_cartridge_id *mapper)
+{
+    size_t i;
+
+    if (mapper == NULL) {
+        return false;
+    }
+    for (i = 0u; i < TWX_TITLE_MAPPER_COUNT; i++) {
+        if (twx_title_mappers[i].extent == extent) {
+            *mapper = twx_title_mappers[i].id;
+            return true;
+        }
+    }
+    return false;
+}
+
 /* Image admission uses POSIX filesystem semantics (lstat, S_ISREG), so it is
  * compiled only on POSIX hosts. The manifest parser above stays portable; a
  * non-POSIX caller receives the same fail-closed refusal instead of a link or
- * compile error. */
-twx_status twx_title_admit_image(const char *fixture_dir,
-                                 const twx_title_manifest *manifest,
-                                 uint8_t **bytes_out, size_t *size_out)
+ * compile error. A null digest admits without an identity check. */
+#if defined(__unix__) || defined(__APPLE__)
+static twx_status admit_image_common(const char *fixture_dir,
+                                     const char *image_name, uint64_t extent,
+                                     const uint8_t *expected_digest,
+                                     uint8_t **bytes_out, size_t *size_out)
 {
-#if !defined(__unix__) && !defined(__APPLE__)
-    (void)fixture_dir;
-    (void)manifest;
-    (void)bytes_out;
-    (void)size_out;
-    return TWX_INVALID_ARGUMENT;
-#else
     struct stat info;
     char path[TWX_TITLE_PATH_CHARS];
     int path_length;
     FILE *file;
     uint8_t *buffer;
-    uint8_t digest[32];
-    size_t extent;
+    size_t extent_size;
     size_t read_count;
 
-    if (fixture_dir == NULL || fixture_dir[0] == '\0' || manifest == NULL ||
-        bytes_out == NULL || size_out == NULL || manifest->image[0] == '\0' ||
-        manifest->extent > (uint64_t)SIZE_MAX) {
+    if (fixture_dir == NULL || fixture_dir[0] == '\0' || image_name == NULL ||
+        image_name[0] == '\0' || bytes_out == NULL || size_out == NULL ||
+        extent == 0u || extent > (uint64_t)SIZE_MAX ||
+        !image_is_valid((const uint8_t *)image_name, strlen(image_name))) {
         return TWX_INVALID_ARGUMENT;
     }
     /* The fixture directory must be a real directory, never a symlink. */
@@ -500,7 +511,7 @@ twx_status twx_title_admit_image(const char *fixture_dir,
         return TWX_INVALID_ARGUMENT;
     }
     path_length = snprintf(path, sizeof(path), "%s/%s", fixture_dir,
-                           manifest->image);
+                           image_name);
     if (path_length < 0 || (size_t)path_length >= sizeof(path)) {
         return TWX_INVALID_ARGUMENT;
     }
@@ -510,20 +521,20 @@ twx_status twx_title_admit_image(const char *fixture_dir,
         return TWX_INVALID_ARGUMENT;
     }
 
-    extent = (size_t)manifest->extent;
+    extent_size = (size_t)extent;
     file = fopen(path, "rb");
     if (file == NULL) {
         return TWX_INVALID_ARGUMENT;
     }
-    buffer = malloc(extent == 0u ? 1u : extent);
+    buffer = malloc(extent_size);
     if (buffer == NULL) {
         (void)fclose(file);
         return TWX_OUT_OF_MEMORY;
     }
     /* Read exactly the admitted extent, then require EOF: a shorter or longer
      * file is refused, so the digest covers exactly the loaded bytes. */
-    read_count = fread(buffer, 1u, extent, file);
-    if (read_count != extent) {
+    read_count = fread(buffer, 1u, extent_size, file);
+    if (read_count != extent_size) {
         (void)fclose(file);
         free(buffer);
         return TWX_INVALID_IMAGE_SIZE;
@@ -538,15 +549,57 @@ twx_status twx_title_admit_image(const char *fixture_dir,
         return TWX_INVALID_IMAGE_SIZE;
     }
 
-    twx_sha256(buffer, extent, digest);
-    if (memcmp(digest, manifest->sha256, sizeof(digest)) != 0) {
-        free(buffer);
-        return TWX_INVALID_IMAGE_SIZE;
+    if (expected_digest != NULL) {
+        uint8_t digest[32];
+
+        twx_sha256(buffer, extent_size, digest);
+        if (memcmp(digest, expected_digest, sizeof(digest)) != 0) {
+            free(buffer);
+            return TWX_INVALID_IMAGE_SIZE;
+        }
     }
 
     *bytes_out = buffer;
-    *size_out = extent;
+    *size_out = extent_size;
     return TWX_OK;
+}
+#endif
+
+twx_status twx_title_admit_image(const char *fixture_dir,
+                                 const twx_title_manifest *manifest,
+                                 uint8_t **bytes_out, size_t *size_out)
+{
+#if !defined(__unix__) && !defined(__APPLE__)
+    (void)fixture_dir;
+    (void)manifest;
+    (void)bytes_out;
+    (void)size_out;
+    return TWX_INVALID_ARGUMENT;
+#else
+    if (manifest == NULL) {
+        return TWX_INVALID_ARGUMENT;
+    }
+    return admit_image_common(fixture_dir, manifest->image, manifest->extent,
+                              manifest->sha256, bytes_out, size_out);
+#endif
+}
+
+twx_status twx_title_admit_image_unpinned(const char *fixture_dir,
+                                          const char *image_name,
+                                          uint64_t extent,
+                                          uint8_t **bytes_out,
+                                          size_t *size_out)
+{
+#if !defined(__unix__) && !defined(__APPLE__)
+    (void)fixture_dir;
+    (void)image_name;
+    (void)extent;
+    (void)bytes_out;
+    (void)size_out;
+    return TWX_INVALID_ARGUMENT;
+#else
+    return admit_image_common(fixture_dir, image_name, extent, NULL, bytes_out,
+                              size_out);
 #endif
 }
 

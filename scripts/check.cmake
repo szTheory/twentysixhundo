@@ -87,33 +87,51 @@ else()
 endif()
 find_program(TWX_CTEST_EXECUTABLE NAMES ctest REQUIRED)
 
-function(twx_remove_owned_tree TARGET_DIR EXPECTED_PARENT OWNER_MARKER EXPECTED_TOKEN)
-  if(NOT IS_DIRECTORY "${TARGET_DIR}" OR IS_SYMLINK "${TARGET_DIR}")
-    message(FATAL_ERROR "HARNESS_FAILURE: owned cleanup target is missing or is a symlink")
-  endif()
-  if(NOT EXISTS "${OWNER_MARKER}" OR IS_SYMLINK "${OWNER_MARKER}")
-    message(FATAL_ERROR "HARNESS_FAILURE: owned cleanup marker is missing or is a symlink")
-  endif()
+# One containment-and-delete implementation for every scratch root. The sweep
+# script includes the same definition, so the canonical check and the sweep
+# cannot drift into two different deletion disciplines (Phase 45 SWEEP-03).
+include("${TWX_PROJECT_ROOT}/scripts/owned-tree.cmake")
 
-  file(REAL_PATH "${TARGET_DIR}" TWX_CLEANUP_TARGET_REAL)
-  file(REAL_PATH "${EXPECTED_PARENT}" TWX_CLEANUP_PARENT_REAL)
-  file(REAL_PATH "${OWNER_MARKER}" TWX_CLEANUP_MARKER_REAL)
-  set(TWX_CLEANUP_PARENT_PATH "${TWX_CLEANUP_PARENT_REAL}")
-  cmake_path(IS_PREFIX TWX_CLEANUP_PARENT_PATH
-    "${TWX_CLEANUP_TARGET_REAL}" NORMALIZE TWX_CLEANUP_TARGET_IS_CHILD)
-  if(NOT TWX_CLEANUP_TARGET_IS_CHILD OR
-     TWX_CLEANUP_TARGET_REAL STREQUAL TWX_CLEANUP_PARENT_REAL OR
-     NOT TWX_CLEANUP_MARKER_REAL STREQUAL
-       "${TWX_CLEANUP_TARGET_REAL}/.twx-check-owner")
-    message(FATAL_ERROR "HARNESS_FAILURE: cleanup target escaped its marked task root")
+# REL-03 live inventory counts. The manifest is the source of truth, and these
+# length assertions catch a deleted or renamed lane before the frozen
+# documentation literals can drift silently. The expected values are
+# platform-conditional: six determinism_lint core lanes and three host lanes are
+# registered only under UNIX. Keep the frozen literals as the independent
+# ratchet; this asserts beside them (T-50-03).
+function(twx_assert_required_counts)
+  set(TWX_COUNT_CORE 0)
+  set(TWX_COUNT_CONSUMER 0)
+  foreach(TWX_COUNT_ENTRY IN LISTS TWX_REQUIRED_TESTS)
+    if(TWX_COUNT_ENTRY MATCHES "\\|core$")
+      math(EXPR TWX_COUNT_CORE "${TWX_COUNT_CORE} + 1")
+    elseif(TWX_COUNT_ENTRY MATCHES "\\|consumer$")
+      math(EXPR TWX_COUNT_CONSUMER "${TWX_COUNT_CONSUMER} + 1")
+    endif()
+  endforeach()
+  list(LENGTH TWX_REQUIRED_HOST_TESTS TWX_COUNT_HOST)
+  list(LENGTH TWX_REQUIRED_LIBRETRO_TESTS TWX_COUNT_LIBRETRO)
+  if(UNIX)
+    set(TWX_COUNT_EXPECTED_CORE 220)
+    set(TWX_COUNT_EXPECTED_HOST 34)
+  else()
+    set(TWX_COUNT_EXPECTED_CORE 214)
+    set(TWX_COUNT_EXPECTED_HOST 31)
   endif()
-
-  file(READ "${TWX_CLEANUP_MARKER_REAL}" TWX_CLEANUP_OWNER)
-  string(STRIP "${TWX_CLEANUP_OWNER}" TWX_CLEANUP_OWNER)
-  if(NOT "${TWX_CLEANUP_OWNER}" STREQUAL "${EXPECTED_TOKEN}")
-    message(FATAL_ERROR "HARNESS_FAILURE: cleanup ownership token does not match")
-  endif()
-  file(REMOVE_RECURSE "${TWX_CLEANUP_TARGET_REAL}")
+  set(TWX_COUNT_EXPECTED_CONSUMER 102)
+  set(TWX_COUNT_EXPECTED_LIBRETRO 112)
+  foreach(TWX_COUNT_PAIR
+      "core;${TWX_COUNT_CORE};${TWX_COUNT_EXPECTED_CORE}"
+      "consumer;${TWX_COUNT_CONSUMER};${TWX_COUNT_EXPECTED_CONSUMER}"
+      "host;${TWX_COUNT_HOST};${TWX_COUNT_EXPECTED_HOST}"
+      "libretro;${TWX_COUNT_LIBRETRO};${TWX_COUNT_EXPECTED_LIBRETRO}")
+    list(GET TWX_COUNT_PAIR 0 TWX_COUNT_LABEL)
+    list(GET TWX_COUNT_PAIR 1 TWX_COUNT_ACTUAL)
+    list(GET TWX_COUNT_PAIR 2 TWX_COUNT_EXPECTED)
+    if(NOT "${TWX_COUNT_ACTUAL}" EQUAL "${TWX_COUNT_EXPECTED}")
+      message(FATAL_ERROR
+        "INVENTORY_COUNT_MISMATCH: ${TWX_COUNT_LABEL} has ${TWX_COUNT_ACTUAL}, expected ${TWX_COUNT_EXPECTED}")
+    endif()
+  endforeach()
 endfunction()
 
 if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
@@ -632,10 +650,10 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "102 installed consumer lanes"
     "29 SDL3 host lanes"
     "131 installed consumer and host lanes"
-    "217 required core lanes"
+    "220 required core lanes"
     "136 installed consumer and host lanes"
     "34 SDL3 host lanes"
-    "108 required libretro lanes"
+    "112 required libretro lanes"
     "## Phase 39 band-limited audio output stage matrix"
     "`audio_output_resampler`"
     "`audio_output_coefficients`"
@@ -693,10 +711,10 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "201/201 core and 131/131"
     "101 required libretro lanes"
     "101/101 libretro"
-    "217 required core lanes"
+    "220 required core lanes"
     "136 installed consumer and host lanes"
     "34 SDL3 host lanes"
-    "108 required libretro lanes")
+    "112 required libretro lanes")
   twx_require_document_fields("${TWX_PROJECT_ROOT}/docs/libfuturo-extension-request.md"
     libfuturo-extension-request
     "# LibFuturo extension request"
@@ -716,6 +734,20 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "unconditional"
     "no v0.7 behavior change"
     "[missingno notice](../tests/fixtures/missingno/NOTICE.md)")
+  foreach(TWX_STALE_DOC IN ITEMS
+      "${TWX_PROJECT_ROOT}/docs/hardware-timing.md"
+      "${TWX_PROJECT_ROOT}/docs/native-api.md")
+    file(READ "${TWX_STALE_DOC}" TWX_STALE_TEXT)
+    foreach(TWX_STALE_PHRASE IN ITEMS
+        "display reads the old latch"
+        "ignore NUSIZ copy scaling")
+      string(FIND "${TWX_STALE_TEXT}" "${TWX_STALE_PHRASE}" TWX_STALE_POS)
+      if(NOT TWX_STALE_POS EQUAL -1)
+        message(FATAL_ERROR
+          "DOCUMENTATION_STALE_CLAIM: ${TWX_STALE_DOC} retains '${TWX_STALE_PHRASE}'")
+      endif()
+    endforeach()
+  endforeach()
   twx_require_document_fields("${TWX_PROJECT_ROOT}/docs/owner-playable-proof.md" owner-playable-proof
     "# Owner playable proof"
     "cmake -DTWX_DASM_ARCHIVE=build/inputs/dasm-v2.20.18.tar.gz -P scripts/build-owner-proof.cmake"
@@ -976,7 +1008,12 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "not a measured composite"
     "twx_palette"
     "presentation-only"
-    "No PAL profile")
+    "No PAL profile"
+    "SECAM"
+    "permitted PAL workload"
+    "reviewed primary-source"
+    "audio-resampler and snapshot-format decision"
+    "project-authored PAL diagnostic")
   execute_process(
     COMMAND "${CMAKE_COMMAND}"
       "-DTWX_OPCODE_HEADER=${TWX_PROJECT_ROOT}/tests/oracle/sst_expected_opcodes.h"
@@ -1226,6 +1263,9 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
   # is required but the inventory entry is not.
   set(TWX_PHASE29_UNIX_ONLY_LANES installed_sdl3_owner_launch_controls)
   include("${TWX_MATRIX_REQUIRED_FILE}")
+  # The documentation-only lane loads the same manifest, so the live count
+  # assertion runs here too and the doc gate cannot drift from the inventory.
+  twx_assert_required_counts()
   foreach(TWX_PHASE29_LANE IN LISTS TWX_PHASE29_MATRIX_LANES)
     string(FIND "${TWX_PHASE29_MATRIX_SECTION}" "`${TWX_PHASE29_LANE}`"
       TWX_PHASE29_IN_DOC)
@@ -1619,9 +1659,9 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
   # The Phase 34 section keeps its historical
   # 49-lane statement; the live count is asserted here and again by the Phase
   # 35, Phase 36 and Phase 41 blocks.
-  if(NOT TWX_REQUIRED_LIBRETRO_COUNT EQUAL 108)
+  if(NOT TWX_REQUIRED_LIBRETRO_COUNT EQUAL 112)
     message(FATAL_ERROR
-      "INVENTORY_MATRIX_MISSING: required libretro inventory has ${TWX_REQUIRED_LIBRETRO_COUNT}, expected 108")
+      "INVENTORY_MATRIX_MISSING: required libretro inventory has ${TWX_REQUIRED_LIBRETRO_COUNT}, expected 112")
   endif()
   foreach(TWX_PHASE34_FIELD IN ITEMS
       "7 Phase 34 lanes"
@@ -1715,9 +1755,9 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
       "INVENTORY_MATRIX_MISSING: Phase 35 lane list has ${TWX_PHASE35_LANE_COUNT}, expected 25")
   endif()
   list(LENGTH TWX_REQUIRED_LIBRETRO_TESTS TWX_REQUIRED_LIBRETRO_COUNT)
-  if(NOT TWX_REQUIRED_LIBRETRO_COUNT EQUAL 108)
+  if(NOT TWX_REQUIRED_LIBRETRO_COUNT EQUAL 112)
     message(FATAL_ERROR
-      "INVENTORY_MATRIX_MISSING: required libretro inventory has ${TWX_REQUIRED_LIBRETRO_COUNT}, expected 108")
+      "INVENTORY_MATRIX_MISSING: required libretro inventory has ${TWX_REQUIRED_LIBRETRO_COUNT}, expected 112")
   endif()
   foreach(TWX_PHASE35_FIELD IN ITEMS
       "25 Phase 35 lanes"
@@ -1800,9 +1840,9 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
       "INVENTORY_MATRIX_MISSING: Phase 36 lane list has ${TWX_PHASE36_LANE_COUNT}, expected 7")
   endif()
   list(LENGTH TWX_REQUIRED_LIBRETRO_TESTS TWX_REQUIRED_LIBRETRO_COUNT)
-  if(NOT TWX_REQUIRED_LIBRETRO_COUNT EQUAL 108)
+  if(NOT TWX_REQUIRED_LIBRETRO_COUNT EQUAL 112)
     message(FATAL_ERROR
-      "INVENTORY_MATRIX_MISSING: required libretro inventory has ${TWX_REQUIRED_LIBRETRO_COUNT}, expected 108")
+      "INVENTORY_MATRIX_MISSING: required libretro inventory has ${TWX_REQUIRED_LIBRETRO_COUNT}, expected 112")
   endif()
   foreach(TWX_PHASE36_FIELD IN ITEMS
       "7 Phase 36 lanes"
@@ -1893,7 +1933,7 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
   # section can satisfy them. Every lane must be backticked there and registered
   # in one of the three fail-closed inventories: the core/consumer list, the host
   # list or the Linux-only libretro list. The section must also state the current
-  # 217/136/108 required inventory, so a stale count fails closed here.
+  # 220/136/112 required inventory, so a stale count fails closed here.
   set(TWX_PHASE42_MATRIX_LANES
     palette_doc_check
     palette_doc_drift_entry
@@ -1950,9 +1990,9 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
       "INVENTORY_MATRIX_MISSING: Phase 42 lane list has ${TWX_PHASE42_LANE_COUNT}, expected 11")
   endif()
   foreach(TWX_PHASE42_FIELD IN ITEMS
-      "217 required core lanes"
+      "220 required core lanes"
       "136 installed consumer and host lanes"
-      "108 required libretro lanes")
+      "112 required libretro lanes")
     string(FIND "${TWX_PHASE42_MATRIX_SECTION}" "${TWX_PHASE42_FIELD}"
       TWX_PHASE42_FIELD_POSITION)
     if(TWX_PHASE42_FIELD_POSITION EQUAL -1)
@@ -1964,7 +2004,7 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
   # Phase 43 determinism, work and pacing lanes have their own matrix section so
   # no other section can satisfy them. Every lane must be backticked there and
   # registered in exactly one of the three fail-closed inventories. The section
-  # must also state the current 217/136/108 required inventory, so a stale count
+  # must also state the current 220/136/112 required inventory, so a stale count
   # fails closed here.
   set(TWX_PHASE43_MATRIX_LANES
     determinism_lint
@@ -2033,9 +2073,9 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
       "INVENTORY_MATRIX_MISSING: Phase 43 lane list has ${TWX_PHASE43_LANE_COUNT}, expected 16")
   endif()
   foreach(TWX_PHASE43_FIELD IN ITEMS
-      "217 required core lanes"
+      "220 required core lanes"
       "136 installed consumer and host lanes"
-      "108 required libretro lanes")
+      "112 required libretro lanes")
     string(FIND "${TWX_PHASE43_MATRIX_SECTION}" "${TWX_PHASE43_FIELD}"
       TWX_PHASE43_FIELD_POSITION)
     if(TWX_PHASE43_FIELD_POSITION EQUAL -1)
@@ -2043,6 +2083,107 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
         "DOCUMENTATION_FIELD_MISSING: qualification Phase 43 section lacks '${TWX_PHASE43_FIELD}'")
     endif()
   endforeach()
+
+  # Phase 45 compatibility sweep lanes have their own matrix section so no other
+  # section can satisfy them. The classifier lane must be backticked there and
+  # registered in the core fail-closed inventory. The section must also state
+  # the current 220/136/112 required inventory, so a stale count fails closed
+  # here.
+  set(TWX_PHASE45_MATRIX_LANES
+    title_sweep_classifier)
+  file(READ "${TWX_PROJECT_ROOT}/docs/qualification.md"
+    TWX_PHASE45_MATRIX_DOCUMENT)
+  string(FIND "${TWX_PHASE45_MATRIX_DOCUMENT}"
+    "## Phase 45 compatibility sweep matrix"
+    TWX_PHASE45_MATRIX_START)
+  if(TWX_PHASE45_MATRIX_START EQUAL -1)
+    message(FATAL_ERROR
+      "DOCUMENTATION_FIELD_MISSING: qualification lacks the Phase 45 matrix section")
+  endif()
+  string(SUBSTRING "${TWX_PHASE45_MATRIX_DOCUMENT}"
+    ${TWX_PHASE45_MATRIX_START} -1 TWX_PHASE45_MATRIX_SECTION)
+  string(SUBSTRING "${TWX_PHASE45_MATRIX_SECTION}" 3 -1
+    TWX_PHASE45_MATRIX_TAIL)
+  string(FIND "${TWX_PHASE45_MATRIX_TAIL}" "\n## " TWX_PHASE45_MATRIX_NEXT)
+  if(NOT TWX_PHASE45_MATRIX_NEXT EQUAL -1)
+    math(EXPR TWX_PHASE45_MATRIX_NEXT "${TWX_PHASE45_MATRIX_NEXT} + 3")
+    string(SUBSTRING "${TWX_PHASE45_MATRIX_SECTION}" 0
+      ${TWX_PHASE45_MATRIX_NEXT} TWX_PHASE45_MATRIX_SECTION)
+  endif()
+  foreach(TWX_PHASE45_LANE IN LISTS TWX_PHASE45_MATRIX_LANES)
+    string(FIND "${TWX_PHASE45_MATRIX_SECTION}" "`${TWX_PHASE45_LANE}`"
+      TWX_PHASE45_IN_DOC)
+    if(TWX_PHASE45_IN_DOC EQUAL -1)
+      message(FATAL_ERROR
+        "INVENTORY_MATRIX_MISSING: ${TWX_PHASE45_LANE} is not named in the Phase 45 matrix")
+    endif()
+    if("${TWX_PHASE45_LANE}|core" IN_LIST TWX_REQUIRED_TESTS)
+      set(TWX_PHASE45_IN_INVENTORY TRUE)
+    else()
+      set(TWX_PHASE45_IN_INVENTORY FALSE)
+    endif()
+    if(NOT TWX_PHASE45_IN_INVENTORY)
+      message(FATAL_ERROR
+        "INVENTORY_MATRIX_MISSING: ${TWX_PHASE45_LANE} is not in the required inventory")
+    endif()
+  endforeach()
+  list(LENGTH TWX_PHASE45_MATRIX_LANES TWX_PHASE45_LANE_COUNT)
+  if(NOT TWX_PHASE45_LANE_COUNT EQUAL 1)
+    message(FATAL_ERROR
+      "INVENTORY_MATRIX_MISSING: Phase 45 lane list has ${TWX_PHASE45_LANE_COUNT}, expected 1")
+  endif()
+  foreach(TWX_PHASE45_FIELD IN ITEMS
+      "220 required core lanes"
+      "136 installed consumer and host lanes"
+      "112 required libretro lanes"
+      "SWEEP_CONTROLS_PASSED"
+      "SWEEP_PASSED")
+    string(FIND "${TWX_PHASE45_MATRIX_SECTION}" "${TWX_PHASE45_FIELD}"
+      TWX_PHASE45_FIELD_POSITION)
+    if(TWX_PHASE45_FIELD_POSITION EQUAL -1)
+      message(FATAL_ERROR
+        "DOCUMENTATION_FIELD_MISSING: qualification Phase 45 section lacks '${TWX_PHASE45_FIELD}'")
+    endif()
+  endforeach()
+
+  # Phase 45 SWEEP-04: the authored baseline is this run's observation, so the
+  # gate asserts only its shape. The section must carry the report fields, a
+  # count/total form beside the counts, and the not-a-rate sentence; no measured
+  # count is hardcoded here, because the counts move with the authored roster.
+  set(TWX_PHASE45_BASELINE_HEADING
+    "## Phase 45 authored compatibility sweep baseline")
+  string(FIND "${TWX_PHASE45_MATRIX_DOCUMENT}"
+    "${TWX_PHASE45_BASELINE_HEADING}" TWX_PHASE45_BASELINE_START)
+  if(TWX_PHASE45_BASELINE_START EQUAL -1)
+    message(FATAL_ERROR
+      "DOCUMENTATION_FIELD_MISSING: qualification lacks the Phase 45 authored baseline section")
+  endif()
+  string(SUBSTRING "${TWX_PHASE45_MATRIX_DOCUMENT}"
+    ${TWX_PHASE45_BASELINE_START} -1 TWX_PHASE45_BASELINE_SECTION)
+  string(SUBSTRING "${TWX_PHASE45_BASELINE_SECTION}" 3 -1
+    TWX_PHASE45_BASELINE_TAIL)
+  string(FIND "${TWX_PHASE45_BASELINE_TAIL}" "\n## "
+    TWX_PHASE45_BASELINE_NEXT)
+  if(NOT TWX_PHASE45_BASELINE_NEXT EQUAL -1)
+    math(EXPR TWX_PHASE45_BASELINE_NEXT
+      "${TWX_PHASE45_BASELINE_NEXT} + 3")
+    string(SUBSTRING "${TWX_PHASE45_BASELINE_SECTION}" 0
+      ${TWX_PHASE45_BASELINE_NEXT} TWX_PHASE45_BASELINE_SECTION)
+  endif()
+  foreach(TWX_PHASE45_BASELINE_FIELD IN ITEMS
+      "SWEEP_REPORT" "RUNG:" "FAULT:" "LARGEST_FAULT:"
+      "not a compatibility rate")
+    string(FIND "${TWX_PHASE45_BASELINE_SECTION}"
+      "${TWX_PHASE45_BASELINE_FIELD}" TWX_PHASE45_BASELINE_POSITION)
+    if(TWX_PHASE45_BASELINE_POSITION EQUAL -1)
+      message(FATAL_ERROR
+        "DOCUMENTATION_FIELD_MISSING: qualification Phase 45 authored baseline section lacks '${TWX_PHASE45_BASELINE_FIELD}'")
+    endif()
+  endforeach()
+  if(NOT TWX_PHASE45_BASELINE_SECTION MATCHES "[0-9]+/[0-9]+")
+    message(FATAL_ERROR
+      "DOCUMENTATION_FIELD_MISSING: qualification Phase 45 authored baseline section has no count/total form")
+  endif()
 
   # Beacon rows use an independent expected case set, then compare against the
   # effective CMake lists loaded above so list(APPEND) host registrations and
@@ -2229,6 +2370,13 @@ twx_load_required_manifest(
   "${TWX_PROJECT_ROOT}/tests/required-tests.cmake"
   TWX_REQUIRED_CORE_TESTS TWX_REQUIRED_CONSUMER_TESTS)
 
+# The loader keeps the full manifest in its own function scope and propagates
+# only the core and consumer name lists, so include the manifest again here to
+# expose TWX_REQUIRED_TESTS, TWX_REQUIRED_HOST_TESTS and
+# TWX_REQUIRED_LIBRETRO_TESTS to the live count assertion (REL-03).
+include("${TWX_PROJECT_ROOT}/tests/required-tests.cmake")
+twx_assert_required_counts()
+
 function(twx_write_control_inventory BUILD_DIR PROPERTY_TEXT)
   file(MAKE_DIRECTORY "${BUILD_DIR}")
   file(WRITE "${BUILD_DIR}/CTestTestfile.cmake"
@@ -2237,7 +2385,7 @@ endfunction()
 
 if(DEFINED TWX_CHECK_CONTROL AND NOT "${TWX_CHECK_CONTROL}" STREQUAL "")
   if(NOT "${TWX_CHECK_CONTROL}" MATCHES
-      "^(wrong-oracle|missing-required|disabled-required|skipped-required|filtered-required|zero-result|crash-failure|harness-failure)$")
+      "^(wrong-oracle|missing-required|disabled-required|skipped-required|filtered-required|zero-result|crash-failure|harness-failure|inventory-count)$")
     message(FATAL_ERROR "CONTROL_INVALID: unsupported control name")
   endif()
   if(NOT DEFINED TWX_CHECK_CONTROL_DEPTH OR NOT TWX_CHECK_CONTROL_DEPTH EQUAL 1)
@@ -2420,6 +2568,30 @@ if(DEFINED TWX_CHECK_CONTROL AND NOT "${TWX_CHECK_CONTROL}" STREQUAL "")
     twx_remove_owned_tree("${CONTROL_CASE_DIR}" "${TWX_CONTROL_BASE_REAL}"
       "${TWX_CONTROL_OWNER_MARKER}" "${TWX_CONTROL_TOKEN}")
     message(FATAL_ERROR "HARNESS_FAILURE: child exit was caught; HARNESS_TIMEOUT: bounded timeout was caught")
+  elseif(TWX_CHECK_CONTROL STREQUAL "inventory-count")
+    # Remove one registered core lane from a private manifest copy and require
+    # the live assertion to fail closed. The manifest has no include guard, so a
+    # direct include re-reads the mutated lists in this scope;
+    # twx_load_required_manifest would keep them in its own function scope and
+    # hide the mutation (T-50-03).
+    set(CONTROL_MANIFEST "${CONTROL_CASE_DIR}/required-tests.cmake")
+    file(READ "${TWX_PROJECT_ROOT}/tests/required-tests.cmake"
+      CONTROL_MANIFEST_TEXT)
+    string(REPLACE "\"fixture_layout_validation|core\"" ""
+      CONTROL_MUTATED_TEXT "${CONTROL_MANIFEST_TEXT}")
+    if(CONTROL_MUTATED_TEXT STREQUAL CONTROL_MANIFEST_TEXT)
+      twx_remove_owned_tree("${CONTROL_CASE_DIR}" "${TWX_CONTROL_BASE_REAL}"
+        "${TWX_CONTROL_OWNER_MARKER}" "${TWX_CONTROL_TOKEN}")
+      message(FATAL_ERROR
+        "HARNESS_FAILURE: inventory-count control could not remove a core lane")
+    endif()
+    file(WRITE "${CONTROL_MANIFEST}" "${CONTROL_MUTATED_TEXT}")
+    include("${CONTROL_MANIFEST}")
+    twx_remove_owned_tree("${CONTROL_CASE_DIR}" "${TWX_CONTROL_BASE_REAL}"
+      "${TWX_CONTROL_OWNER_MARKER}" "${TWX_CONTROL_TOKEN}")
+    twx_assert_required_counts()
+    message(FATAL_ERROR
+      "HARNESS_FAILURE: count control did not reject a removed lane")
   else()
     message(FATAL_ERROR "HARNESS_FAILURE: unknown TWX_CHECK_CONTROL=${TWX_CHECK_CONTROL}")
   endif()
@@ -2444,6 +2616,120 @@ function(twx_run_timed_stage LABEL)
   if(NOT "${STAGE_RESULT}" STREQUAL "0")
     message(FATAL_ERROR "HARNESS_FAILURE: ${LABEL} failed (${STAGE_RESULT})")
   endif()
+endfunction()
+
+# A timed stage whose captured output must carry every listed marker. The
+# arguments before the literal "--" are required markers; the rest is the
+# command. A stage that exits zero but never printed a marker fails here, so a
+# sweep that silently did not run cannot pass the check (T-45-15).
+function(twx_run_marked_stage LABEL)
+  set(TWX_MARKED_MARKERS "")
+  set(TWX_MARKED_COMMAND "")
+  set(TWX_MARKED_SEPARATOR_SEEN FALSE)
+  foreach(TWX_MARKED_ARGUMENT IN LISTS ARGN)
+    if(TWX_MARKED_SEPARATOR_SEEN)
+      list(APPEND TWX_MARKED_COMMAND "${TWX_MARKED_ARGUMENT}")
+    elseif(TWX_MARKED_ARGUMENT STREQUAL "--")
+      set(TWX_MARKED_SEPARATOR_SEEN TRUE)
+    else()
+      list(APPEND TWX_MARKED_MARKERS "${TWX_MARKED_ARGUMENT}")
+    endif()
+  endforeach()
+  if(NOT TWX_MARKED_MARKERS OR NOT TWX_MARKED_COMMAND)
+    message(FATAL_ERROR
+      "HARNESS_FAILURE: marked stage needs a marker and a command")
+  endif()
+  execute_process(
+    COMMAND "${CMAKE_COMMAND}" -E time ${TWX_MARKED_COMMAND}
+    RESULT_VARIABLE STAGE_RESULT
+    OUTPUT_VARIABLE STAGE_OUTPUT
+    ERROR_VARIABLE STAGE_ERROR
+    TIMEOUT ${TWX_STAGE_TIMEOUT_SECONDS}
+  )
+  set(TWX_MARKED_OUTPUT "${STAGE_OUTPUT}${STAGE_ERROR}")
+  message(STATUS "STAGE ${LABEL}:\n${TWX_MARKED_OUTPUT}")
+  if(NOT "${STAGE_RESULT}" STREQUAL "0")
+    message(FATAL_ERROR "HARNESS_FAILURE: ${LABEL} failed (${STAGE_RESULT})")
+  endif()
+  foreach(TWX_MARKED_MARKER IN LISTS TWX_MARKED_MARKERS)
+    string(FIND "${TWX_MARKED_OUTPUT}" "${TWX_MARKED_MARKER}"
+      TWX_MARKED_POSITION)
+    if(TWX_MARKED_POSITION EQUAL -1)
+      message(FATAL_ERROR
+        "HARNESS_FAILURE: a required stage marker was absent from the output")
+    endif()
+  endforeach()
+endfunction()
+
+# REL-03 public-tree gate. The gate is the publication guard: it refuses a
+# tracked .planning/ path, a .gitmodules pointer, an archive entry or a
+# home/private locator. Running it from the canonical check means CI and local
+# full runs enforce it, not only the pre-push hook and the publish script.
+function(twx_run_public_tree_gate)
+  execute_process(
+    COMMAND sh "${TWX_PROJECT_ROOT}/scripts/check-public-tree.sh"
+    WORKING_DIRECTORY "${TWX_PROJECT_ROOT}"
+    RESULT_VARIABLE TWX_PUBLIC_TREE_RESULT
+    OUTPUT_VARIABLE TWX_PUBLIC_TREE_OUTPUT
+    ERROR_VARIABLE TWX_PUBLIC_TREE_ERROR
+  )
+  set(TWX_PUBLIC_TREE_TEXT "${TWX_PUBLIC_TREE_OUTPUT}${TWX_PUBLIC_TREE_ERROR}")
+  if(NOT "${TWX_PUBLIC_TREE_RESULT}" STREQUAL "0")
+    message(FATAL_ERROR "PUBLIC_TREE_FAIL: ${TWX_PUBLIC_TREE_TEXT}")
+  endif()
+  string(FIND "${TWX_PUBLIC_TREE_TEXT}" "check-public-tree: clean"
+    TWX_PUBLIC_TREE_CLEAN_POSITION)
+  if(TWX_PUBLIC_TREE_CLEAN_POSITION EQUAL -1)
+    message(FATAL_ERROR
+      "PUBLIC_TREE_FAIL: the gate exited 0 without its clean marker: ${TWX_PUBLIC_TREE_TEXT}")
+  endif()
+  message(STATUS "PUBLIC_TREE_PASS: check-public-tree: clean")
+endfunction()
+
+# The planted control proves the positive gate is not vacuous. A throwaway git
+# init repo holds a staged .planning/control, so the gate's first rule must
+# fire; the real index and object store are never touched. The temp tree is
+# removed on every path, including each setup-failure branch (T-50-02).
+function(twx_run_public_tree_control OUT_RESULT OUT_OUTPUT)
+  set(TWX_PUBLIC_CONTROL "${TWX_CHECK_ROOT}/public-tree-control")
+  file(MAKE_DIRECTORY "${TWX_PUBLIC_CONTROL}/.planning")
+  file(WRITE "${TWX_PUBLIC_CONTROL}/.planning/control" "")
+  execute_process(
+    COMMAND "${TWX_GIT_EXECUTABLE}" init -q
+    WORKING_DIRECTORY "${TWX_PUBLIC_CONTROL}"
+    RESULT_VARIABLE TWX_PUBLIC_INIT_RESULT
+    OUTPUT_VARIABLE TWX_PUBLIC_INIT_OUTPUT
+    ERROR_VARIABLE TWX_PUBLIC_INIT_ERROR
+  )
+  if(NOT "${TWX_PUBLIC_INIT_RESULT}" STREQUAL "0")
+    file(REMOVE_RECURSE "${TWX_PUBLIC_CONTROL}")
+    message(FATAL_ERROR
+      "HARNESS_FAILURE: public-tree control could not initialize a temp repo: ${TWX_PUBLIC_INIT_OUTPUT}${TWX_PUBLIC_INIT_ERROR}")
+  endif()
+  execute_process(
+    COMMAND "${TWX_GIT_EXECUTABLE}" add -f .planning/control
+    WORKING_DIRECTORY "${TWX_PUBLIC_CONTROL}"
+    RESULT_VARIABLE TWX_PUBLIC_ADD_RESULT
+    OUTPUT_VARIABLE TWX_PUBLIC_ADD_OUTPUT
+    ERROR_VARIABLE TWX_PUBLIC_ADD_ERROR
+  )
+  if(NOT "${TWX_PUBLIC_ADD_RESULT}" STREQUAL "0")
+    file(REMOVE_RECURSE "${TWX_PUBLIC_CONTROL}")
+    message(FATAL_ERROR
+      "HARNESS_FAILURE: public-tree control could not stage .planning/control: ${TWX_PUBLIC_ADD_OUTPUT}${TWX_PUBLIC_ADD_ERROR}")
+  endif()
+  execute_process(
+    COMMAND sh "${TWX_PROJECT_ROOT}/scripts/check-public-tree.sh"
+    WORKING_DIRECTORY "${TWX_PUBLIC_CONTROL}"
+    RESULT_VARIABLE TWX_PUBLIC_CONTROL_RESULT
+    OUTPUT_VARIABLE TWX_PUBLIC_CONTROL_OUTPUT
+    ERROR_VARIABLE TWX_PUBLIC_CONTROL_ERROR
+  )
+  set(TWX_PUBLIC_CONTROL_TEXT
+    "${TWX_PUBLIC_CONTROL_OUTPUT}${TWX_PUBLIC_CONTROL_ERROR}")
+  file(REMOVE_RECURSE "${TWX_PUBLIC_CONTROL}")
+  set(${OUT_RESULT} "${TWX_PUBLIC_CONTROL_RESULT}" PARENT_SCOPE)
+  set(${OUT_OUTPUT} "${TWX_PUBLIC_CONTROL_TEXT}" PARENT_SCOPE)
 endfunction()
 
 cmake_host_system_information(RESULT TWX_HOST_PLATFORM QUERY OS_PLATFORM)
@@ -2530,6 +2816,44 @@ endif()
 set(TWX_CHECK_OWNER_MARKER "${TWX_CHECK_ROOT_REAL}/.twx-check-owner")
 file(WRITE "${TWX_CHECK_OWNER_MARKER}" "${TWX_CHECK_TOKEN}\n")
 file(MAKE_DIRECTORY "${TWX_FIXTURE_DIR}" "${TWX_PROBE_FIXTURE_DIR}")
+
+# REL-03: run the public-tree gate whenever Git is available, after the unique
+# check root is created and ownership-marked so the control tree cannot trip the
+# later uniqueness guard. A missing Git checkout is an explicit skip, never a
+# clean claim (T-50-01, T-50-02). The documentation-only branch returns before
+# this point, so the gate runs in full mode only.
+set(TWX_PUBLIC_TREE_GIT_AVAILABLE FALSE)
+if(TWX_GIT_EXECUTABLE)
+  execute_process(
+    COMMAND "${TWX_GIT_EXECUTABLE}" -C "${TWX_PROJECT_ROOT}"
+      rev-parse --show-toplevel
+    RESULT_VARIABLE TWX_PUBLIC_TREE_GIT_RESULT
+    OUTPUT_QUIET
+    ERROR_QUIET
+  )
+  if(TWX_PUBLIC_TREE_GIT_RESULT EQUAL 0)
+    set(TWX_PUBLIC_TREE_GIT_AVAILABLE TRUE)
+  endif()
+endif()
+if(TWX_PUBLIC_TREE_GIT_AVAILABLE)
+  twx_run_public_tree_gate()
+  twx_run_public_tree_control(TWX_PUBLIC_TREE_CONTROL_RESULT
+    TWX_PUBLIC_TREE_CONTROL_OUTPUT)
+  if("${TWX_PUBLIC_TREE_CONTROL_RESULT}" STREQUAL "0")
+    message(FATAL_ERROR
+      "PUBLIC_TREE_CONTROL_FAIL: the gate accepted a tracked .planning path")
+  endif()
+  string(FIND "${TWX_PUBLIC_TREE_CONTROL_OUTPUT}"
+    "error: .planning/ is tracked by the public tree"
+    TWX_PUBLIC_TREE_CONTROL_POSITION)
+  if(TWX_PUBLIC_TREE_CONTROL_POSITION EQUAL -1)
+    message(FATAL_ERROR
+      "PUBLIC_TREE_CONTROL_FAIL: unexpected diagnostic: ${TWX_PUBLIC_TREE_CONTROL_OUTPUT}")
+  endif()
+  message(STATUS "PUBLIC_TREE_CONTROL_PASS: tracked .planning path rejected")
+else()
+  message(STATUS "SKIPPED: public-tree gate requires a git checkout")
+endif()
 
 set(TWX_GAME2048_WORK_DIR "${TWX_CHECK_ROOT}/game2048")
 set(TWX_GAME2048_REPORT "${TWX_GAME2048_WORK_DIR}/admission-report.cmake")
@@ -2719,6 +3043,10 @@ file(READ "${TWX_CORE_COMPILE_METADATA}" TWX_ALL_CORE_COMMANDS)
 if(TWX_ALL_CORE_COMMANDS MATCHES "SDL")
   message(FATAL_ERROR "PACKAGE_METADATA_LEAK: native core build acquired SDL")
 endif()
+if(TWX_ALL_CORE_COMMANDS MATCHES "CMakeFiles/twx_title_replay[.]dir")
+  message(FATAL_ERROR
+    "PACKAGE_METADATA_LEAK: native core build acquired the title replay harness")
+endif()
 if(NOT TWX_PUBLIC_CORE_COMPILE_LINES)
   message(FATAL_ERROR
     "QUALIFICATION_METADATA_UNAVAILABLE: public core compile command was not found")
@@ -2844,6 +3172,130 @@ if(NOT TWX_PROBE_FILES STREQUAL TWX_EXPECTED_PROBE_FILES)
   message(FATAL_ERROR
     "FIXTURE_INVENTORY_MISMATCH: generated probe inventory '${TWX_PROBE_FILES}' differs from '${TWX_EXPECTED_PROBE_FILES}'")
 endif()
+
+# Phase 45 SWEEP-03: the authored sweep is a canonical stage on a dedicated
+# driver build. The harness option is never set on the SDL-free core build, so
+# the core build keeps its source identity and stays harness-free (Pitfall 9).
+set(TWX_SWEEP_BUILD "${TWX_CHECK_ROOT}/sweep-driver")
+set(TWX_SWEEP_EXE
+  "${TWX_SWEEP_BUILD}/tests/titles/twx_title_replay${TWX_EXECUTABLE_SUFFIX}")
+set(TWX_SWEEP_RECIPE
+  "${TWX_SWEEP_BUILD}/bin/diagnostic_recipe${TWX_EXECUTABLE_SUFFIX}")
+set(TWX_SWEEP_FIXTURE_DIR "${TWX_CHECK_ROOT}/sweep-fixtures")
+set(TWX_SWEEP_WORK "${TWX_CHECK_ROOT}/sweep-work")
+set(TWX_SWEEP_REPORT "${TWX_CHECK_ROOT}/sweep-report.txt")
+set(TWX_SWEEP_CONTROLS_DIR "${TWX_CHECK_ROOT}/sweep-controls")
+# Measured from the first authored run on this host: the slowest authored
+# program took 0.69 s, so 10 s leaves a wide bound while a hung program still
+# fails the stage instead of hanging the check.
+set(TWX_SWEEP_TIMEOUT 10)
+
+twx_run_timed_stage("dedicated title replay driver configure"
+  "${CMAKE_COMMAND}" -S "${TWX_PROJECT_ROOT}" -B "${TWX_SWEEP_BUILD}"
+  -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
+  -DTWX_BUILD_TITLE_REPLAY_HARNESS=ON -DTWX_ENABLE_SDL3_HOST=OFF
+  "-DTWX_ENABLE_SANITIZERS=${TWX_ENABLE_SANITIZERS}")
+twx_run_timed_stage("dedicated title replay driver build"
+  "${CMAKE_COMMAND}" --build "${TWX_SWEEP_BUILD}" --config Release
+  --target twx_title_replay diagnostic_recipe --parallel)
+
+# The caller owns and pre-creates the fixture directory; the script authors the
+# authored roster into it only when it is empty.
+file(MAKE_DIRECTORY "${TWX_SWEEP_FIXTURE_DIR}")
+
+twx_run_marked_stage("authored compatibility sweep" SWEEP_PASSED --
+  "${CMAKE_COMMAND}"
+  "-DTWX_SWEEP_EXE=${TWX_SWEEP_EXE}"
+  "-DTWX_SWEEP_RECIPE=${TWX_SWEEP_RECIPE}"
+  "-DTWX_SWEEP_FIXTURE_DIR=${TWX_SWEEP_FIXTURE_DIR}"
+  "-DTWX_SWEEP_WORK=${TWX_SWEEP_WORK}"
+  "-DTWX_SWEEP_REPORT=${TWX_SWEEP_REPORT}"
+  -DTWX_SWEEP_MODE=authored
+  -DTWX_SWEEP_CALL_CAP=400
+  "-DTWX_SWEEP_TIMEOUT=${TWX_SWEEP_TIMEOUT}"
+  -DTWX_SWEEP_EXPECTED=strict
+  -P "${TWX_PROJECT_ROOT}/scripts/sweep.cmake")
+
+# The planted, zero, drop, expected, ratchet-drop, rise, refused-authored,
+# timeout, sentinel, nonzero-exit and invalid-receipt controls run as one
+# guarded parent invocation. The planted, rise and sentinel controls exit zero
+# with SWEEP_CONTROLS_PASSED; every other control exits nonzero, so a timeout
+# can never be read as a pass.
+file(MAKE_DIRECTORY "${TWX_SWEEP_CONTROLS_DIR}"
+  "${TWX_SWEEP_CONTROLS_DIR}/zero"
+  "${TWX_SWEEP_CONTROLS_DIR}/drop"
+  "${TWX_SWEEP_CONTROLS_DIR}/planted"
+  "${TWX_SWEEP_CONTROLS_DIR}/refused"
+  "${TWX_SWEEP_CONTROLS_DIR}/timeout")
+
+function(twx_author_sweep_control_fixture DIR GUEST)
+  # The optional third argument selects the image extension; it defaults to a26
+  # so the drop and timeout fixtures are unchanged. The planted control passes
+  # bin to prove a .bin-named image with a matching manifest is admitted with
+  # identity=digest and mapper_source=declared.
+  set(TWX_CONTROL_EXT "a26")
+  if(ARGC GREATER 2 AND NOT "${ARGV2}" STREQUAL "")
+    set(TWX_CONTROL_EXT "${ARGV2}")
+  endif()
+  execute_process(
+    COMMAND "${TWX_SWEEP_RECIPE}" "${DIR}/${GUEST}.${TWX_CONTROL_EXT}" "${GUEST}"
+    RESULT_VARIABLE TWX_CONTROL_RECIPE_RESULT
+    OUTPUT_VARIABLE TWX_CONTROL_RECIPE_OUTPUT
+    ERROR_VARIABLE TWX_CONTROL_RECIPE_ERROR
+    TIMEOUT 60
+  )
+  if(NOT "${TWX_CONTROL_RECIPE_RESULT}" STREQUAL "0")
+    message(FATAL_ERROR
+      "HARNESS_FAILURE: a sweep control fixture could not be generated")
+  endif()
+  file(SHA256 "${DIR}/${GUEST}.${TWX_CONTROL_EXT}" TWX_CONTROL_GUEST_SHA256)
+  file(SIZE "${DIR}/${GUEST}.${TWX_CONTROL_EXT}" TWX_CONTROL_GUEST_SIZE)
+  file(WRITE "${DIR}/${GUEST}.manifest"
+    "title=${GUEST}\n"
+    "mapper=unbanked-4k\n"
+    "image=${GUEST}.${TWX_CONTROL_EXT}\n"
+    "extent=${TWX_CONTROL_GUEST_SIZE}\n"
+    "sha256=${TWX_CONTROL_GUEST_SHA256}\n"
+    "chunk=228\n"
+    "call_cap=400\n")
+endfunction()
+
+# The planted control must land in exactly one fault group, so its directory
+# holds only the frame-stall guest. Drop and timeout each hold the frame-probe
+# guest; zero is an empty directory.
+twx_author_sweep_control_fixture(
+  "${TWX_SWEEP_CONTROLS_DIR}/planted" frame-stall bin)
+twx_author_sweep_control_fixture(
+  "${TWX_SWEEP_CONTROLS_DIR}/drop" frame-probe)
+twx_author_sweep_control_fixture(
+  "${TWX_SWEEP_CONTROLS_DIR}/timeout" frame-probe)
+
+# The refused-authored control holds one wrong-size image whose basename matches
+# a frozen authored row (frame-probe). With no manifest, extent inference
+# refuses it, so the driver writes class=refused fault=refused:extent while
+# still carrying the row's expected class and fault. The rank comparison must
+# report a drop (or an equal-rank mismatch), never a harness invalid-receipt
+# failure.
+string(REPEAT "A" 100 TWX_SWEEP_REFUSED_BYTES)
+file(WRITE "${TWX_SWEEP_CONTROLS_DIR}/refused/frame-probe.a26"
+  "${TWX_SWEEP_REFUSED_BYTES}")
+
+twx_run_marked_stage("compatibility sweep controls" SWEEP_CONTROLS_PASSED --
+  "${CMAKE_COMMAND}"
+  "-DTWX_SWEEP_EXE=${TWX_SWEEP_EXE}"
+  "-DTWX_SWEEP_FIXTURE_DIR=${TWX_SWEEP_FIXTURE_DIR}"
+  "-DTWX_SWEEP_WORK=${TWX_SWEEP_CONTROLS_DIR}/work"
+  "-DTWX_SWEEP_REPORT=${TWX_SWEEP_CONTROLS_DIR}/report.txt"
+  -DTWX_SWEEP_MODE=authored
+  -DTWX_SWEEP_EXPECTED=strict
+  -DTWX_SWEEP_CONTROL=planted
+  -DTWX_SWEEP_CONTROL_DEPTH=0
+  "-DTWX_SWEEP_ZERO_FIXTURE_DIR=${TWX_SWEEP_CONTROLS_DIR}/zero"
+  "-DTWX_SWEEP_DROP_FIXTURE_DIR=${TWX_SWEEP_CONTROLS_DIR}/drop"
+  "-DTWX_SWEEP_PLANTED_FIXTURE_DIR=${TWX_SWEEP_CONTROLS_DIR}/planted"
+  "-DTWX_SWEEP_REFUSED_FIXTURE_DIR=${TWX_SWEEP_CONTROLS_DIR}/refused"
+  "-DTWX_SWEEP_TIMEOUT_FIXTURE_DIR=${TWX_SWEEP_CONTROLS_DIR}/timeout"
+  -P "${TWX_PROJECT_ROOT}/scripts/sweep.cmake")
 
 set(ENV{TWX_DIAGNOSTIC_PROBE_DIR} "${TWX_PROBE_FIXTURE_DIR}")
 twx_check_ctest_inventory("${TWX_CORE_BUILD}" core ${TWX_REQUIRED_CORE_TESTS})

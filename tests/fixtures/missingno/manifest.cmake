@@ -37,7 +37,7 @@ set(TWX_MISSINGNO_DASM_MACRO_HEADER_SHA256 "5b7a37c225a97e57075d4b4e8e88c2299680
 set(TWX_MISSINGNO_BUILD_FLAGS "-f3 -DNO_ILLEGAL_OPCODES -DTIA_BASE_READ_ADDRESS=$30")
 set(TWX_MISSINGNO_BUILD_NOTE "NTSC only; extract machines/atari2600 headers from the pinned DASM archive; assemble with the documented TIA read-register base $30; assemble twice and require byte-identical 4096-byte output")
 
-# Exact selected file set: 5 shared includes and 14 RAM-verdict self-tests.
+# Exact selected file set: 5 shared includes and 17 RAM-verdict self-tests.
 set(TWX_MISSINGNO_SELECTED
   "include/frame.asm"
   "include/hexfont.asm"
@@ -49,10 +49,13 @@ set(TWX_MISSINGNO_SELECTED
   "roms/collision/latches.asm"
   "roms/collision/onset-sweep.asm"
   "roms/collision/per-pixel.asm"
+  "roms/tia-render/missile-copies.asm"
+  "roms/tia-render/missile-reset-lock.asm"
   "roms/tia-render/player-reflect.asm"
   "roms/tia-render/playfield-reflect.asm"
   "roms/tia-render/players.asm"
   "roms/tia-render/positioning.asm"
+  "roms/tia-render/vertical-delay.asm"
   "roms/tia-timing/hmove-apply.asm"
   "roms/tia-timing/hmove-line-aligned.asm"
   "roms/tia-timing/hmove-walk.asm"
@@ -82,6 +85,10 @@ set(TWX_MISSINGNO_SHA256_roms_collision_onset_sweep_asm "63323b335fb5a844e102973
 set(TWX_MISSINGNO_SIZE_roms_collision_per_pixel_asm 5480)
 set(TWX_MISSINGNO_SHA256_roms_collision_per_pixel_asm "8857f8ab7ee486467bb5541b8b0000f2a9fc1efd70e27aedba618c9097662074")
 
+set(TWX_MISSINGNO_SIZE_roms_tia_render_missile_copies_asm 9254)
+set(TWX_MISSINGNO_SHA256_roms_tia_render_missile_copies_asm "3ff8e739a6c7fe893908281102dacf5803e0d55b719c54b7febbcd49dd12c7df")
+set(TWX_MISSINGNO_SIZE_roms_tia_render_missile_reset_lock_asm 6132)
+set(TWX_MISSINGNO_SHA256_roms_tia_render_missile_reset_lock_asm "79a205837f34ab7f78e11a67f2cd962edacee37bbd2226f9b7246873ba6f2dc1")
 set(TWX_MISSINGNO_SIZE_roms_tia_render_player_reflect_asm 5665)
 set(TWX_MISSINGNO_SHA256_roms_tia_render_player_reflect_asm "76a0202b3830f5695a1e7df219ea671b14064854a47090b243be228c9823fd48")
 set(TWX_MISSINGNO_SIZE_roms_tia_render_playfield_reflect_asm 3974)
@@ -90,6 +97,8 @@ set(TWX_MISSINGNO_SIZE_roms_tia_render_players_asm 4911)
 set(TWX_MISSINGNO_SHA256_roms_tia_render_players_asm "6c84c0af96347f3925e17c743f736d42b50d9524aa7967ec26d3c0a878784773")
 set(TWX_MISSINGNO_SIZE_roms_tia_render_positioning_asm 5188)
 set(TWX_MISSINGNO_SHA256_roms_tia_render_positioning_asm "228d95d03000f69a219c6ad668e64e7f2a62b57b2223ba8a866764d3caf425b9")
+set(TWX_MISSINGNO_SIZE_roms_tia_render_vertical_delay_asm 5661)
+set(TWX_MISSINGNO_SHA256_roms_tia_render_vertical_delay_asm "9b9ac424c1cf5143df22f134befb1d9fa37244cf427f27b99e60dfd6682e855d")
 
 set(TWX_MISSINGNO_SIZE_roms_tia_timing_hmove_apply_asm 5106)
 set(TWX_MISSINGNO_SHA256_roms_tia_timing_hmove_apply_asm "3c3b8508fe030d62a4a269669a14f0ffaf786a88bb54c4e3a00eba1f1dd8b5e7")
@@ -111,10 +120,13 @@ set(TWX_MISSINGNO_IMAGE_SHA256_roms_collision_hmove_edge_asm "5c60041769b6165372
 set(TWX_MISSINGNO_IMAGE_SHA256_roms_collision_latches_asm "87e56df75af2341a410e47ede3bf22b02d7612f110033532de49369c5a1b2bc4")
 set(TWX_MISSINGNO_IMAGE_SHA256_roms_collision_onset_sweep_asm "3ab9afb32b7c8c7cd1d098bc11d62020a1f8fe9a2470504c18fb67dcc7a983fd")
 set(TWX_MISSINGNO_IMAGE_SHA256_roms_collision_per_pixel_asm "c1abf726c11eee8abe87079ac16cafe7ac1073b29f0ec3a86f9fa8672267edab")
+set(TWX_MISSINGNO_IMAGE_SHA256_roms_tia_render_missile_copies_asm "a9c5feb5830572c9e6c58b5dad6f5199e14a7a003784956ad0344226f2e48256")
+set(TWX_MISSINGNO_IMAGE_SHA256_roms_tia_render_missile_reset_lock_asm "1318b81d7bf14ef4802a5d578e10f52b7ed5592f376d62e6efb3eb9f275a1b95")
 set(TWX_MISSINGNO_IMAGE_SHA256_roms_tia_render_player_reflect_asm "8aef0cda53f717a5efa329a435db151ca4fba6d4b91241849db17aa3a5e0c6c9")
 set(TWX_MISSINGNO_IMAGE_SHA256_roms_tia_render_playfield_reflect_asm "bc4a6dca717dcd8fd42c436738c89d3bb211244106f1a8fd555e3358d808c069")
 set(TWX_MISSINGNO_IMAGE_SHA256_roms_tia_render_players_asm "204a4046975450b1e2496f714fb224d5bb395941e297f936dfec13a8b3988d01")
 set(TWX_MISSINGNO_IMAGE_SHA256_roms_tia_render_positioning_asm "a2c6189b6b8131f2c76743893f566f06910bcbbed8a1eabd2bb83011a6af593b")
+set(TWX_MISSINGNO_IMAGE_SHA256_roms_tia_render_vertical_delay_asm "8a5afecb2f01467c4e872a74ac7bb62ed4d38d396d1b458ff61fd740e685df80")
 set(TWX_MISSINGNO_IMAGE_SHA256_roms_tia_timing_hmove_apply_asm "a1a4aab14e5923a4d02ce4e7f7ea1d765701cf9ec340108f701a619ccb5750c4")
 set(TWX_MISSINGNO_IMAGE_SHA256_roms_tia_timing_hmove_line_aligned_asm "fec81975fdb5a6e6e3f09dc28688e0f3eb231bdd61726612ddb891f50e8e4604")
 set(TWX_MISSINGNO_IMAGE_SHA256_roms_tia_timing_hmove_walk_asm "8b24780a38dd55b049c6672115f65cd431e46ee9d3785d3a71066174e7c2f771")

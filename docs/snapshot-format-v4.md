@@ -73,7 +73,7 @@ observable through a subsequent format-4 encode.
 | Field | Format 1 (372) | Format 2 (374) | Format 3 (386) |
 | --- | --- | --- | --- |
 | Player new graphics | Diagnostic: `0`; Color: GRP (`$1B`/`$1C`) | Diagnostic: `0`; Color: GRP | Diagnostic: `0`; Color: GRP |
-| Player old graphics | Diagnostic: `0`; Color: delayed byte when VDEL selects old, else GRP | stored latch (bytes 372/373) | stored latch |
+| Player old graphics | Diagnostic: `0`; Color: the captured delayed byte | stored latch (bytes 372/373) | stored latch |
 | Ball new/old enable | ENABL (`$1F`) | ENABL | ENABL |
 | Collision mask | `0` (all clear) | `0` (all clear) | `0` (all clear) |
 | Comb length | `68` | `68` | `68` |

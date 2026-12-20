@@ -143,7 +143,7 @@ is this project's and is not legal advice.
 
 A target-directory `.asm` is a screenshot test if and only if a same-stem
 `_<region>.png` exists in the pinned tree; otherwise it is a RAM self-test. Only
-RAM-verdict self-tests are selected. The committed set holds 14 selected
+RAM-verdict self-tests are selected. The committed set holds 17 selected
 self-tests and 5 shared includes; the 26 screenshot-only files and every
 `_pal_capture.png` real-console capture are never committed, never used as an
 oracle and never read by the verifier. Screenshots are never used.
@@ -188,10 +188,14 @@ cited documented order and measurements, not from emulator output, and each
 correction refreshed the pinned digests rather than loosening the gate.
 
 External coverage is partial. The missingno self-tests cover player reflection,
-HMOVE sign and positioning, and selected collision cases. They do not cover the
-VDELBL cross-load, the full PF1/PF2 bit order, priority/score composition,
-mid-line writes or the early-HMOVE comb; those remain documented model or policy
-claims. The SingleStepTests 65x02 vectors cover CPU behavior only and cannot
+HMOVE sign and positioning, selected collision cases, and (after Phase 47) the
+P0 new/old cross-load (a GRP1 write loads P0 old) and the P0 pixel-time VDELP0
+select; P1's latches participate only as the cross-load source and are not
+displayed. After Phase 48 they also cover missile NUSIZ copies, the NUSIZ
+D5:D4 missile width, and the RESMP hide/lock with the 1-to-0 release at
+player-first-pixel +4/+6/+10. They do not cover the VDELBL cross-load, the full PF1/PF2 bit order, priority/score
+composition, mid-line writes or the early-HMOVE comb; those remain documented
+model or policy claims. The SingleStepTests 65x02 vectors cover CPU behavior only and cannot
 exercise TIA, RIOT or cartridge side effects. No claim here is original-hardware
 proof, and no commercial-title compatibility is claimed.
 

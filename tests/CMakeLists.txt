@@ -758,6 +758,34 @@ add_test(NAME title_silent_loop_classifier
   COMMAND title_silent_loop_classifier)
 set_tests_properties(title_silent_loop_classifier PROPERTIES TIMEOUT 10)
 
+# Phase 45 SWEEP-02 ladder classifier lane. It links twx_title_core for the PC
+# ring and compiles the pure ladder classifier beside the capture reduction.
+add_executable(title_sweep_classifier
+  machine/test_sweep_classifier.c
+  titles/sweep_classify.c
+  titles/sweep_capture.c
+  titles/replay_capture.c
+)
+set_target_properties(title_sweep_classifier PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO
+)
+target_include_directories(title_sweep_classifier PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+  "${CMAKE_CURRENT_SOURCE_DIR}/titles"
+  "${PROJECT_SOURCE_DIR}/src"
+  "${PROJECT_SOURCE_DIR}/include"
+)
+target_compile_definitions(title_sweep_classifier PRIVATE
+  TWX_ENABLE_PC_TRACE=1
+)
+target_link_libraries(title_sweep_classifier PRIVATE twx_title_core)
+twx_enable_test_sanitizers(title_sweep_classifier)
+add_test(NAME title_sweep_classifier
+  COMMAND title_sweep_classifier)
+set_tests_properties(title_sweep_classifier PROPERTIES TIMEOUT 10)
+
 # Phase 41 bounded replay-manifest lane. The reader is portable C and links the
 # production core only for twx_sha256; the private replay driver is a separate
 # opt-in target that is never a CTest lane.
@@ -807,6 +835,28 @@ add_test(NAME api_lifecycle_refusal_wrong_expectation
   COMMAND api_lifecycle_refusal --wrong-expectation
 )
 set_tests_properties(api_lifecycle_refusal_wrong_expectation PROPERTIES
+  TIMEOUT 10
+  PASS_REGULAR_EXPRESSION "ORACLE_MISMATCH"
+)
+
+add_executable(malformed_inputs machine/test_malformed_inputs.c)
+set_target_properties(malformed_inputs PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO
+)
+target_link_libraries(malformed_inputs PRIVATE twx_test_core)
+target_compile_definitions(malformed_inputs PRIVATE TWX_TEST_TRACE=1)
+twx_enable_test_sanitizers(malformed_inputs)
+add_test(NAME malformed_inputs COMMAND malformed_inputs)
+set_tests_properties(malformed_inputs PROPERTIES
+  TIMEOUT 10
+  PASS_REGULAR_EXPRESSION "MALFORMED_INPUTS_PASS"
+)
+add_test(NAME malformed_inputs_wrong_expectation
+  COMMAND malformed_inputs --wrong-expectation
+)
+set_tests_properties(malformed_inputs_wrong_expectation PROPERTIES
   TIMEOUT 10
   PASS_REGULAR_EXPRESSION "ORACLE_MISMATCH"
 )
@@ -1411,14 +1461,14 @@ add_test(NAME missingno_admission
 set_tests_properties(missingno_admission PROPERTIES
   TIMEOUT 180
   FIXTURES_SETUP twx_missingno_admitted
-  PASS_REGULAR_EXPRESSION "MISSINGNO_ADMISSION_OK tests=14 selected=14([^0-9]|$)")
+  PASS_REGULAR_EXPRESSION "MISSINGNO_ADMISSION_OK tests=17 selected=17([^0-9]|$)")
 
 add_test(NAME missingno_selftest COMMAND missingno_selftest)
 set_tests_properties(missingno_selftest PROPERTIES
   TIMEOUT 180
   FIXTURES_REQUIRED twx_missingno_admitted
   ENVIRONMENT "TWX_MISSINGNO_MANIFEST=${TWX_MISSINGNO_RUNTIME_MANIFEST}"
-  PASS_REGULAR_EXPRESSION "MISSINGNO_SELFTEST_PASS tests=14 selected=14([^0-9]|$)")
+  PASS_REGULAR_EXPRESSION "MISSINGNO_SELFTEST_PASS tests=17 selected=17([^0-9]|$)")
 
 add_test(NAME missingno_manifest_verify
   COMMAND "${CMAKE_COMMAND}"
@@ -1429,7 +1479,7 @@ add_test(NAME missingno_manifest_verify
 set_tests_properties(missingno_manifest_verify PROPERTIES
   TIMEOUT 60
   FIXTURES_SETUP twx_missingno_manifest_verified
-  PASS_REGULAR_EXPRESSION "MISSINGNO_VERIFY_SUBSET_OK files=19([^0-9]|$)")
+  PASS_REGULAR_EXPRESSION "MISSINGNO_VERIFY_SUBSET_OK files=22([^0-9]|$)")
 
 set(TWX_MISSINGNO_CONTROL_ROOT
   "${CMAKE_CURRENT_BINARY_DIR}/missingno-controls")

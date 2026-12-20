@@ -264,11 +264,11 @@ oracles.
 | Signal group | Selected behavior |
 |---|---|
 | Playfield | PF0 uses D4 first, PF1 D7 first, and PF2 D0 first. Each bit selects a four-color-clock cell; 20 bits form each half-line. CTRLPF selects repeated or reflected right-half order. Playfield color and color rewrites take effect at the current beam position. |
-| Players | GRP0/GRP1 and ENABL are read live per pixel through new/old latches; the display reads the old latch. A GRP0 write sets the P0 new latch and, when VDELP0 is clear, the P0 old latch, and copies P1 new to P1 old when VDELP1 is set. A GRP1 write is symmetric, also copying the ball new enable to the ball old enable when VDELBL is set. An ENABL write sets the ball new enable and, when VDELBL is clear, the ball old enable. NUSIZ D2:D0 selects all eight modes: one copy; two close at +16; two medium at +32; three close at +16/+32; two wide at +64; double width (eight data bits over 16 clocks); three medium at +32/+64; quad width (eight data bits over 32 clocks). REFP D3 reverses the serialized bit order: D0 first when set, D7 first otherwise. Missiles use NUSIZ D5:D4 for widths 1/2/4/8 and ignore NUSIZ copy scaling; the ball uses CTRLPF D5:D4 for widths 1/2/4/8. Legal mid-line writes change only the clocks not yet drawn. |
+| Players | GRP0/GRP1 and ENABL are read live per pixel through new/old latches; the VDEL bit selects the new latch when clear and the old latch when set at pixel generation, so the pixel-time select is the corrected rule. A GRP0 write writes only the P0 new latch and unconditionally cross-loads P1 new into P1 old. A GRP1 write writes only the P1 new latch and unconditionally cross-loads P0 new into P0 old and the ball new enable into the ball old enable. An ENABL write writes only the ball new latch. NUSIZ D2:D0 selects all eight modes: one copy; two close at +16; two medium at +32; three close at +16/+32; two wide at +64; double width (eight data bits over 16 clocks); three medium at +32/+64; quad width (eight data bits over 32 clocks). REFP D3 reverses the serialized bit order: D0 first when set, D7 first otherwise. Missiles use the same NUSIZ D2:D0 copy decode as the player; modes 5 and 7 are one unstretched copy, and width comes from NUSIZ D5:D4 (1/2/4/8) in every mode; the ball uses CTRLPF D5:D4 for widths 1/2/4/8. Legal mid-line writes change only the clocks not yet drawn. |
 | Position and reset | Each object runs the documented 40-count counter at four color clocks per count, with a quarter phase, a phase replant on RESP/RESM/RESBL, a pause through HBLANK, and a 159→0 wrap. A visible player-1x reset starts at W+5, player 2x/4x at W+6, and missile/ball at W+4; blank-armed resets start at `blank_end`+3 (player) and `blank_end`+2 (missile/ball), where `blank_end` is 68 normally and 76 on a combed line. The normal-line W=69 player-1x first pixel at x=7 is pinned as a measured exception, not a formula. These are explicit model timings, not measured silicon delays for every case. |
 | Motion | An early-HMOVE comb extends HBLANK from 68 to 76 clocks and blanks playfield x 0–7. HMOVE reads the signed HMxx high nibbles (0–7 left, 8–15 right) and applies v = HMxx+8 pulses on the c ≡ 1 (mod 4) grid from the first c ≥ W+7; the early net displacement is Δx = −HMxx. A late k=74 write has no comb and moves Δx = −(HMxx+8); k=75 and k=76 writes defer the latch to an early HMOVE on the next line. HMCLR zeroes the five HMxx registers but leaves a deferred more-motion latch intact. The late-HMOVE staircase and comb set/clear clocks are policy, not hardware. |
 | Priority | The selected overlap order in normal mode is P0/M0 over P1/M1 over BL/PF over BK. PFP (CTRLPF D2) puts PF/BL over P0/M0 over P1/M1. Score mode (CTRLPF D1) colors the left playfield half from COLUP0 and the right half from COLUP1, with left tier order P0/M0 over PF/BL over P1/M1 and right tier order P1/M1 over PF/BL over P0/M0. Each missile shares its player's color and tier, and the ball shares the playfield tier. The old M1-over-M0 and P1-over-M0 draw-order inversion is retired. The raw color code is the winning object's register value shifted right by one; register bit 0 is discarded. The score-mode ball-versus-playfield order within the PF/BL tier is policy and is pinned by the ball-versus-PF case; `score-half-swap` pins only the per-half COLUP0/COLUP1 colors. |
-| Collisions | Fifteen latches (P0-P1, P0-M0, P0-M1, P0-BL, P0-PF, P1-M0, P1-M1, P1-BL, P1-PF, M0-M1, M0-BL, M0-PF, M1-BL, M1-PF, BL-PF) are presented through the eight CX registers with the documented D7/D6 assignments. They are sampled once per color clock from the same emit predicates as composition, gated by VBLANK D1 and all HBLANK (68 normal, 76 combed), and persist until CXCLR or a restart. CXCLR clears all 15 collision latches; a register read never clears. RESMP-hidden missiles and comb-swallowed dots emit nothing and therefore collide with nothing. RESMP lock-on repositioning is not modeled in v0.6; only the documented hiding (no emission and no collision) is implemented. The all-clear power-on and reset latch state is policy. |
+| Collisions | Fifteen latches (P0-P1, P0-M0, P0-M1, P0-BL, P0-PF, P1-M0, P1-M1, P1-BL, P1-PF, M0-M1, M0-BL, M0-PF, M1-BL, M1-PF, BL-PF) are presented through the eight CX registers with the documented D7/D6 assignments. They are sampled once per color clock from the same emit predicates as composition, gated by VBLANK D1 and all HBLANK (68 normal, 76 combed), and persist until CXCLR or a restart. CXCLR clears all 15 collision latches; a register read never clears. RESMP-hidden missiles and comb-swallowed dots emit nothing and therefore collide with nothing. RESMP set hides and locks the missile to its player with no emission and no collision; on the 1-to-0 release the missile appears at the player's first pixel +4 (1x), +6 (2x) or +10 (4x). The all-clear power-on and reset latch state is policy. |
 
 The model exercises P0/P1/playfield overlap, the normal, PFP and score
 priority tiers, the per-half COLUP0/COLUP1 score colors, all fifteen collision
@@ -278,9 +278,10 @@ and scale table, REFP reflection, missile and ball widths, the four-phase object
 counter with its HBLANK pause and 159→0 wrap, the measured RESP/RESM/RESBL
 reset offsets, and the early/late/deferred HMOVE comb, signed HMxx
 displacement and HMCLR, plus visible-counter wrap, capture-independent
-motion, and reset/replacement clearing. Formats 1-3
-restore deterministically seed the new/old latches from the stored latch, GRP
-and ENABL; the new latch state is not serialized until format 4 in Phase 23.
+motion, and reset/replacement clearing. Format 1
+restore deterministically seeds the new latch from GRP and the old latch from
+the captured delayed byte unconditionally (Phase 47); formats 2-4 use the stored
+latch. The new latch state is not serialized until format 4 in Phase 23.
 The numeric RESP latency, early HBLANK reset phase, motion stepping,
 the score-mode ball-versus-playfield order and the all-clear power-on collision
 state are model policies. The collision-read `$FF` fallback is likewise a
@@ -288,8 +289,7 @@ policy for unmodeled registers. The late-HMOVE staircase
 and the comb set/clear clocks are labeled policy, not hardware, and
 visible-line HMOVE distortion is outside this model. HMOVE border behavior and
 silicon propagation or serial-restrobe quirks are likewise unmodeled.
-RESMP lock-on repositioning, full-frame images, and other TIA revisions are
-not modeled. Missile and ball pixel rendering,
+Full-frame images and other TIA revisions are not modeled. Missile and ball pixel rendering,
 priority tiers, collisions, and the CTRLPF score/priority overrides are
 implemented and pinned by the per-clock compositor lane. The compositor oracle
 hashes and exact guest rights/provenance
@@ -308,16 +308,17 @@ writes or the early-HMOVE comb because those upstream tests are screenshot-only;
 those claims rest on the frozen model, compositor and Beacon Relay lanes. The
 remaining model limits are collected here:
 
-- The model does not implement missile copy scaling; NUSIZ D5:D4 controls width
-  only.
-- RESMP release repositioning is not modeled; only the documented hiding (no
-  emission and no collision) is implemented.
 - Sub-cycle and two-arm reset landing are not modeled.
 - The model does not implement serial-restrobe or serialiser merge delivery.
 - The model does not model visible-line HMOVE distortion.
 - RSYNC is not implemented.
 - Collision gating is HBLANK-only: VBLANK D1 plus the whole 68- or 76-clock
   blank, not VBLANK alone.
+
+The RESMP release offsets are a recorded source disagreement rather than a
+model limit: the console-measured missingno case and the dbhq TIA facts sheet
+give +4 (1x), +6 (2x) and +10 (4x), while 2k6 specifications give +3 at 1x. The
+model follows the measured +4, and the disagreement is recorded, not tuned.
 
 ### Frozen TIA object model policy
 
@@ -393,6 +394,17 @@ documented exception and retains D7. The model exposes only timer flag D7 in
 TIMINT; D6 and IRQ/PA7 edge qualification are not exercised. These source
 derived R6532 rules are exercised through a normally booted guest, not claimed
 as a physical-console measurement.
+
+### Power-on and reset policy
+
+The R6532 RES clears the four I/O registers and disables the timer interrupt,
+but the interval timer is not one of those registers and free-runs; the device
+does not specify the reset value. The model chooses a deterministic power-on
+state: INTIM reads `$FF`, the prescale is divide-by-64, the phase is 1, and the
+timer runs. This deterministic power-on state is a model policy, not a claimed hardware value.
+Any TIM1T/TIM8T/TIM64T/T1024T write overrides it exactly as the write path
+specifies. The choice is recorded so a snapshot taken before any timer write is
+deterministic and round-trips through the unchanged 561-byte wire.
 
 The timer guest records five-byte observations in public RIOT RAM offsets
 `$00–$04` (divide-by-1), `$05–$09` (divide-by-8), `$0A–$0E`
@@ -519,6 +531,22 @@ valid guest-time/output prefix. Undocumented opcodes remain unclaimed. The `cpu_
 exercises all six source-used branch conditions. BVC and BVS remain supported
 by the same relative-branch family, but are not among the admitted image's 57
 pairs.
+
+### Unmodeled TIA reads: evidenced limit and next-milestone candidate
+
+The model returns `$FF` for unmodeled TIA reads. The real 2600 data bus is open
+or floating at such a read, so the value is undefined and depends on prior bus
+activity; there is no single hardware-correct constant to return. A test-only
+probe that returned `$00` changed one private program's outcome from a
+presentation refusal after frame boundaries were observed to the call cap. That
+`$00` result is not hardware-faithful, and adopting it would be a title-specific
+tune, so the policy stays `$FF` in v0.10.
+
+The next-milestone candidate is a documented open-bus model: the returned value
+as a function of the last driven bus value, with its own authored controls. No
+board or profile gap exists: no member of the diagnosed group requires a new cartridge board or television profile.
+The unmodeled read policy is an evidenced limit, not a board or profile gap.
+This record carries counts and classes only.
 
 ## Banked cartridge hotspot access semantics
 

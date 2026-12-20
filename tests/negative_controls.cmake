@@ -138,6 +138,7 @@ twx_expect_gate_control(filtered-required INVENTORY_NOT_RUN "")
 twx_expect_gate_control(zero-result INVENTORY_NOT_RUN "")
 twx_expect_gate_control(crash-failure HARNESS_CRASH "")
 twx_expect_gate_control(harness-failure HARNESS_FAILURE HARNESS_TIMEOUT)
+twx_expect_gate_control(inventory-count INVENTORY_COUNT_MISMATCH "")
 
 string(RANDOM LENGTH 16 ALPHABET 0123456789abcdef TWX_TRAVERSAL_TOKEN)
 set(TWX_TRAVERSAL_ROOT

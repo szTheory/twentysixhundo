@@ -23,10 +23,10 @@ RAM-verdict self-tests are selected. Screenshot PNGs are never committed, never
 used as an oracle and never read by the verifier. The same rule excludes every
 `_pal_capture.png` real-console capture.
 
-Selected RAM-verdict self-tests (14):
+Selected RAM-verdict self-tests (17):
 
-- `roms/tia-render/`: `player-reflect`, `playfield-reflect`, `players`,
-  `positioning`
+- `roms/tia-render/`: `missile-copies`, `missile-reset-lock`, `player-reflect`,
+  `playfield-reflect`, `players`, `positioning`, `vertical-delay`
 - `roms/tia-timing/`: `hmove-apply`, `hmove-walk`, `hmove-line-aligned`,
   `wsync`, `wsync-line-end`
 - `roms/collision/`: `all-pairs`, `latches`, `per-pixel`, `onset-sweep`,
@@ -60,14 +60,12 @@ the frozen model, compositor and authored-route lanes.
 ## RAM self-tests not selected
 
 The remaining RAM self-tests in the three directories are excluded for named
-model limits, not for test defects. Phase 24 adds no emulator behavior.
+model limits, not for test defects. Phase 24 adds no
+emulator behavior.
 
 | Upstream test(s) | Reason |
 |---|---|
 | `tia-render/nusiz`, `tia-render/playfield`, `tia-render/missiles-ball` | These probe-based profiles are measured from the hardware RESP/RESM first-pixel latency, which the model freezes as its own `RESP first pixel` policy. The model's probe lands a few color clocks earlier, so the 16-step profiles rotate at the boundaries even though the rendered objects match the documented decode. |
-| `tia-render/vertical-delay` | The upstream test relies on the hardware's unconditional GRP new-to-old cross-load. The frozen model gates that copy on the opposite VDEL flag (`docs/hardware-timing.md`, `Players`), so a VDELP0 flip after a same-player write shows the last written latch rather than the value latched by the last GRP1 write. This is a documented model behavior difference, not a tuned expectation. |
-| `tia-render/missile-copies` | Missile copy scaling is not modeled; NUSIZ D5:D4 selects width only. |
-| `tia-render/missile-reset-lock` | RESMP lock-on release repositioning is not modeled. |
 | `collision/blank-gating` | The model gates all collisions through HBLANK, not VBLANK alone. |
 | `tia-timing/reset-same-line`, `collision/blanked-reset`, `collision/reset-phase`, `collision/copy-adjacency`, `collision/latency-swallow` | Sub-cycle reset re-phasing and the later-of-two-arms landing rule are not modeled. |
 | `tia-timing/resp-restrobe` | Serial restrobe and copy-in-flight delivery are not modeled. |
@@ -157,7 +155,7 @@ network access. The failure codes are `MISSINGNO_MANIFEST_INVALID`,
 `MISSINGNO_MANIFEST_EXTRA`, `MISSINGNO_LICENSE_ALTERED`,
 `MISSINGNO_NOTICE_MISSING`, `MISSINGNO_NOTICE_PRIVATE` and
 `MISSINGNO_SCREENSHOT_REJECTED`. A clean tree
-prints `MISSINGNO_VERIFY_SUBSET_OK files=19`.
+prints `MISSINGNO_VERIFY_SUBSET_OK files=22`.
 
 ## Update burden
 

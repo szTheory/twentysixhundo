@@ -207,6 +207,10 @@ distinct from machine timing.
 ## Limits
 
 The presented RGB is a deterministic project-authored conversion. It is not a measured composite or CRT color. The palette is not a claim about analog
-signal levels, phosphor response or a specific console revision. No PAL
-profile exists; only the selected NTSC profile is offered. No PAL profile is
-advertised by any host or adapter.
+signal levels, phosphor response or a specific console revision. Only the NTSC
+television standard is offered. No PAL profile exists and no SECAM profile
+exists; no host or adapter advertises a PAL or SECAM region, so this is a
+documented non-goal rather than a compatibility claim. Reopen a PAL or SECAM
+profile only when all four conditions exist: a permitted PAL workload; a
+reviewed primary-source timing, color and palette derivation; an audio-resampler and snapshot-format decision; and a project-authored PAL diagnostic.
+No PAL profile is advertised by any host or adapter.

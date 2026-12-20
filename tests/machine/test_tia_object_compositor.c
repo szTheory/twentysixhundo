@@ -59,6 +59,8 @@ static int family_selected(uint8_t family)
     case TWX_TIA_FAMILY_HMOVE:
     case TWX_TIA_FAMILY_PRIORITY:
     case TWX_TIA_FAMILY_COLLISION:
+    case TWX_TIA_FAMILY_MISSILE_COPY:
+    case TWX_TIA_FAMILY_RESMP:
         return 1;
     default:
         return 0;
@@ -88,6 +90,10 @@ static const char *family_name(uint8_t family)
         return "priority";
     case TWX_TIA_FAMILY_COLLISION:
         return "collision";
+    case TWX_TIA_FAMILY_MISSILE_COPY:
+        return "missile_copy";
+    case TWX_TIA_FAMILY_RESMP:
+        return "resmp";
     default:
         return "unknown";
     }
@@ -99,12 +105,14 @@ static const unsigned twx_lane_family_minimum[TWX_TIA_FAMILY_COUNT] = {
     [TWX_TIA_FAMILY_MISSILE_WIDTH] = 4u,
     [TWX_TIA_FAMILY_BALL_WIDTH] = 4u,
     [TWX_TIA_FAMILY_REFP] = 4u,
-    [TWX_TIA_FAMILY_VDEL] = 8u,
+    [TWX_TIA_FAMILY_VDEL] = 13u,
     [TWX_TIA_FAMILY_COUNTER] = 5u,
     [TWX_TIA_FAMILY_RESET] = 9u,
     [TWX_TIA_FAMILY_HMOVE] = 10u,
     [TWX_TIA_FAMILY_PRIORITY] = 4u,
-    [TWX_TIA_FAMILY_COLLISION] = 15u
+    [TWX_TIA_FAMILY_COLLISION] = 15u,
+    [TWX_TIA_FAMILY_MISSILE_COPY] = 8u,
+    [TWX_TIA_FAMILY_RESMP] = 6u
 };
 
 /* Save and invert the five object counter phases. A $2A write applies the
@@ -535,7 +543,7 @@ int main(int argc, char **argv)
         "TIA_OBJECT_COMPOSITOR_PASS: scenarios=%u clocks=%u "
         "counter=%u reset=%u hmove=%u "
         "nusiz=%u missile_widths=%u ball_widths=%u refp=%u vdel=%u "
-        "priority=%u collision=%u\n",
+        "priority=%u collision=%u missile_copies=%u resmp=%u\n",
         result.scenarios, result.clocks,
         result.family_counts[TWX_TIA_FAMILY_COUNTER],
         result.family_counts[TWX_TIA_FAMILY_RESET],
@@ -546,6 +554,8 @@ int main(int argc, char **argv)
         result.family_counts[TWX_TIA_FAMILY_REFP],
         result.family_counts[TWX_TIA_FAMILY_VDEL],
         result.family_counts[TWX_TIA_FAMILY_PRIORITY],
-        result.family_counts[TWX_TIA_FAMILY_COLLISION]);
+        result.family_counts[TWX_TIA_FAMILY_COLLISION],
+        result.family_counts[TWX_TIA_FAMILY_MISSILE_COPY],
+        result.family_counts[TWX_TIA_FAMILY_RESMP]);
     return EXIT_SUCCESS;
 }

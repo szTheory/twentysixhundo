@@ -137,6 +137,8 @@ set(TWX_REQUIRED_TESTS
   "tia_object_compositor_controls|core"
   "api_lifecycle_refusal|core"
   "api_lifecycle_refusal_wrong_expectation|core"
+  "malformed_inputs|core"
+  "malformed_inputs_wrong_expectation|core"
   "exact_budget_capture|core"
   "exact_budget_capture_wrong_result|core"
   "output_refusal|core"
@@ -305,6 +307,7 @@ set(TWX_REQUIRED_TESTS
   "libretro_include_guard_baseline_missing_file|core"
   "title_pc_trace|core"
   "title_silent_loop_classifier|core"
+  "title_sweep_classifier|core"
   "title_replay_manifest|core"
 )
 
@@ -516,6 +519,10 @@ set(TWX_REQUIRED_LIBRETRO_TESTS
   libretro_release_workflow_missing_concurrency
   libretro_release_workflow_missing_file_tool
   libretro_release_workflow_missing_package_step
+  libretro_release_workflow_release_only_libretro
+  libretro_release_workflow_missing_sanitized_canonical
+  libretro_release_workflow_missing_checksum_verification
+  libretro_release_workflow_checksum_after_publish
   libretro_triage_contract
   libretro_triage_contract_missing_field
   libretro_triage_contract_private_path

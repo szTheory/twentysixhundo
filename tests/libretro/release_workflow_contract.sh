@@ -5,12 +5,16 @@
 #   sh tests/libretro/release_workflow_contract.sh <workflow> [--control <case>]
 #
 # Positive mode asserts the workflow has exactly five jobs (release-test,
-# platform-gate, build-host, build-libretro, publish), that both build jobs only
-# upload artifacts, and that the single publish job has needs on the test and
-# platform gates plus both builds, a tag guard and a tag-keyed concurrency group
-# with cancel-in-progress disabled, and runs the one gh release create/upload. It
-# also asserts the libretro build job configures, builds, contracts, packages
-# with the tagged commit's epoch and re-verifies the extracted archive.
+# platform-gate, build-host, build-libretro, publish) and no others, that both
+# build jobs only upload artifacts, that only the publish job may call
+# gh release, and that the single publish job has needs on the test and platform
+# gates plus both builds, a tag guard and a tag-keyed concurrency group with
+# cancel-in-progress disabled, verifies every artifact checksum before any
+# gh release create/upload, and runs the one gh release create/upload. It also
+# asserts the release-test job runs the libretro lanes in both modes (no
+# lane-restricting flag) and the sanitized canonical check, and that the libretro
+# build job configures, builds, contracts, packages with the tagged commit's
+# epoch and re-verifies the extracted archive.
 #
 # Every missing tool, malformed input or unexpected result is a hard failure,
 # never a skip.
@@ -80,6 +84,26 @@ slice_job() {
     ' "$1"
 }
 
+# preprocess <workflow> <out>: write the structural scan copy. Two-space-indented
+# job keys are canonicalized (surrounding quotes stripped, an optional space
+# before the colon and a trailing comment removed) so a hidden sixth job cannot
+# dodge the count, and shell line continuations are joined so a split
+# `gh \` / `release create` cannot dodge the publisher scan.
+preprocess() {
+    sed -E 's/^  (["'"'"']?)([A-Za-z0-9_.-]+)(["'"'"']?)[[:space:]]*:[[:space:]]*(#.*)?$/  \2:/' "$1" \
+        | awk '
+            {
+                line = $0
+                while (line ~ /\\$/) {
+                    sub(/\\$/, "", line)
+                    if ((getline nxt) > 0) line = line nxt
+                    else break
+                }
+                print line
+            }
+        ' > "$2"
+}
+
 # require_text <slice> <literal> <diagnostic>
 require_text() {
     printf '%s\n' "$1" | grep -Fq -- "$2" || fail "$3"
@@ -88,32 +112,34 @@ require_text() {
 # check_positive <workflow>: run the full structural contract.
 check_positive() {
     wf=$1
+    scan="$work/scan.yml"
+    preprocess "$wf" "$scan" || fail "workflow preprocessing failed"
 
-    jobs_block=$(sed -n '/^jobs:/,$p' "$wf")
+    jobs_block=$(sed -n '/^jobs:/,$p' "$scan")
     [ -n "$jobs_block" ] || fail "workflow has no jobs block"
 
-    job_count=0
     for job in release-test platform-gate build-host build-libretro publish; do
         count=$(printf '%s\n' "$jobs_block" | grep -c "^  ${job}:" || true)
         [ "$count" -eq 1 ] \
             || fail "job $job appears $count times (expected 1)"
-        job_count=$((job_count + 1))
     done
 
-    build_host=$(slice_job "$wf" build-host)
-    build_libretro=$(slice_job "$wf" build-libretro)
-    publish=$(slice_job "$wf" publish)
+    # The documented invariant is exactly five jobs. Counting only the five
+    # expected names would accept a sixth job, so count every two-space-indented
+    # key in the jobs block and require the total.
+    total_jobs=$(printf '%s\n' "$jobs_block" \
+        | grep -c '^  [A-Za-z0-9_.-][A-Za-z0-9_.-]*:[[:space:]]*$' || true)
+    [ "$total_jobs" -eq 5 ] \
+        || fail "workflow has $total_jobs jobs (expected 5)"
+
+    build_host=$(slice_job "$scan" build-host)
+    build_libretro=$(slice_job "$scan" build-libretro)
+    publish=$(slice_job "$scan" publish)
+    release_test=$(slice_job "$scan" release-test)
     [ -n "$build_host" ] || fail "build-host job missing"
     [ -n "$build_libretro" ] || fail "build-libretro job missing"
     [ -n "$publish" ] || fail "publish job missing"
-
-    # The build jobs never publish; only the publish job may call gh release.
-    for job in build-host build-libretro; do
-        slice=$(slice_job "$wf" "$job")
-        if printf '%s\n' "$slice" | grep -q 'gh release'; then
-            fail "publish command outside the publish job"
-        fi
-    done
+    [ -n "$release_test" ] || fail "release-test job missing"
 
     # Publish job: waits for both builds, runs only on a tag, and serializes
     # with a tag-keyed group so a release is complete or absent.
@@ -161,6 +187,34 @@ check_positive() {
         'twentysixhundo-libretro-linux-x86_64-${GITHUB_REF_NAME}.tar.gz' \
         "publish job does not assert the versioned libretro archive"
 
+    # The release-test job must exercise the libretro lanes in both modes and run
+    # the sanitized canonical check, so the tag is the sanitizer authority point
+    # rather than a release-only build. Any flag that selects or skips a lane
+    # (--release-only, --sanitized-only, --provision-only) is rejected.
+    require_text "$release_test" 'check-libretro.sh' \
+        "release-test does not run the libretro lanes"
+    if printf '%s\n' "$release_test" \
+        | grep -qE -- '--(release-only|sanitized-only|provision-only)'; then
+        fail "release-test restricts the libretro modes"
+    fi
+    require_text "$release_test" '-DTWX_ENABLE_SANITIZERS=ON' \
+        "release-test lacks the sanitized canonical check"
+    require_text "$release_test" '-P scripts/check.cmake' \
+        "release-test lacks the sanitized canonical check"
+
+    # The publish job must verify every workflow-built checksum before the first
+    # gh release create/upload, so a corrupted artifact cannot be published. An
+    # upload moved above the checksum step fails just like a create.
+    require_text "$publish" 'sha256sum -c' \
+        "publish job does not verify artifact checksums"
+    checksum_line=$(printf '%s\n' "$publish" | awk '/sha256sum -c/ { print NR; exit }')
+    publish_line=$(printf '%s\n' "$publish" \
+        | awk '/(^|[^[:alnum:]_])(gh[[:space:]]+)?release[[:space:]]+(create|upload)/ { print NR; exit }')
+    if [ -z "$checksum_line" ] || [ -z "$publish_line" ] \
+        || [ "$checksum_line" -ge "$publish_line" ]; then
+        fail "checksum verification must precede gh release create/upload"
+    fi
+
     # The host build job packages and uploads; it does not publish.
     require_text "$build_host" 'upload-artifact@v4' \
         "build-host does not upload an artifact"
@@ -193,12 +247,19 @@ check_positive() {
         *) fail "build-libretro does not install file" ;;
     esac
 
-    # Count the jobs that publish and the tag/concurrency guards across the
-    # whole file so the printed marker is measured, not asserted.
+    # Every job is scanned, not only the build and publish jobs: a stray
+    # gh release create in release-test or platform-gate would otherwise be
+    # invisible. Only publish may publish, and exactly one job may do so. The
+    # scan runs on the continuation-joined copy and accepts the `"$GH" release
+    # create` variable spelling as well as the literal `gh` command, so neither
+    # a split command nor a variable can hide a publisher.
+    publisher_re='(^|[^[:alnum:]_])(gh[[:space:]]+)?release[[:space:]]+(create|upload)'
     publisher_jobs=0
-    for job in build-host build-libretro publish; do
-        if slice_job "$wf" "$job" | grep -q 'gh release'; then
+    for job in release-test platform-gate build-host build-libretro publish; do
+        if slice_job "$scan" "$job" | grep -Eq -- "$publisher_re"; then
             publisher_jobs=$((publisher_jobs + 1))
+            [ "$job" = publish ] \
+                || fail "publish command outside the publish job"
         fi
     done
     [ "$publisher_jobs" -eq 1 ] \
@@ -211,7 +272,7 @@ check_positive() {
     [ "$concurrency_count" -eq 1 ] \
         || fail "workflow has $concurrency_count concurrency blocks (expected 1)"
 
-    echo "LIBRETRO_RELEASE_WORKFLOW_PASS: jobs=$job_count publishers=$publisher_jobs tag_guard=$tag_guard_count concurrency=$concurrency_count"
+    echo "LIBRETRO_RELEASE_WORKFLOW_PASS: jobs=$total_jobs publishers=$publisher_jobs tag_guard=$tag_guard_count concurrency=$concurrency_count"
 }
 
 if [ -z "$control" ]; then
@@ -321,6 +382,175 @@ case "$control" in
         expect_fail missing_package_step \
             "build-libretro does not invoke package-libretro.sh" \
             "$work/missing_package_step.yml"
+        ;;
+    release_only_libretro)
+        awk '
+            /check-libretro\.sh/ {
+                sub(/check-libretro\.sh/, "check-libretro.sh --release-only")
+            }
+            { print }
+        ' "$workflow" > "$work/release_only_libretro.yml" \
+            || fail "control fixture write failed"
+        expect_fail release_only_libretro \
+            "release-test restricts the libretro modes" \
+            "$work/release_only_libretro.yml"
+        ;;
+    # Direct-invocation control: kept out of the registered CTest set so the
+    # libretro lane count stays stable; the positive check above is the gate.
+    sanitized_only_libretro)
+        awk '
+            /check-libretro\.sh/ {
+                sub(/check-libretro\.sh/, "check-libretro.sh --sanitized-only")
+            }
+            { print }
+        ' "$workflow" > "$work/sanitized_only_libretro.yml" \
+            || fail "control fixture write failed"
+        expect_fail sanitized_only_libretro \
+            "release-test restricts the libretro modes" \
+            "$work/sanitized_only_libretro.yml"
+        ;;
+    missing_sanitized_canonical)
+        grep -v -- '-DTWX_ENABLE_SANITIZERS=ON' "$workflow" \
+            > "$work/missing_sanitized_canonical.yml" \
+            || fail "control fixture write failed"
+        expect_fail missing_sanitized_canonical \
+            "release-test lacks the sanitized canonical check" \
+            "$work/missing_sanitized_canonical.yml"
+        ;;
+    missing_checksum_verification)
+        grep -v -- 'sha256sum -c' "$workflow" \
+            > "$work/missing_checksum_verification.yml" \
+            || fail "control fixture write failed"
+        expect_fail missing_checksum_verification \
+            "publish job does not verify artifact checksums" \
+            "$work/missing_checksum_verification.yml"
+        ;;
+    checksum_after_publish)
+        awk '
+            /sha256sum -c/ { saved = $0; next }
+            { print }
+            /gh release create/ { print saved }
+        ' "$workflow" > "$work/checksum_after_publish.yml" \
+            || fail "control fixture write failed"
+        expect_fail checksum_after_publish \
+            "checksum verification must precede gh release create/upload" \
+            "$work/checksum_after_publish.yml"
+        ;;
+    # Direct-invocation control: kept out of the registered CTest set so the
+    # libretro lane count stays stable; the positive check above is the gate.
+    checksum_after_upload)
+        awk '
+            /sha256sum -c/ { saved = $0; next }
+            { print }
+            /gh release upload/ { print saved }
+        ' "$workflow" > "$work/checksum_after_upload.yml" \
+            || fail "control fixture write failed"
+        expect_fail checksum_after_upload \
+            "checksum verification must precede gh release create/upload" \
+            "$work/checksum_after_upload.yml"
+        ;;
+    # Direct-invocation control: kept out of the registered CTest set so the
+    # libretro lane count stays stable; the positive check above is the gate.
+    sixth_job)
+        awk '1; END {
+            print ""
+            print "  sneaky-extra:"
+            print "    runs-on: ubuntu-24.04"
+            print "    steps:"
+            print "      - uses: actions/checkout@v4"
+        }' "$workflow" > "$work/sixth_job.yml" \
+            || fail "control fixture write failed"
+        expect_fail sixth_job "workflow has 6 jobs (expected 5)" \
+            "$work/sixth_job.yml"
+        ;;
+    # Direct-invocation control: kept out of the registered CTest set so the
+    # libretro lane count stays stable; the positive check above is the gate.
+    sixth_job_comment)
+        awk '1; END {
+            print ""
+            print "  sneaky-extra:  # hidden"
+            print "    runs-on: ubuntu-24.04"
+            print "    steps:"
+            print "      - uses: actions/checkout@v4"
+        }' "$workflow" > "$work/sixth_job_comment.yml" \
+            || fail "control fixture write failed"
+        expect_fail sixth_job_comment "workflow has 6 jobs (expected 5)" \
+            "$work/sixth_job_comment.yml"
+        ;;
+    # Direct-invocation control: kept out of the registered CTest set so the
+    # libretro lane count stays stable; the positive check above is the gate.
+    sixth_job_quoted)
+        awk '1; END {
+            print ""
+            print "  \"sneaky-extra\":"
+            print "    runs-on: ubuntu-24.04"
+            print "    steps:"
+            print "      - uses: actions/checkout@v4"
+        }' "$workflow" > "$work/sixth_job_quoted.yml" \
+            || fail "control fixture write failed"
+        expect_fail sixth_job_quoted "workflow has 6 jobs (expected 5)" \
+            "$work/sixth_job_quoted.yml"
+        ;;
+    # Direct-invocation control: kept out of the registered CTest set so the
+    # libretro lane count stays stable; the positive check above is the gate.
+    sixth_job_space_before_colon)
+        awk '1; END {
+            print ""
+            print "  sneaky-extra :"
+            print "    runs-on: ubuntu-24.04"
+            print "    steps:"
+            print "      - uses: actions/checkout@v4"
+        }' "$workflow" > "$work/sixth_job_space_before_colon.yml" \
+            || fail "control fixture write failed"
+        expect_fail sixth_job_space_before_colon \
+            "workflow has 6 jobs (expected 5)" \
+            "$work/sixth_job_space_before_colon.yml"
+        ;;
+    # Direct-invocation control: kept out of the registered CTest set so the
+    # libretro lane count stays stable; the positive check above is the gate.
+    publisher_in_release_test)
+        awk '
+            { print }
+            /^  release-test:[[:space:]]*$/ {
+                print "    # control mutation: a stray publisher in the test job"
+                print "    gh release create bogus-control"
+            }
+        ' "$workflow" > "$work/publisher_in_release_test.yml" \
+            || fail "control fixture write failed"
+        expect_fail publisher_in_release_test \
+            "publish command outside the publish job" \
+            "$work/publisher_in_release_test.yml"
+        ;;
+    # Direct-invocation control: kept out of the registered CTest set so the
+    # libretro lane count stays stable; the positive check above is the gate.
+    publisher_continuation)
+        awk '
+            { print }
+            /^  release-test:[[:space:]]*$/ {
+                print "    # control mutation: a split publisher in the test job"
+                print "    gh \\"
+                print "    release create bogus-control"
+            }
+        ' "$workflow" > "$work/publisher_continuation.yml" \
+            || fail "control fixture write failed"
+        expect_fail publisher_continuation \
+            "publish command outside the publish job" \
+            "$work/publisher_continuation.yml"
+        ;;
+    # Direct-invocation control: kept out of the registered CTest set so the
+    # libretro lane count stays stable; the positive check above is the gate.
+    publisher_variable)
+        awk '
+            { print }
+            /^  release-test:[[:space:]]*$/ {
+                print "    # control mutation: a variable-spelled publisher"
+                print "    \"$GH\" release create bogus-control"
+            }
+        ' "$workflow" > "$work/publisher_variable.yml" \
+            || fail "control fixture write failed"
+        expect_fail publisher_variable \
+            "publish command outside the publish job" \
+            "$work/publisher_variable.yml"
         ;;
     *)
         fail "unknown control case: $control"

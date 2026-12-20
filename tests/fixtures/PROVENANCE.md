@@ -289,11 +289,13 @@ cross-loads, the four missile and ball widths, a legal mid-line GRP0 write,
 normal/PFP/score priority, an early HMOVE and HMCLR, the P0/P1 and M0/M1
 collision pairs, a RESMP-hidden missile, and CXCLR. Every instruction byte is
 authored in `diagnostic_recipe.c`; no assembler output, commercial ROM,
-firmware, or copied emulator implementation is included.
+firmware, or copied emulator implementation is included. Missile NUSIZ copies
+and the RESMP 1-to-0 release are covered by the frozen model and compositor
+lanes and by the external missingno oracle, not by new probe cells.
 
 The expected-result source is the independent literal header
 `tia_object_probe_expectations.h` (RIOT RAM cells and raw A/V anchors; SHA-256
-`4dd6ff8a6306e4c4bb278691bd40ea3e8c16fb217c8857df0ba9c9c0f4494563`) and
+`5e687092e8bc71ee1c8e0b6f28f32c003e06217d0a95a0fec0e97692bc5c29e9`) and
 `tia_object_probe_video_expectations.h` (crop and palette-derived ARGB rows;
 SHA-256 `c8c116d20b77bdc8db2373784b123662cce254a23a247abff56088bf3441f271`).
 Both were authored from the frozen TIA object model, the cited Stella
@@ -1423,7 +1425,7 @@ were admitted:
 | Independent source | SHA-256 | Purpose |
 |---|---|---|
 | [`route_contract.h`](beacon_relay/route_contract.h) | `97b1a9b7d0be7c5d5fbad7c9260bef03582752162bd9e16e6fccc19440e01bd7` | Hand-authored F6/F4 targets, route, controls, raster/audio anchors |
-| [`route_model.h`](beacon_relay/route_model.h) | `1e35aafa1e20130077ded21c26f22f9d858ada343ea3f2cebdb01d7ebe56fbc1` | Pure reference state, raster, and schedule-derived digital-audio model |
+| [`route_model.h`](beacon_relay/route_model.h) | `b9b8dfed9f057690209b5dad4c9fc15d883e1874cdf5878fdd8ce396922051e8` | Pure reference state, raster, and schedule-derived digital-audio model |
 | [`test_beacon_relay_model.c`](../unit/test_beacon_relay_model.c) | `46baa76f6dd911fab6f4e154340b9654dc790f88aa270d03ca7fe5a0aa909b20` | Literal target/marker/state/picture/audio assertions (audio re-derived under the Phase 38 456-tick schedule) |
 
 The model is independent of both assembled images and emulator observations.
@@ -1492,15 +1494,15 @@ enabled; mode 4 then leaves the cue high on the B144->B32 half of each line,
 wrapping the line boundary: [144,228) and [0,32). The model and its
 first-collection anchors are hand-derived from that schedule and the authored
 kernel write clocks, not sampled from a guest. The route model SHA-256 is now
-`1e35aafa1e20130077ded21c26f22f9d858ada343ea3f2cebdb01d7ebe56fbc1` and the
+`b9b8dfed9f057690209b5dad4c9fc15d883e1874cdf5878fdd8ce396922051e8` and the
 admission manifest is
-`833cbb2d267734d5473dfa535a4be44e157d474c0f5db2d5106b8652773d0602`; the
+`e9dcf52b0493b2524e4b10fa0e5ff9c798c15078e4b9c49904f9495285c40204`; the
 Phase 21 raster and compositor literals above are unchanged by this plan. No
 route or compositor literal was tuned to observed output; each was derived from
 the documented counter, reset and HMOVE rule and the recipe's own writes.
 
 The admission manifest [`admission.cmake`](beacon_relay/admission.cmake),
-SHA-256 `833cbb2d267734d5473dfa535a4be44e157d474c0f5db2d5106b8652773d0602`,
+SHA-256 `e9dcf52b0493b2524e4b10fa0e5ff9c798c15078e4b9c49904f9495285c40204`,
 binds those files and outputs. Supporting inputs are [`NOTICE.md`](beacon_relay/NOTICE.md)
 (SHA-256 `940cbf18cfdf5d07e7e0d073cbf6fc5153896e7b4ee66669a5637f5e5dd86939`),
 [`provision-dasm.cmake`](../../scripts/provision-dasm.cmake) (SHA-256
@@ -1702,9 +1704,10 @@ named control `score-half-swap` pins only the per-half COLUP0/COLUP1 colors.
 Two priority anchors and scenarios now leave a playfield-only pixel visible in
 score mode, one on each half, so the emulator-vs-model lane compares the
 per-half score colors directly instead of only where a player outranks the
-playfield. RESMP missile hiding has no frozen-model counterpart (the model has
-no RESMP state); it is exercised only by the `focus22` RESMP case and is not
-claimed as model-contract behavior. No model, anchor or scenario header was
+playfield. The frozen model owns RESMP hide and release: it hides the missile
+while the RESMP bit is set and plants the released missile at the player's
+first pixel +4/+6/+10 on the 1-to-0 edge; the `focus22` RESMP case remains the
+authored control. No model, anchor or scenario header was
 edited by the original Phase 22 implementation, but the review correction above
 refreshed the three pinned digests to model
 `d5fa2e941c9de46ef0bf55fcadca9d23df0164c04bfa73abd0c829d6bb7128db`, anchors
@@ -1728,7 +1731,7 @@ comb length (`68` at rest or `76` combed).
 The golden format-4 records and the negative controls are project-authored and
 hand-derived from the documented wire contract, not captured emulator output.
 The format-1/2/3 seeding rules (player new graphics from GRP, old latches from
-the stored latch or GRP/VDEL, ball enables from ENABL, collision mask all
+the stored latch or the format-1 captured delayed byte, ball enables from ENABL, collision mask all
 clear, comb `68`) are expected results derived from that same contract. No new fixture image or third-party bytes are added by this phase; the existing
 snapshot-continuation guest and its five generated board images are unchanged.
 Local use of this project-authored test material is based on project
@@ -1829,7 +1832,7 @@ bytes, cartridge content or private path is recorded here.
 The [missingno VCS test suite](https://github.com/ajoneil/missingno-vcs-tests)
 is committed as a pinned, offline differential TIA cross-check at commit
 `891c079976a2f68033ca4af2fe2fd85aaf1906c9` (2026-08-09). The committed set is
-14 RAM-verdict self-tests plus 5 shared includes under `roms/` and `include/`,
+17 RAM-verdict self-tests plus 5 shared includes under `roms/` and `include/`,
 with the verbatim `LICENSE`, a project `NOTICE.md` and a digest manifest.
 
 Selection rule: a target-directory `.asm` is a screenshot test if and only if a
@@ -1868,7 +1871,8 @@ until reviewed and recorded here.
 
 This is the single public ledger for every TIA object expectation that the v0.6
 model moved or deliberately retained, covering Phase 20, Phase 21, Phase 22,
-Phase 23, Phase 24 and the Phase 38 audio generator. No value below was copied from emulator output; every
+Phase 23, Phase 24, the Phase 38 audio generator and the Phase 48 corrected
+missile copy rule. No value below was copied from emulator output; every
 value was derived from the frozen model, the admitted ROM write schedule and
 the cited public source, so this ledger was never derived from emulator output.
 The Phase 20-23 records above remain the detailed narrative; this section
@@ -1878,10 +1882,10 @@ consolidates their rows and adds the Phase 24 entries.
 |---|---|---|---|---|---|
 | 20 | Beacon route title/start/complete text rows (`beacon_relay/route_model.h`) | start-decode font picture | live-latch rows | The display reads the old GRP/ENABL latch; the first four clocks of a NUSIZ5 window keep the latch present at the window start and the remaining clocks use the value written after the start decode, applied to the ROM's own GRP0/GRP1 writes. | literal rows |
 | 20 | REFP reflection (`tia_object_model.h`) | `value & 1` | D3 reflect bit, `(value >> 3) & 1` | Stella Programmer's Guide REFP register description: D3 is the reflect bit. | corrected model and anchors |
-| 20 | VDELBL ball cross-load (`tia_object_model.h`) | ENAM0-triggered | GRP1-triggered | TIA Hardware Notes v1.0: a GRP1 write copies the new ball enable to the old latch when VDELBL is set; ENAM0 does not. | corrected model and anchors |
+| 20 | VDELBL ball cross-load (`tia_object_model.h`) | ENAM0-triggered | GRP1-triggered | TIA Hardware Notes v1.0: a GRP1 write copies the ball new enable to the ball old enable unconditionally; VDELBL only selects at pixel time, and ENAM0 does not cross-load. | corrected model and anchors |
 | 20 | Mid-line GRP0/NUSIZ0/ENABL/CTRLPF rows (`tia_object_scenarios.h`) | absent | four added rows | The documented live-write rule: a legal mid-line write changes only the clocks not yet drawn. | added rows |
 | 20 | Player-copy start anchors (`tia_object_anchors.h`) | unwrapped starts | modulo-160 starts | Each copy start and its distance from the object position are reduced modulo the 160-clock visible line, matching the 40-count by four-clock counter. | two literal NUSIZ=100 anchors |
-| 20 | `check_object_latch`, `check_copy_latch`, latch and snapshot tails (`test_tia_compositor.c`) | start-decode windows | live-latch windows | The display reads the old latch; a GRP write with VDEL clear updates both latches, and a VDEL clear does not retroactively copy new into old. | literal lit sets |
+| 20 | `check_object_latch`, `check_copy_latch`, latch and snapshot tails (`test_tia_compositor.c`) | start-decode windows | live-latch windows | The display selects new or old at pixel time; a same-player GRP write updates only the new latch, and the opposite write performs the cross-load. | literal lit sets |
 | 21 | Visible player 2x/4x reset | W+5 | W+6 | NUSIZ D2:D0 = 5/7 selects double/quad width with a six-clock latency. | literal |
 | 21 | Visible missile/ball reset | W+6 | W+4 | RESM/RESBL armed latency is four clocks. | literal |
 | 21 | Blank-armed reset and combed blank starts | blank_end+3/+2, comb ignored | blank_end+3/+2 with blank_end 76 on a combed line | An early HMOVE extends HBLANK to 76, so a later HBLANK reset starts at 76+3-68 (player) or 76+2-68 (missile/ball). | literal |
@@ -1895,6 +1899,16 @@ consolidates their rows and adds the Phase 24 entries.
 | 37 | Format-5 snapshot record | format 4, 393 bytes | format 5, 561 bytes | The 168 appended bytes carry the per-channel audio generator state and the output-stage accumulator, filter history, DC-blocker memory, peak and clip count; the golden records and mutant expectations are hand-derived from the wire contract. | none moved |
 | 24 | Object-probe and SDL3 object-picture expectations | absent | authored literal tables | The probe RAM and raw A/V anchors and the host picture rows were authored from the frozen model and cited sources before any run; the missingno RAM cross-check cannot move them. | authored, not moved |
 | 38 | TIA audio generator (`src/tia.c`, `src/machine.c`, `src/snapshot.c`) | 114-clock reference edge, modes 0/1/4/8, audio stop | 456-tick A/B epoch, all 16 controls, no audio stop | The documented 456-master-tick horizontal epoch (A at color clocks 0/72, B at 32/144) and the documented poly5/poly4 recurrence for every AUDC value; the audio-domain unsupported stop is retired. No snapshot offset or width moved; the format-5 wire is unchanged and the Group A bytes are populated. | `APPLIED_LITERALS_MATCH` |
+| 46 | `src/tia.c` display and write branches | display always old; same-player write updates old when VDEL clear; cross-loads gated on the opposite VDEL bit | pixel-time new/old select; new-only same-player write; unconditional cross-loads | TIA Hardware Notes v1.0: writes modify the "new" latch, the opposite write loads the "old" latch, and VDELPn is read every pixel. | `APPLIED_LITERALS_MATCH` |
+| 46 | `tia_object_model.h` write/display | same gated rule | same corrected rule, independently authored | The same cited source as the machine row; the frozen model states the rule without including a `src/` header. | corrected model and anchors |
+| 46 | `tia_object_anchors.h` / `tia_object_scenarios.h` | absent | anchors 83-86 and their four scenario rows | The four rows are derived from the rule: a P0 flip, a P1 flip, a ball flip, and a VDEL-clear-stale row; each was proven failing against the saved pre-correction model bytes before the correction. | added rows |
+| 46 | `test_tia_compositor.c` `check_latches` | p0 `{97,113,129}` x3 | `{95,113,129}`, `{97,113,129}`, `{99,115,131}` | On line 2 the old latch is `0x80` until the h102 GRP1 cross-load writes `0x20`; line 4 clears VDELP0 at h30, so the display reads the new latch `0x08`. | literal lit sets |
+| 46 | `test_tia_compositor.c` `row6_live` | 12 clocks lit at 174,175,180-183,210,211,216-219 | those 12 clocks dark | The recipe clears VDELP0 at h171, so the display selects new0 `0xCC` where the stale old0 `0xDF` was displayed under the gated rule. | literal row |
+| 46 | `test_snapshot_codec.c` format-5 mid-object continuation | ENABL 2 with VDELBL clear loaded both ball latches | ENABL 2 sets only the new enable; a GRP1 write cross-loads old enable 2 | TIA Hardware Notes v1.0: an ENABL write loads only the new ball enable and only a GRP1 write loads the old enable; VDELBL selects at pixel time. The 561-byte extent, wire layout and every golden are unchanged. | `SNAPSHOT_DOMAINS_PASS` |
+| 46 | `tia_object_probe_expectations.h` cell `0x0a` | `0x00` (gated cross-load) | `0x40` (unconditional cross-load) | The op_v0 GRP0 write cross-loads the stale P1 new `$80` into P1 old before VDELP1 is set; P1 displays `$80` at x=0 over the eight-clock ball and latches CX P1FB D6. The cited rule makes the cross-load unconditional. The probe's raw A/V anchors are unchanged. | `installed_object_probe` |
+| 47 | `test_snapshot_codec.c` format-1 Color seeding | old latch from GRP when VDEL clear | old latch from the captured delayed byte unconditionally | The corrected VDEL rule never writes the old latch from a same-player write; the format-1 player record's delayed byte is the old latch captured at save time. The 561-byte wire, both format-4/5 goldens and continuation are unchanged. The public VDEL disposition, hardware-timing and native-API object-model prose still described the gated rule at this record's date; Phase 48 (TIA-DOC-01) corrected that prose. | `SNAPSHOT_DOMAINS_PASS` |
+| 48 | Beacon terminal-meter runs (`beacon_relay/route_model.h`) | 8 slots: player slots 50-90 and one missile run each at 96 and 104 (hardcoded `slot_shift = -2`) | 12 runs: 50,58,66,74,82,90 plus missile copies 96,104,112,120,128,136 | The corrected shared NUSIZ D2:D0 copy decode makes the missile objects repeat their player copy count. F4 writes NUSIZ=$23 (three copies, 16-clock spacing), RESP0 h105, RESP1 h120, RESM0 h153, RESM1 h168 and HMOVE h177 with HMP0=$80/HMP1=$F0/HMM0=$90/HMM1=0; the documented player 1x W+5 and missile W+4 latencies and the HMOVE deltas P0 -8, P1 -1, M0 -7, M1 0 place the first pixels at 50/58/96/104, so the three copies draw 50,66,82 / 58,74,90 / 96,112,128 / 104,120,136. F6 writes NUSIZ=$20 (one copy), RESP0 h123, RESP1 h132, RESM0 h141, RESM1 h150 and HMOVE h159 with HMP0=$A0/HMP1=$B0/HMM0=$D0/HMM1=$E0, drawing 66/74/80/88. The derivation is recorded in `route_model.h`; the model digest in `admission.cmake` was refreshed to `b9b8dfed9f057690209b5dad4c9fc15d883e1874cdf5878fdd8ce396922051e8`. | `beacon_relay_f4_route`, `beacon_relay_f6_route`, `beacon_relay_model` |
+| 48 | `src/tia.c` missile predicate and RESMP write | width-only and hide-only | shared NUSIZ D2:D0 copy decode with modes 5/7 unstretched and a 1-to-0 release at player-first-pixel +4/+6/+10 | phase = x - first_pixel so the release subtracts the offset; the rows were proven red against the uncorrected model | `TIA_OBJECT_MODEL_PASS`, `TIA_OBJECT_COMPOSITOR_PASS`, `MISSINGNO_SELFTEST_PASS`, `FULL_HOST_CHECK_PASSED` |
 
 Phase 22's six rows all record `APPLIED_LITERALS_MATCH`: the independent review
 re-derived each group and then compared each applied literal with the reviewed
@@ -1912,15 +1926,16 @@ millisecond freeze lane runs before the model lane.
 
 | Field | Record |
 |---|---|
-| Model path and SHA-256 | [`tia_object_model.h`](tia_object_model.h), SHA-256 `d5fa2e941c9de46ef0bf55fcadca9d23df0164c04bfa73abd0c829d6bb7128db` |
-| Anchors path and SHA-256 | [`tia_object_anchors.h`](tia_object_anchors.h), SHA-256 `b3722d46785f4a3c2c194060f7f135f0950479890580b772b13813bff7b8af90` |
-| Scenarios path and SHA-256 | [`tia_object_scenarios.h`](tia_object_scenarios.h), SHA-256 `a6a33a6902b1e272897636966a4250b98d9e36cd2b3aff81f899bf8580f63d3e` |
+| Model path and SHA-256 | [`tia_object_model.h`](tia_object_model.h), SHA-256 `4a051f196bdac8653362b0a9cf840c7d83ffa78e57ab2962d725a7a6fdd2f339` |
+| Anchors path and SHA-256 | [`tia_object_anchors.h`](tia_object_anchors.h), SHA-256 `1954f44d0f1b72a2462bb94305e9e9b2f96bed14bbb82ddb0b329621df295a12` |
+| Scenarios path and SHA-256 | [`tia_object_scenarios.h`](tia_object_scenarios.h), SHA-256 `4d1bd654404c56525376369f03b66c710643a25c2f192e82896cebfc7746fda1` |
 | Source revision | `b3c5f7082b9e11d3b30e2d9d9e71f34f33076176` (Phase 19 plan 03 model commit) |
 | Correction | Playfield bit order (PF1 serialized D7 first, PF2 D4-D7 retained) and HMxx two's-complement sign re-derived from the cited sources on 2026-12-09; the model and anchors were corrected and the pinned digests refreshed rather than the gate loosened. |
 | Correction-message clarification | The `5c51928` commit message cites `src/tia.c` alongside the documented order. At that revision the production playfield decoder did not yet exist (it was added later in `fa000cf`), so the correction was derived from the cited documented order, not from implementation output. The model is separately authored from `src/tia.c` but shares the same project author; it is not an independent third-party oracle. External coverage of the corrected behaviors is partial: missingno covers REFP and HMOVE sign/positioning, while the VDELBL cross-load, the full PF1/PF2 order, priority, mid-line writes and the early-HMOVE comb are not externally covered and remain documented model/policy claims. |
-| Phase 20 correction | REFP is the documented D3 reflect bit: `TWX_TIA_REG_REFP0`/`REFP1` now store `(value >> 3) & 1u`, the REFP scenario rows write `0x08`, and the anchor derivations say `D3`. The ball VDEL cross-load is triggered by a GRP1 write, not an ENAM0 write: `TWX_TIA_REG_GRP1` copies the new ball enable to the old latch when VDELBL is set, and `TWX_TIA_REG_ENAM0` no longer does. Sources: Stella Programmer's Guide REFP register description (D3), https://www.ataricompendium.com/archives/documents/tech_docs/2600_Stella_Guide_12-3-79_reformatted.pdf; TIA Hardware Notes v1.0 VDELBL cross-load (GRP1 copies the new ball enable), https://www.atarihq.com/danb/files/TIA_HW_Notes.txt. Four mid-line GRP0/NUSIZ0/ENABL/CTRLPF rows and their anchors were added from the documented live-write rule. The digests above were recomputed from the corrected bytes; the gate was not loosened. |
+| Phase 20 correction | REFP is the documented D3 reflect bit: `TWX_TIA_REG_REFP0`/`REFP1` now store `(value >> 3) & 1u`, the REFP scenario rows write `0x08`, and the anchor derivations say `D3`. The ball VDEL cross-load is triggered by a GRP1 write, not an ENAM0 write: `TWX_TIA_REG_GRP1` copies the new ball enable to the old latch unconditionally, and `VDELBL` only selects new versus old at pixel time; `TWX_TIA_REG_ENAM0` does not cross-load. Sources: Stella Programmer's Guide REFP register description (D3), https://www.ataricompendium.com/archives/documents/tech_docs/2600_Stella_Guide_12-3-79_reformatted.pdf; TIA Hardware Notes v1.0 VDELBL cross-load (GRP1 copies the new ball enable), https://www.atarihq.com/danb/files/TIA_HW_Notes.txt. Four mid-line GRP0/NUSIZ0/ENABL/CTRLPF rows and their anchors were added from the documented live-write rule. The digests above were recomputed from the corrected bytes; the gate was not loosened. |
 | Phase 20 review correction | The model now reduces each player copy start and its distance from the object position modulo the 160-clock visible line, matching the documented 40-count by 4-clock counter and the production decoder. Two literal NUSIZ=100 anchors were added: a second copy at 130+64=194 wrapping to x=34, and a second copy at 92+64=156 straddling x=159 to light x=156..159 and x=0..3. The three header digests above were recomputed; the gate was not loosened. |
-| Phase 22 correction | The normal, PFP and score priority tiers and the fifteen collision latches were implemented in `src/tia.c`. A Phase 22 code review then found that the frozen model returned COLUPF for a playfield-only pixel in score mode while the documented rule and the implementation color that pixel from COLUP0 (left) or COLUP1 (right). The [Stella Programmer's Guide](https://www.ataricompendium.com/archives/documents/tech_docs/2600_Stella_Guide_12-3-79_reformatted.pdf) CTRLPF score-mode description grounds the per-half color, so the model's `PF_BALL` color path was corrected for a playfield-only pixel (a lit ball still returns COLUPF, which remains policy). Two priority anchors and scenarios were added: a playfield-only pixel in the left half and one in the right half, both with no player or missile. The new scenarios failed against the uncorrected model (expected 0x0F/0x1E, got COLUPF 0x17) and pass after the correction. The model, anchors and scenarios digests were refreshed; the gate was not loosened. RESMP hiding has no frozen-model counterpart and remains pinned by the `focus22` RESMP case only. |
+| Phase 22 correction | The normal, PFP and score priority tiers and the fifteen collision latches were implemented in `src/tia.c`. A Phase 22 code review then found that the frozen model returned COLUPF for a playfield-only pixel in score mode while the documented rule and the implementation color that pixel from COLUP0 (left) or COLUP1 (right). The [Stella Programmer's Guide](https://www.ataricompendium.com/archives/documents/tech_docs/2600_Stella_Guide_12-3-79_reformatted.pdf) CTRLPF score-mode description grounds the per-half color, so the model's `PF_BALL` color path was corrected for a playfield-only pixel (a lit ball still returns COLUPF, which remains policy). Two priority anchors and scenarios were added: a playfield-only pixel in the left half and one in the right half, both with no player or missile. The new scenarios failed against the uncorrected model (expected 0x0F/0x1E, got COLUPF 0x17) and pass after the correction. The model, anchors and scenarios digests were refreshed; the gate was not loosened. Phase 48 (TIA-DOC-01) corrected the RESMP statement: the frozen model now owns RESMP hide and release, and the `focus22` RESMP case remains the authored control. |
+| Phase 46 correction | The documented vertical-delay rule replaced the gated old-latch rule in `src/tia.c` and the frozen model: a same-player GRP/ENABL write sets only that object's new latch, a GRP0 write unconditionally copies P1 new to P1 old, a GRP1 write unconditionally copies P0 new to P0 old and the ball new enable to the ball old enable, and VDELP0/VDELP1/VDELBL select new when clear and old when set at pixel generation. Four frozen rows were added (anchors 83-86: P0 flip, P1 flip, ball flip, and VDEL clear draws new while old is stale) and four authored compositor cases were proven failing against the saved pre-correction bytes before the correction: the frozen rows printed expected 15/30/23/0 at clock 68 against actual 0/0/0/15, and the authored cases failed at p0-flip clock 323, p1-flip clock 323, ball-flip clock 643 and stale clock 296. Exactly two authored literals moved: `check_latches` p0 from `{97,113,129}` x3 to `{95,113,129}`, `{97,113,129}`, `{99,115,131}`, and the synthetic `beacon-heading-row6-vdel` `row6_live` 12 clocks at 174,175,180-183,210,211,216-219 from lit to dark; every predicted-unchanged lane kept its existing literal. The model, anchors and scenarios digests were refreshed; the gate was not loosened. The public VDEL disposition, hardware-timing and native-API prose still described the gated rule at this record's date; Phase 48 (TIA-DOC-01) corrected that prose. |
 | Freeze date | `2026-12-09` |
 | Expected-result basis | Ranked sources, strongest first: console-measured self-test (ajoneil/missingno-vcs-tests, MIT); schematic-derived mechanism (Andrew Towers, TIA Hardware Notes v1.0); documented intent (Steve Wright, Stella Programmer's Guide, Atari 1979; dbhq-uk 2600 TIA facts; 2k6 specifications); emulator implementation (Stella source, read-only observation). Every anchor is a literal derivation, and the model output was never copied into the table. |
 | Measurement provenance | PAL measurement provenance: the measured suite is PAL. Horizontal geometry transfers to NTSC, so NTSC evidence is differential, not a second console measurement. |

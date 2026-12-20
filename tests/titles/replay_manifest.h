@@ -69,6 +69,23 @@ twx_status twx_title_admit_image(const char *fixture_dir,
                                  const twx_title_manifest *manifest,
                                  uint8_t **bytes_out, size_t *size_out);
 
+/* Infer the mapper from an exact supported extent. Returns true and sets
+ * `*mapper` for exactly 2048, 4096, 8192, 16384 and 32768 bytes, and false for
+ * every other extent. This reuses the same five-row table as the manifest
+ * parser, so no inferred board can exceed the supported set. */
+bool twx_title_infer_mapper(uint64_t extent, twx_cartridge_id *mapper);
+
+/* Admit a manifest-less image of a known exact extent without a digest. It
+ * applies the same bare-name, lstat, symlink, regular-file, exact-extent, EOF
+ * and bounded-read checks as twx_title_admit_image, but verifies no digest and
+ * leaves the outputs unchanged on refusal. The caller supplies the extent it
+ * already read from lstat. On success the caller owns `*bytes_out`. */
+twx_status twx_title_admit_image_unpinned(const char *fixture_dir,
+                                          const char *image_name,
+                                          uint64_t extent,
+                                          uint8_t **bytes_out,
+                                          size_t *size_out);
+
 /* Release an image returned by twx_title_admit_image. A null pointer is a
  * no-op. */
 void twx_title_release_image(uint8_t *bytes);

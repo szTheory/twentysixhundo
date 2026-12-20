@@ -417,6 +417,8 @@ static bool run_floor_case(const cpu_floor_case *expected)
     return ok;
 }
 
+static bool run_riot_power_on_case(void);
+
 static bool run_cpu_floor(void)
 {
     static const cpu_floor_case cases[] = {
@@ -546,6 +548,9 @@ static bool run_cpu_floor(void)
         if (!run_floor_case(&cases[i])) {
             return false;
         }
+    }
+    if (!run_riot_power_on_case()) {
+        return false;
     }
     (void)puts("PASS: cpu_2048 floor results, cycles, bus accesses (57 pairs)");
     return true;
@@ -1301,6 +1306,86 @@ static bool run_timer_bit_side_effect_case(void)
     }
     twx_machine_destroy(machine);
     return ok;
+}
+
+static bool run_riot_power_on_case(void)
+{
+    const char *failed = NULL;
+    twx_machine *machine = NULL;
+    twx_machine *second = NULL;
+    size_t i;
+    bool ok;
+
+    ok = twx_machine_create(TWX_PROFILE_NTSC_DIAGNOSTIC, &machine) == TWX_OK &&
+         machine != NULL;
+    if (!ok) {
+        failed = "machine create";
+    }
+    if (ok && twx_riot_read(machine, 0x0284u) != 0xffu) {
+        failed = "power-on INTIM is not 0xFF";
+        ok = false;
+    }
+    if (ok) {
+        twx_riot_tick(machine);
+        if (machine->riot_timer_value != 0xfeu) {
+            failed = "first tick did not decrement to 0xFE";
+            ok = false;
+        } else if (machine->riot_timer_prescale != 64u) {
+            failed = "power-on prescale is not divide-by-64";
+            ok = false;
+        } else if (machine->riot_timer_phase != 64u) {
+            failed = "first tick did not reload the phase to 64";
+            ok = false;
+        }
+    }
+    if (ok) {
+        for (i = 0u; ok && i < 64u; i++) {
+            twx_riot_tick(machine);
+        }
+        if (machine->riot_timer_value != 0xfdu) {
+            failed = "65 ticks did not reach 0xFD";
+            ok = false;
+        }
+    }
+    if (ok) {
+        twx_riot_write(machine, 0x0294u, 0x80u);
+        if (twx_riot_read(machine, 0x0284u) != 0x80u) {
+            failed = "TIM1T write did not override the power-on value";
+            ok = false;
+        } else if (machine->riot_timer_prescale != 1u) {
+            failed = "TIM1T write did not select divide-by-1";
+            ok = false;
+        } else if (machine->riot_timer_phase != 1u) {
+            failed = "TIM1T write did not reset the phase to 1";
+            ok = false;
+        }
+    }
+    if (ok) {
+        twx_riot_tick(machine);
+        if (machine->riot_timer_value != 0x7fu) {
+            failed = "tick after TIM1T did not decrement to 0x7F";
+            ok = false;
+        }
+    }
+    if (ok) {
+        ok = twx_machine_create(TWX_PROFILE_NTSC_DIAGNOSTIC, &second) == TWX_OK &&
+             second != NULL;
+        if (!ok) {
+            failed = "second machine create";
+        } else if (twx_riot_read(second, 0x0284u) != 0xffu) {
+            failed = "power-on INTIM is not deterministic";
+            ok = false;
+        }
+    }
+    twx_machine_destroy(second);
+    twx_machine_destroy(machine);
+    if (!ok) {
+        (void)printf("ORACLE_MISMATCH: RIOT power-on policy failed: %s\n",
+                     failed != NULL ? failed : "unknown");
+        return false;
+    }
+    (void)puts("RIOT_POWER_ON_POLICY_PASS");
+    return true;
 }
 
 static bool run_tia_input_alias_case(void)

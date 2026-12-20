@@ -243,6 +243,10 @@ static const char *family_name(uint8_t family)
         return "priority";
     case TWX_TIA_FAMILY_PLAYFIELD:
         return "playfield";
+    case TWX_TIA_FAMILY_MISSILE_COPY:
+        return "missile_copy";
+    case TWX_TIA_FAMILY_RESMP:
+        return "resmp";
     default:
         return "unknown";
     }
@@ -253,13 +257,15 @@ static const unsigned family_minimum[TWX_TIA_FAMILY_COUNT] = {
     [TWX_TIA_FAMILY_MISSILE_WIDTH] = 4u,
     [TWX_TIA_FAMILY_BALL_WIDTH] = 4u,
     [TWX_TIA_FAMILY_REFP] = 4u,
-    [TWX_TIA_FAMILY_VDEL] = 8u,
+    [TWX_TIA_FAMILY_VDEL] = 13u,
     [TWX_TIA_FAMILY_COLLISION] = 15u,
     [TWX_TIA_FAMILY_COUNTER] = 0u,
     [TWX_TIA_FAMILY_RESET] = 0u,
     [TWX_TIA_FAMILY_HMOVE] = 0u,
     [TWX_TIA_FAMILY_PRIORITY] = 0u,
-    [TWX_TIA_FAMILY_PLAYFIELD] = 4u
+    [TWX_TIA_FAMILY_PLAYFIELD] = 4u,
+    [TWX_TIA_FAMILY_MISSILE_COPY] = 8u,
+    [TWX_TIA_FAMILY_RESMP] = 6u
 };
 
 static int run_all_scenarios(int mutation)

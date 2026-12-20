@@ -157,13 +157,13 @@ static const twx_object_probe_cell
     {0x09u, 0x00u}, /* REFP0 D3 set: CXPPMM D7 clear */
     /* VDEL cross-loads, observed through the ball at x=0 width 8 (the guest
      * never writes RESBL before these lines, so the ball stays at its reset
-     * position). GRP0 write copies P1 new to P1 old when VDELP1 is set. */
-    {0x0au, 0x00u}, /* before GRP0 trigger: P1 old clear, CX P1FB D6 clear */
-    {0x0bu, 0x40u}, /* after GRP0 trigger: P1 old $FF, CX P1FB D6 set */
-    /* GRP1 write copies P0 new to P0 old when VDELP0 is set. */
+     * position). A GRP0 write unconditionally copies P1 new to P1 old. */
+    {0x0au, 0x40u}, /* op_v0 GRP0 cross-loads stale P1 new $80; D6 set */
+    {0x0bu, 0x40u}, /* op_v4 GRP0 cross-loads P1 new $FF; D6 set */
+    /* A GRP1 write unconditionally copies P0 new to P0 old. */
     {0x0cu, 0x00u}, /* before GRP1 trigger: P0 old clear, CX P0FB D6 clear */
     {0x0du, 0x40u}, /* after GRP1 trigger: P0 old $FF, CX P0FB D6 set */
-    /* GRP1 write copies the ball new enable to old when VDELBL is set. */
+    /* A GRP1 write unconditionally copies the ball new enable to the old. */
     {0x0eu, 0x00u}, /* before GRP1 trigger: ball old hidden, P0FB D6 clear */
     {0x0fu, 0x40u}, /* after GRP1 trigger: ball old enabled, P0FB D6 set */
     /* Missile widths 1/2/4/8 vs playfield cell 5 (x=20-23), M0 at x=18:

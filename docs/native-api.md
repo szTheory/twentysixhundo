@@ -240,7 +240,7 @@ Manual](https://www.bitsavers.org/components/mosTechnology/6500-50A_MCS6500pgmMa
 
 The public machine implements the exact supported object model documented in
 [`hardware-timing.md`](hardware-timing.md): player, missile and ball copies;
-REFP reflection on D3; the three VDEL cross-loads; player, missile and ball
+REFP reflection on D3; the three unconditional new/old cross-loads (P0, P1 and the ball) and the pixel-time VDEL select; player, missile and ball
 widths; legal mid-line writes; the normal, PFP and score priority tiers; the
 fifteen per-color-clock collision latches; and the documented reset and HMOVE
 behavior, including the four-phase counter, W+5/W+6/W+4 reset starts, the
@@ -480,9 +480,9 @@ ball counter and pending-motion state; format 4 adds the player new/old
 graphics latches, the ball new/old enable latches, the fifteen collision
 latches, and the transient HBLANK comb; format 5 adds the per-channel TIA audio
 generator state and the core-owned output-stage state. Format-1 restores seed
-missing player
-latches from the selected GRP or delayed-graphics source; format-1 and
-format-2 restores initialize the newer missile/ball state to reset values;
+the missing player new latch from GRP and the old latch from the captured
+delayed-graphics byte; format-1 and format-2 restores initialize the newer
+missile/ball state to reset values;
 formats 1-3 restore seed the format-4 fields they do not carry (ball enables
 from ENABL, collision mask all clear, comb `68`) by the documented rules; and
 formats 1-4 restore seed both format-5 groups at their all-zero reset values.

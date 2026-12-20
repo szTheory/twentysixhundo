@@ -126,7 +126,11 @@ static const uint8_t format4_full_golden[TWX_SNAPSHOT_V4_SIZE] = {
  * with the wire version at 8 set to 5 and the payload extent at 28-29 set to
  * 497 (0x01f1). Bytes 393-560 are the appended Group A/B fields at their
  * documented all-zero reset values, so they are omitted designated bytes. The
- * numeric offsets are the wire contract, not C object offsets. */
+ * reset encode now carries the documented deterministic power-on RIOT timer
+ * policy at offsets 196-203 (value $FF, little-endian prescale $0040, phase
+ * $0001, running, no interrupt, no underflow); the wire size and version are
+ * unchanged. The numeric offsets are the wire contract, not C object
+ * offsets. */
 static const uint8_t format5_golden[TWX_SNAPSHOT_V5_SIZE] = {
     [0] = 'T', [1] = 'W', [2] = 'X', [3] = 'S',
     [4] = 'T', [5] = 'A', [6] = 'T', [7] = 'E',
@@ -141,6 +145,8 @@ static const uint8_t format5_golden[TWX_SNAPSHOT_V5_SIZE] = {
     [52] = 0x7c, [53] = 0xb4, [54] = 0x7c, [55] = 0x7a,
     [56] = 0x85, [57] = 0xda, [58] = 0xbd, [59] = 0x8b,
     [60] = 0x48, [61] = 0x89, [62] = 0x2c, [63] = 0xa7,
+    [196] = 0xff, [197] = 0x40, [198] = 0x00,
+    [199] = 0x01, [200] = 0x00, [201] = 1,
     [275] = 0x0f, [277] = 0xff, [278] = 0x01,
     [287] = 0x0f, [289] = 0xff, [290] = 0x01,
     [306] = 0x24,
@@ -156,7 +162,9 @@ static const uint8_t format5_golden[TWX_SNAPSHOT_V5_SIZE] = {
  * 0x01020304, which is above INT16_MAX, so the clip count may be UINT32_MAX.
  * Channel 0 carries divider_count 0x1f with divider_res 0 and channel 1 carries
  * divider_res 1 with divider_count 0, so both satisfy the Group A reset-latch
- * invariant while still exercising nonzero fields. */
+ * invariant while still exercising nonzero fields. Offsets 196-203 carry the
+ * documented deterministic power-on RIOT timer tuple from the reset wire; the
+ * wire size and version are unchanged. */
 static const uint8_t format5_state_golden[TWX_SNAPSHOT_V5_SIZE] = {
     [0] = 'T', [1] = 'W', [2] = 'X', [3] = 'S',
     [4] = 'T', [5] = 'A', [6] = 'T', [7] = 'E',
@@ -172,6 +180,8 @@ static const uint8_t format5_state_golden[TWX_SNAPSHOT_V5_SIZE] = {
     [52] = 0x7c, [53] = 0xb4, [54] = 0x7c, [55] = 0x7a,
     [56] = 0x85, [57] = 0xda, [58] = 0xbd, [59] = 0x8b,
     [60] = 0x48, [61] = 0x89, [62] = 0x2c, [63] = 0xa7,
+    [196] = 0xff, [197] = 0x40, [198] = 0x00,
+    [199] = 0x01, [200] = 0x00, [201] = 1,
     [275] = 0x0f, [277] = 0xff, [278] = 0x01,
     [287] = 0x0f, [289] = 0xff, [290] = 0x01,
     [306] = 0x24,
@@ -190,6 +200,17 @@ static const uint8_t format5_state_golden[TWX_SNAPSHOT_V5_SIZE] = {
     [553] = 0x04, [554] = 0x03, [555] = 0x02, [556] = 0x01,
     [557] = 0xff, [558] = 0xff, [559] = 0xff, [560] = 0xff
 };
+
+/* The stopped-timer expectation for a decoded legacy wire. A legacy image
+ * carries the old stopped timer (all-zero bytes 196-203), so a decode-and-
+ * re-encode must reproduce a stopped timer rather than the model's power-on
+ * policy. The buffer is filled from the documented format-5 golden so only the
+ * eight timer bytes differ from the reset-encode golden. */
+static void twx_test_stopped_timer_golden(uint8_t out[TWX_SNAPSHOT_V5_SIZE])
+{
+    (void)memcpy(out, format5_golden, TWX_SNAPSHOT_V5_SIZE);
+    (void)memset(out + 196, 0, 8u);
+}
 
 static int fail(const char *case_name, const char *detail)
 {
@@ -256,6 +277,7 @@ static int case_wire(void)
     uint8_t color_image[TWX_ROM_SIZE];
     uint8_t collision_wire[TWX_SNAPSHOT_V5_SIZE];
     uint8_t state_wire[TWX_SNAPSHOT_V5_SIZE];
+    uint8_t stopped[TWX_SNAPSHOT_V5_SIZE];
     twx_machine *machine = NULL;
     twx_machine *color = NULL;
     twx_machine *restored = NULL;
@@ -312,10 +334,11 @@ static int case_wire(void)
         goto done;
     }
 
+    twx_test_stopped_timer_golden(stopped);
     if (twx_snapshot_decode(machine, format1_golden, sizeof(format1_golden)) !=
             TWX_SNAPSHOT_RESULT_OK ||
         !twx_snapshot_encode(machine, after) ||
-        memcmp(after, format5_golden, sizeof(after)) != 0) {
+        memcmp(after, stopped, sizeof(after)) != 0) {
         fail("wire", "frozen format-1 snapshot did not restore and re-encode as v5");
         goto done;
     }
@@ -326,10 +349,11 @@ static int case_wire(void)
     legacy_v2[29] = 0x01u;
     legacy_v2[372] = 0u;
     legacy_v2[373] = 0u;
+    twx_test_stopped_timer_golden(stopped);
     if (twx_snapshot_decode(machine, legacy_v2, sizeof(legacy_v2)) !=
             TWX_SNAPSHOT_RESULT_OK ||
         !twx_snapshot_encode(machine, after) ||
-        memcmp(after, format5_golden, sizeof(after)) != 0) {
+        memcmp(after, stopped, sizeof(after)) != 0) {
         fail("wire", "frozen format-1 plus latch bytes did not restore as v5");
         goto done;
     }
@@ -345,11 +369,12 @@ static int case_wire(void)
         goto done;
     }
 
+    twx_test_stopped_timer_golden(stopped);
     if (!clock_once(machine) || !twx_snapshot_encode(machine, before) ||
         twx_snapshot_decode(machine, initial_golden,
                             sizeof(initial_golden)) != TWX_SNAPSHOT_RESULT_OK ||
         !twx_snapshot_encode(machine, after) ||
-        memcmp(after, format5_golden, sizeof(after)) != 0) {
+        memcmp(after, stopped, sizeof(after)) != 0) {
         fail("wire", "golden state did not restore into the stepped machine");
         goto done;
     }
@@ -495,11 +520,21 @@ typedef struct invalid_case {
     { name_, {{offset_, value_}}, 1u, TWX_SNAPSHOT_RESULT_INVALID }
 
 static const invalid_case invalid_snapshot_cases[] = {
-    ONE("riot timer stopped value", 196, 1),
-    ONE("riot timer stopped prescale", 197, 1),
-    ONE("riot timer stopped phase", 199, 1),
-    ONE("riot timer stopped interrupt", 202, 1),
-    ONE("riot timer stopped underflow", 203, 1),
+    /* A stopped timer is the all-zero tuple. Each row starts from the new
+     * deterministic power-on state, clears it to stopped except one nonzero
+     * field, and requires the stopped branch to reject it. */
+    {"riot timer stopped value", {{197, 0}, {199, 0}, {201, 0}}, 3u,
+     TWX_SNAPSHOT_RESULT_INVALID},
+    {"riot timer stopped prescale", {{196, 0}, {197, 1}, {199, 0}, {201, 0}},
+     4u, TWX_SNAPSHOT_RESULT_INVALID},
+    {"riot timer stopped phase", {{196, 0}, {197, 0}, {199, 1}, {201, 0}}, 4u,
+     TWX_SNAPSHOT_RESULT_INVALID},
+    {"riot timer stopped interrupt",
+     {{196, 0}, {197, 0}, {199, 0}, {201, 0}, {202, 1}}, 5u,
+     TWX_SNAPSHOT_RESULT_INVALID},
+    {"riot timer stopped underflow",
+     {{196, 0}, {197, 0}, {199, 0}, {201, 0}, {203, 1}}, 5u,
+     TWX_SNAPSHOT_RESULT_INVALID},
     {"riot timer zero phase", {{201, 1}, {196, 1}, {197, 1}, {199, 0}},
      4u, TWX_SNAPSHOT_RESULT_INVALID},
     {"riot timer phase exceeds prescale", {{201, 1}, {196, 1}, {197, 1}, {199, 2}},
@@ -1558,11 +1593,14 @@ static int case_grp_vdel_seed(void)
     v1[8] = 1u;         /* version 1 */
     v1[28] = 0x34u;     /* payload 308 */
     v1[29] = 0x01u;
-    v1[231] = 0x5au;    /* GRP0 */
+    v1[231] = 0x5au;    /* GRP0: new latch */
     v1[241] = 0u;       /* VDELP0 clear */
+    v1[293] = 0u;       /* captured old latch (delayed byte) */
     if (twx_snapshot_decode(target, v1, sizeof(v1)) != TWX_SNAPSHOT_RESULT_OK ||
-        !twx_snapshot_encode(target, after) || after[372] != 0x5au) {
-        fail("GRP/VDEL seed", "format-1 GRP0 did not seed the player 0 latch");
+        !twx_snapshot_encode(target, after) ||
+        after[372] != 0u || after[386] != 0x5au) {
+        fail("GRP/VDEL seed",
+             "format-1 GRP0 new latch and delayed old latch were not both observable");
         goto done;
     }
 
@@ -1570,7 +1608,7 @@ static int case_grp_vdel_seed(void)
     v1[293] = 0x3cu;    /* player 0 delayed graphics */
     if (twx_snapshot_decode(target, v1, sizeof(v1)) != TWX_SNAPSHOT_RESULT_OK ||
         !twx_snapshot_encode(target, after) || after[372] != 0x3cu) {
-        fail("GRP/VDEL seed", "format-1 VDEL did not select the delayed latch");
+        fail("GRP/VDEL seed", "format-1 delayed byte did not seed the old latch");
         goto done;
     }
 
@@ -1591,6 +1629,59 @@ static int case_grp_vdel_seed(void)
         goto done;
     }
     (void)puts("SNAPSHOT_GRP_VDEL_PASS");
+    ok = 1;
+
+done:
+    twx_machine_destroy(target);
+    twx_machine_destroy(source);
+    return ok;
+}
+
+/* Format 1 has no latch field. The player record's second byte is the old
+ * latch captured at save time, so a VDEL-clear record whose delayed bytes
+ * differ from GRP must re-encode both the delayed old latches and the GRP new
+ * latches. Derived from encode_player writing out[1] = old_graphics; never
+ * from a captured run. */
+static int case_format1_delayed_seed(void)
+{
+    uint8_t image[TWX_ROM_SIZE] = {0};
+    uint8_t base[TWX_SNAPSHOT_V5_SIZE];
+    uint8_t v1[TWX_SNAPSHOT_V1_SIZE];
+    uint8_t after[TWX_SNAPSHOT_V5_SIZE];
+    twx_machine *source = NULL;
+    twx_machine *target = NULL;
+    int ok = 0;
+
+    if (!create_loaded_machine(TWX_PROFILE_NTSC_COLOR, TWX_CART_UNBANKED_4K,
+                               image, sizeof(image), &source) ||
+        !create_loaded_machine(TWX_PROFILE_NTSC_COLOR, TWX_CART_UNBANKED_4K,
+                               image, sizeof(image), &target) ||
+        !encode_snapshot("format-1 delayed seed baseline", source, base)) {
+        fail("format-1 delayed seed",
+             "could not create Color seeding instances");
+        goto done;
+    }
+
+    (void)memcpy(v1, base, sizeof(v1));
+    v1[8] = 1u;         /* version 1 */
+    v1[28] = 0x34u;     /* payload 308 */
+    v1[29] = 0x01u;
+    v1[231] = 0x5au;    /* GRP0: new latch */
+    v1[232] = 0x0fu;    /* GRP1: new latch */
+    v1[241] = 0u;       /* VDELP0 clear */
+    v1[242] = 0u;       /* VDELP1 clear */
+    v1[293] = 0x3cu;    /* delayed byte != GRP0 */
+    v1[298] = 0x66u;    /* delayed byte != GRP1 */
+    if (twx_snapshot_decode(target, v1, sizeof(v1)) != TWX_SNAPSHOT_RESULT_OK ||
+        !twx_snapshot_encode(target, after) ||
+        after[372] != 0x3cu || after[373] != 0x66u ||
+        after[386] != 0x5au || after[387] != 0x0fu ||
+        after[388] != 0u || after[389] != 0u) {
+        fail("format-1 delayed seed",
+             "VDEL-clear format-1 old latch did not come from the delayed byte");
+        goto done;
+    }
+    (void)puts("SNAPSHOT_FORMAT1_DELAYED_PASS");
     ok = 1;
 
 done:
@@ -1710,8 +1801,9 @@ static int case_legacy_seed_observable(void)
         goto done;
     }
 
-    /* Format 1: new graphics from GRP, old graphics from GRP because VDELP is
-     * clear, and the ball pair from ENABL. */
+    /* Format 1: new graphics from GRP, old graphics from the captured delayed
+     * bytes (0x3c/0x66), which differ from the overridden GRP (0x11/0x22), and
+     * the ball pair from ENABL. */
     (void)memcpy(v1, format4_full_golden, sizeof(v1));
     v1[8] = 1u;
     v1[28] = 0x34u;
@@ -1721,10 +1813,12 @@ static int case_legacy_seed_observable(void)
     v1[235] = 0x03u; /* ENABL */
     v1[241] = 0u;    /* VDELP0 clear */
     v1[242] = 0u;    /* VDELP1 clear */
+    v1[293] = 0x3cu; /* player 0 captured old latch */
+    v1[298] = 0x66u; /* player 1 captured old latch */
     if (twx_snapshot_decode(target, v1, sizeof(v1)) != TWX_SNAPSHOT_RESULT_OK ||
         !twx_snapshot_encode(target, after) ||
         after[386] != 0x11u || after[387] != 0x22u ||
-        after[372] != 0x11u || after[373] != 0x22u ||
+        after[372] != 0x3cu || after[373] != 0x66u ||
         after[388] != 0x03u || after[389] != 0x03u ||
         after[390] != 0u || after[391] != 0u || after[392] != 68u ||
         !appended_bytes_zero(after, 393u, TWX_SNAPSHOT_V5_SIZE)) {
@@ -1983,7 +2077,8 @@ static int case_format5_continuation(void)
         }
     }
 
-    /* Mid-object: with VDELBL clear, ENABL 2 loads both ball latches; setting
+    /* Mid-object: ENABL 2 sets the ball new enable, and the following GRP1
+     * write unconditionally cross-loads it into the ball old enable. Setting
      * VDELBL and then writing ENABL 0 updates only the new latch, leaving the
      * old latch at 2 while the ENABL register reads 0. */
     if (!create_loaded_machine(TWX_PROFILE_NTSC_COLOR, TWX_CART_UNBANKED_4K,
@@ -1995,7 +2090,8 @@ static int case_format5_continuation(void)
         fail("format5 continuation", "could not create mid-object instances");
         goto done;
     }
-    twx_tia_write(object_source, 0x1Fu, 0x02u); /* ENABL 2, VDELBL clear */
+    twx_tia_write(object_source, 0x1Fu, 0x02u); /* ENABL 2 sets new enable */
+    twx_tia_write(object_source, 0x1Cu, 0x00u); /* GRP1 cross-loads old enable=2 */
     twx_tia_write(object_source, 0x27u, 0x01u); /* VDELBL set */
     twx_tia_write(object_source, 0x1Fu, 0x00u); /* new enable 0, old stays 2 */
     twx_tia_write(object_source, 0x08u, 0x1Eu); /* COLUPF lights the ball */
@@ -2956,6 +3052,7 @@ static int case_domains(void)
     if (!case_color_scalar_domains() || !case_board_identities() ||
         !case_wsync_at_h_zero() || !case_cpu_stop() ||
         !case_missile_ball_continuation() || !case_grp_vdel_seed() ||
+        !case_format1_delayed_seed() ||
         !case_format1_diagnostic_grp() ||
         !case_format4_full_golden() || !case_legacy_seed_observable() ||
         !case_stale_latch_control() || !case_format5_continuation() ||

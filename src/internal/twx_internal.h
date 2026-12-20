@@ -164,7 +164,7 @@ typedef struct twx_audio_output_state {
 typedef struct twx_tia_player {
     uint8_t phase; /* 0..159 visible counter clocks, independent of capture */
     uint8_t new_graphics; /* latch written by GRP0/GRP1 */
-    uint8_t old_graphics; /* displayed latch; VDEL copies new into this */
+    uint8_t old_graphics; /* old latch; written only by the opposite cross-load */
     uint8_t motion_remaining;
     uint8_t motion_delay;
     bool motion_left;
@@ -173,7 +173,7 @@ typedef struct twx_tia_player {
 typedef struct twx_tia_object {
     uint8_t phase; /* 0..159 visible counter clocks */
     uint8_t new_enable; /* ball ENABL new latch; unused by missiles */
-    uint8_t old_enable; /* displayed ball ENABL latch; unused by missiles */
+    uint8_t old_enable; /* ball old latch; written only by the GRP1 cross-load; unused by missiles */
     uint8_t motion_remaining;
     uint8_t motion_delay;
     bool motion_left;
