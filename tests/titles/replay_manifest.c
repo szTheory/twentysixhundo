@@ -2,15 +2,13 @@
 
 #include "replay_manifest.h"
 
+#include "../portable_stat.h"
+
 #include "internal/twx_internal.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#if defined(__unix__) || defined(__APPLE__)
-#include <sys/stat.h>
-#include <unistd.h>
-#endif
 
 /* Phase 41 bounded manifest reader and fixture admission.
  *
@@ -497,11 +495,11 @@ bool twx_title_infer_mapper(uint64_t extent, twx_cartridge_id *mapper)
     return false;
 }
 
-/* Image admission uses POSIX filesystem semantics (lstat, S_ISREG), so it is
- * compiled only on POSIX hosts. The manifest parser above stays portable; a
- * non-POSIX caller receives the same fail-closed refusal instead of a link or
- * compile error. A null digest admits without an identity check. */
-#if defined(__unix__) || defined(__APPLE__)
+/* Image admission uses the platform-guarded stat helper on every host. POSIX
+ * keeps the lstat symlink refusal, and _WIN32 uses stat with the same
+ * regular-file and directory predicates. A non-regular file or a
+ * non-directory is refused everywhere. A null digest admits without an
+ * identity check. */
 static twx_status admit_image_common(const char *fixture_dir,
                                      const char *image_name, uint64_t extent,
                                      const uint8_t *expected_digest,
@@ -522,8 +520,8 @@ static twx_status admit_image_common(const char *fixture_dir,
         return TWX_INVALID_ARGUMENT;
     }
     /* The fixture directory must be a real directory, never a symlink. */
-    if (lstat(fixture_dir, &info) != 0 || S_ISLNK(info.st_mode) ||
-        !S_ISDIR(info.st_mode)) {
+    if (twx_stat_nofollow(fixture_dir, &info) != 0 ||
+        !twx_stat_is_directory(&info)) {
         return TWX_INVALID_ARGUMENT;
     }
     path_length = snprintf(path, sizeof(path), "%s/%s", fixture_dir,
@@ -532,8 +530,8 @@ static twx_status admit_image_common(const char *fixture_dir,
         return TWX_INVALID_ARGUMENT;
     }
     /* The image must be a real regular file under that directory. */
-    if (lstat(path, &info) != 0 || S_ISLNK(info.st_mode) ||
-        !S_ISREG(info.st_mode)) {
+    if (twx_stat_nofollow(path, &info) != 0 ||
+        !twx_stat_is_regular_file(&info)) {
         return TWX_INVALID_ARGUMENT;
     }
 
@@ -579,25 +577,16 @@ static twx_status admit_image_common(const char *fixture_dir,
     *size_out = extent_size;
     return TWX_OK;
 }
-#endif
 
 twx_status twx_title_admit_image(const char *fixture_dir,
                                  const twx_title_manifest *manifest,
                                  uint8_t **bytes_out, size_t *size_out)
 {
-#if !defined(__unix__) && !defined(__APPLE__)
-    (void)fixture_dir;
-    (void)manifest;
-    (void)bytes_out;
-    (void)size_out;
-    return TWX_INVALID_ARGUMENT;
-#else
     if (manifest == NULL) {
         return TWX_INVALID_ARGUMENT;
     }
     return admit_image_common(fixture_dir, manifest->image, manifest->extent,
                               manifest->sha256, bytes_out, size_out);
-#endif
 }
 
 twx_status twx_title_admit_image_unpinned(const char *fixture_dir,
@@ -606,17 +595,8 @@ twx_status twx_title_admit_image_unpinned(const char *fixture_dir,
                                           uint8_t **bytes_out,
                                           size_t *size_out)
 {
-#if !defined(__unix__) && !defined(__APPLE__)
-    (void)fixture_dir;
-    (void)image_name;
-    (void)extent;
-    (void)bytes_out;
-    (void)size_out;
-    return TWX_INVALID_ARGUMENT;
-#else
     return admit_image_common(fixture_dir, image_name, extent, NULL, bytes_out,
                               size_out);
-#endif
 }
 
 void twx_title_release_image(uint8_t *bytes)

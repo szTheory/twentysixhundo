@@ -59,12 +59,14 @@ const char *twx_title_manifest_error(twx_status status);
 const char *twx_title_mapper_token(twx_cartridge_id mapper);
 
 /* Admit the manifest's image from the owner-supplied fixture directory.
- * Refuses a null or empty directory, a directory that is a symlink or not a
- * directory, an image that is a symlink or not a regular file, a read shorter
- * or longer than the manifest extent, and an image whose SHA-256 differs from
- * the manifest. Every refusal is a fixed path-free status and leaves the
- * outputs unchanged. On success the caller owns `*bytes_out` and must release
- * it with twx_title_release_image. */
+ * Refuses a null or empty directory, a directory that is not a directory (and,
+ * on POSIX, is a symlink), an image that is not a regular file (and, on POSIX,
+ * is a symlink), a read shorter or longer than the manifest extent, and an
+ * image whose SHA-256 differs from the manifest. The Windows path rejects a
+ * non-regular file or a non-directory through the stat predicate. Every
+ * refusal is a fixed path-free status and leaves the outputs unchanged. On
+ * success the caller owns `*bytes_out` and must release it with
+ * twx_title_release_image. */
 twx_status twx_title_admit_image(const char *fixture_dir,
                                  const twx_title_manifest *manifest,
                                  uint8_t **bytes_out, size_t *size_out);
@@ -76,10 +78,11 @@ twx_status twx_title_admit_image(const char *fixture_dir,
 bool twx_title_infer_mapper(uint64_t extent, twx_cartridge_id *mapper);
 
 /* Admit a manifest-less image of a known exact extent without a digest. It
- * applies the same bare-name, lstat, symlink, regular-file, exact-extent, EOF
- * and bounded-read checks as twx_title_admit_image, but verifies no digest and
- * leaves the outputs unchanged on refusal. The caller supplies the extent it
- * already read from lstat. On success the caller owns `*bytes_out`. */
+ * applies the same bare-name, stat, symlink (POSIX), regular-file,
+ * exact-extent, EOF and bounded-read checks as twx_title_admit_image, but
+ * verifies no digest and leaves the outputs unchanged on refusal. The caller
+ * supplies the extent it already read from the file's stat. On success the
+ * caller owns `*bytes_out`. */
 twx_status twx_title_admit_image_unpinned(const char *fixture_dir,
                                           const char *image_name,
                                           uint64_t extent,

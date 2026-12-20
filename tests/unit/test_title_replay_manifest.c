@@ -9,6 +9,7 @@
 #include "twentysixhundo/twentysixhundo.h"
 #include "internal/twx_internal.h"
 #include "replay_manifest.h"
+#include "../portable_stat.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -590,6 +591,7 @@ static int run_admission_refusals(void)
     uint8_t longer[IMAGE_BYTES + 1u];
     uint8_t digest[32];
     twx_title_manifest manifest;
+    struct stat info;
     twx_status status;
     uint8_t *bytes;
     size_t size;
@@ -644,6 +646,20 @@ static int run_admission_refusals(void)
             goto cleanup;
         }
         twx_title_release_image(bytes);
+    }
+
+    /* The helper's POSIX branch reports the real regular file and the real
+     * directory with the same predicates admission uses. */
+    if (!join_path(path, sizeof(path), dir, "good.a26") ||
+        twx_stat_nofollow(path, &info) != 0 ||
+        !twx_stat_is_regular_file(&info) || twx_stat_is_directory(&info)) {
+        (void)fail("the helper refused the admitted image");
+        goto cleanup;
+    }
+    if (twx_stat_nofollow(dir, &info) != 0 || !twx_stat_is_directory(&info) ||
+        twx_stat_is_regular_file(&info)) {
+        (void)fail("the helper refused the fixture directory");
+        goto cleanup;
     }
 
     /* A null and an empty directory are refused. The call is sequenced before
@@ -718,7 +734,15 @@ static int run_admission_refusals(void)
         if (expect_admission_refusal("symlink-image", status, bytes, size)) {
             goto cleanup;
         }
+        /* The POSIX helper branch still sees the link and refuses it as a
+         * regular file, which is the rule admission relies on. */
+        if (twx_stat_nofollow(link_path, &info) != 0 ||
+            twx_stat_is_regular_file(&info)) {
+            (void)fail("the helper admitted a symlinked image");
+            goto cleanup;
+        }
     }
+    (void)puts("TITLE_REPLAY_MANIFEST_STAT_POSIX_PASS");
 
     /* A non-regular image is refused. */
     if (!join_path(path, sizeof(path), dir, "notfile.a26")) {

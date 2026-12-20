@@ -3,17 +3,18 @@
 
 /* Phase 51 portability guard for the test drivers.
  *
- * The title replay driver is compiled on the Windows MSYS2 UCRT64/MinGW lane,
- * whose <sys/stat.h> has no lstat or S_ISLNK. These helpers keep the POSIX
- * admission rule exactly as it was (a symlink is refused and only a real
- * regular file or real directory is admitted) while giving Windows a stat-based
- * branch with the same regular/directory predicates.
+ * The title replay driver and title image admission are compiled on the
+ * Windows MSYS2 UCRT64/MinGW lane, whose <sys/stat.h> has no lstat or
+ * S_ISLNK. These helpers keep the POSIX admission rule exactly as it was (a
+ * symlink is refused and only a real regular file or real directory is
+ * admitted) while giving Windows a stat-based branch with the same
+ * regular/directory predicates.
  *
- * On _WIN32 the symlink test is deliberately absent: symlink-to-manifest
- * admission is a POSIX filesystem concern, and the image admission in
- * tests/titles/replay_manifest.c stays under its POSIX guard and fails closed
- * on Windows. This is a test-driver portability guard, not an emulation change
- * (gap-closure decision D-02). */
+ * On POSIX the branch uses lstat plus the symlink refusal. On _WIN32 the
+ * branch uses stat with the same regular-file and directory predicates; the
+ * symlink test is deliberately absent because symlink admission is a POSIX
+ * filesystem concern. This is a test-driver portability guard, not an
+ * emulation change (gap-closure decision D-02). */
 
 #include <stdbool.h>
 #include <sys/stat.h>

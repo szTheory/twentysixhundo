@@ -281,9 +281,19 @@ add_test(NAME installed_game2048_play_controls
     "-DTWX_GAME2048_NO_MOVES_IMAGE=${TWX_GAME2048_NO_MOVES_IMAGE}"
     "-DTWX_DIAGNOSTIC_IMAGE=${TWX_DIAGNOSTIC_IMAGE}"
     "-DTWX_GAME2048_PLAY_CONTROLS=${TWX_GAME2048_PLAY_CONTROLS}"
+    "-DTWX_ENABLE_SANITIZERS=${TWX_ENABLE_SANITIZERS}"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/game2048_play_controls.cmake")
-set_tests_properties(installed_game2048_natural installed_game2048_play_controls
-  PROPERTIES TIMEOUT 30)
+set_tests_properties(installed_game2048_natural PROPERTIES TIMEOUT 30)
+# The controls lane runs every control in turn; under ASan+UBSan on CI the
+# subprocesses are slower, so the total bound follows the sanitizer mode and
+# stays below the canonical check's 300-second stage bound.
+if(TWX_ENABLE_SANITIZERS)
+  set(TWX_GAME2048_PLAY_CONTROLS_LANE_TIMEOUT 120)
+else()
+  set(TWX_GAME2048_PLAY_CONTROLS_LANE_TIMEOUT 30)
+endif()
+set_tests_properties(installed_game2048_play_controls PROPERTIES
+  TIMEOUT ${TWX_GAME2048_PLAY_CONTROLS_LANE_TIMEOUT})
 
 add_test(NAME installed_cpu_stack_guest
   COMMAND twx_cpu_stack_consumer "${TWX_CPU_STACK_IMAGE}")

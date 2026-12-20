@@ -93,7 +93,7 @@ Command, run in the background with the SDL dummy drivers and no window opened:
     cmake -DTWX_DASM_ARCHIVE=build/inputs/dasm-v2.20.18.tar.gz -DTWX_ENABLE_SDL3_HOST=ON -P scripts/qualify.cmake
 
 This pair is the latest full Darwin canonical run. It supersedes the
-`11b800daa2803422cc0bcb8c` pair (2026-12-20) for the current inventory; that
+`d38723d322167cdfebcf64db` pair (2026-12-20) for the current inventory; that
 pair's counts and durations remain its own observation and are listed with the
 historical runs below. This Darwin run does not build the Linux libretro module,
 so the Phase 40 savestate, run-ahead and latency lanes and the Phase 42 palette
@@ -102,18 +102,25 @@ fail-closed count is recorded here.
 
 | Field | Observed value |
 |---|---|
-| Run token | `d38723d322167cdfebcf64db`; bound 180 seconds per canonical run |
+| Run token | `ab06dbfee80f6ca0c6fba8e6`; bound 180 seconds per canonical run |
 | Date | 2026-12-20 (UTC) |
-| Source identity | Base commit `82a3513`; source tree SHA-256 `64625b9f7fc6f47c74e664d8b30e09ea2739f52f18e0b2987f1b4c2c1eb82cbd`, identical in both transcripts |
+| Source identity | Base commit `33ba3bf`; source tree SHA-256 `02df22b9468eb18be56eeb2f576816ea8261c81da6f65045c9490610bc933026`, identical in both transcripts |
 | Toolchain | CMake/CTest 4.4.3; AppleClang 21.0.0.21000101; Darwin/arm64; SDL 3.4.22 SDK/runtime; Unix Makefiles, Release, C17 |
 | Result lines | Both modes: `FULL_HOST_CHECK_PASSED`, retained in each mode's transcript; the outer driver printed `QUALIFICATION_PASSED: regular and ASan+UBSan canonical runs` and exited 0; that output and exit status are not part of the retained per-mode transcripts |
-| Regular | 220/220 core lanes (12.68 s CTest) and 136/136 installed consumer/host lanes (15.31 s CTest); relocated consumer build 1.60 s; whole mode 56.42 s, 31% of its bound |
-| ASan + UBSan | 220/220 core lanes (44.05 s CTest) and 136/136 installed consumer/host lanes (47.89 s CTest); relocated consumer build 2.31 s; whole mode 135.65 s, 75% of its bound; no sanitizer finding |
-| Artifact identities | Core archive `268c402381ead201070dd6b866133132d8730d97c3e9a33dcc1c42f8b6cc68a2` (regular) and `692b7d0cb753efa9cc1e87548afe9abe403d5564491cb07aa94e2bd8ca52462d` (ASan+UBSan); relocated `twx_object_probe_consumer` `c8289f32f4b55d047e76ed37d599a47a7360390ec981c349619cfb3e806aafd5` / `4d35ef3a555417abb0d0bbc009d9c4735681ecc1f5dc3f428e88e160ae7853a3`; host `sdl3/twx_sdl3_pcm` `3d3defa9fd822bca1b5f15860b90ed05e46c57d8bd7e0055e438a725fdddafe9` / `a91b6eeac01a7d9db20835000ddd26ffdaab404e2e10fa77895547595127c594` and `sdl3/twx_sdl3_object_picture` `5ce40e84bf96fd66a29e6ba11345fcee7eabb80abc0919598bc4a082e3df8c13` / `2406964d598003336489d1d81b62163aeacf3e72a470719a7d2f93901c68d4b4`; the complete consumer and host set is in the retained transcripts |
+| Regular | 220/220 core lanes (11.49 s CTest) and 136/136 installed consumer/host lanes (14.40 s CTest); relocated consumer build 1.35 s; whole mode 54.93 s, 31% of its bound |
+| ASan + UBSan | 220/220 core lanes (41.63 s CTest) and 136/136 installed consumer/host lanes (48.14 s CTest); relocated consumer build 2.07 s; whole mode 132.97 s, 74% of its bound; no sanitizer finding |
+| Artifact identities | Core archive `5c990fd322fc39e318cc57e2d037f55bfefa36ccdba07168642d99389c8e7a54` (regular) and `bc464e5690adbe817d1810347b28702a6b1850ebbfd1b6701bd069d73ba68336` (ASan+UBSan); relocated `twx_object_probe_consumer` `c8289f32f4b55d047e76ed37d599a47a7360390ec981c349619cfb3e806aafd5` / `20d7d961cae5fe38830711ff40172a7bae801227d9be6d9b7946ec891334fdae`; host `sdl3/twx_sdl3_pcm` `3d3defa9fd822bca1b5f15860b90ed05e46c57d8bd7e0055e438a725fdddafe9` / `b3d0b1a42f36d480769cb6c70a333ae8652da369b73dd652b951ffa14714ad37` and `sdl3/twx_sdl3_object_picture` `5ce40e84bf96fd66a29e6ba11345fcee7eabb80abc0919598bc4a082e3df8c13` / `2e9cc9ec344670a10fb02168a05c488448c51e6faab077b4bedebb2f88f58dc0`; the complete consumer and host set is in the retained transcripts |
 | Missingno cross-check | `MISSINGNO_ADMISSION_OK tests=17 selected=17` and `MISSINGNO_SELFTEST_PASS tests=17 selected=17`; admission and the differential runner remain part of the core CTest total |
 | SDL output | SDL SDK/runtime 3.4.22; both video and audio used dummy drivers; `SDL3_DUMMY_READY` confirmed a hidden software renderer |
 | Libretro lanes | This Darwin run does not build the Linux libretro module. The live fail-closed libretro inventory is 112/112 lanes, measured in the pinned Linux x86_64 release lane (`LIBRETRO_INVENTORY_PASS: lanes=112`); the Phase 42 palette option lane and its two controls pass there, the savestate PCM-vacuity control is now a required lane, and the Phase 40 savestate, latency and run-ahead lanes and their four broken-host controls, plus the Phase 43 determinism, work and pacing lanes, remain part of that pinned lane |
-| Transcripts | `regular.log` and `asan-ubsan.log` under `build/qualification-d38723d322167cdfebcf64db/`; per-mode build roots were removed by the driver |
+| Transcripts | `regular.log` and `asan-ubsan.log` under `build/qualification-ab06dbfee80f6ca0c6fba8e6/`; per-mode build roots were removed by the driver |
+
+The `d38723d322167cdfebcf64db` pair of 2026-12-20 remains historical. At base
+commit `82a3513d88094628b90a41c70ed523f9f26f3a34` and source tree SHA-256
+`64625b9f7fc6f47c74e664d8b30e09ea2739f52f18e0b2987f1b4c2c1eb82cbd` it recorded
+220/220 core and 136/136 installed consumer/host lanes before the 51-13
+portable image-admission and mode-aware consumer-control-bound fixes; those
+counts remain that run's observation.
 
 The `11b800daa2803422cc0bcb8c` pair of 2026-12-20 remains historical. At base
 commit `2d08de747b5533d8d38edd71d037b63ddf6d2c96` and source tree SHA-256
@@ -1633,25 +1640,25 @@ acceptance. Every value below is this run's observation.
 
 | Field | Observed value |
 |---|---|
-| Source base | Commit `82a3513d88094628b90a41c70ed523f9f26f3a34`; SOURCE_TREE_SHA256 `64625b9f7fc6f47c74e664d8b30e09ea2739f52f18e0b2987f1b4c2c1eb82cbd`, identical in both transcripts |
+| Source base | Commit `33ba3bf92c83ed0180e5bd3e9dea177f90e89baa`; SOURCE_TREE_SHA256 `02df22b9468eb18be56eeb2f576816ea8261c81da6f65045c9490610bc933026`, identical in both transcripts |
 | Canonical command | `cmake -DTWX_DASM_ARCHIVE=build/inputs/dasm-v2.20.18.tar.gz -DTWX_ENABLE_SDL3_HOST=ON -P scripts/qualify.cmake` |
-| Paired driver | `QUALIFICATION_PASSED: regular and ASan+UBSan canonical runs`, exit 0 (token `d38723d322167cdfebcf64db`); both mode transcripts end with `FULL_HOST_CHECK_PASSED` |
+| Paired driver | `QUALIFICATION_PASSED: regular and ASan+UBSan canonical runs`, exit 0 (token `ab06dbfee80f6ca0c6fba8e6`); both mode transcripts end with `FULL_HOST_CHECK_PASSED` |
 | Toolchain | CMake/CTest 4.4.3; AppleClang 21.0.0.21000101; Darwin/arm64; SDL 3.4.22 SDK/runtime; Unix Makefiles, Release, C17 |
-| Regular lane counts and duration | 220/220 core lanes (12.68 s CTest) and 136/136 installed consumer and host lanes (15.31 s CTest); relocated consumer build 1.60 s; whole mode 56.42 s, 31% of its 180-second bound |
-| ASan + UBSan lane counts and duration | 220/220 core lanes (44.05 s CTest) and 136/136 installed consumer and host lanes (47.89 s CTest); relocated consumer build 2.31 s; whole mode 135.65 s, 75% of its 180-second bound; no AddressSanitizer, LeakSanitizer or UBSan finding |
+| Regular lane counts and duration | 220/220 core lanes (11.49 s CTest) and 136/136 installed consumer and host lanes (14.40 s CTest); relocated consumer build 1.35 s; whole mode 54.93 s, 31% of its 180-second bound |
+| ASan + UBSan lane counts and duration | 220/220 core lanes (41.63 s CTest) and 136/136 installed consumer and host lanes (48.14 s CTest); relocated consumer build 2.07 s; whole mode 132.97 s, 74% of its 180-second bound; no AddressSanitizer, LeakSanitizer or UBSan finding |
 | Resolved sweep bounds | `SWEEP_TIMEOUT_BOUND: 10 mode=OFF` in the regular transcript and `SWEEP_TIMEOUT_BOUND: 60 mode=ON` in the sanitized transcript, each with `SWEEP_PASSED: mode=authored programs=6 ran=6` and `SWEEP_CONTROLS_PASSED` |
-| Release-gate fixes | 51-07 routed every Windows-compiled stat site through a platform-guarded helper (POSIX keeps `lstat` plus symlink rejection) and made the authored-sweep liveness bound sanitizer-aware (10 s regular, 60 s sanitized); 51-10 accepts a CRLF line ending in the title manifest parser, admitting a carriage return only immediately before a line feed and stripping one trailing CR per line, because CMake has no reliable binary-write primitive and its `file(WRITE)` emits CRLF on Windows; none changed a refusal literal, the NUL/semicolon/final-newline rejection or a control-flow branch |
-| Retained transcripts | `build/qualification-d38723d322167cdfebcf64db/regular.log` and `build/qualification-d38723d322167cdfebcf64db/asan-ubsan.log` |
+| Release-gate fixes | 51-07 routed every Windows-compiled stat site through a platform-guarded helper (POSIX keeps `lstat` plus symlink rejection) and made the authored-sweep liveness bound sanitizer-aware (10 s regular, 60 s sanitized); 51-10 accepts a CRLF line ending in the title manifest parser, admitting a carriage return only immediately before a line feed and stripping one trailing CR per line, because CMake has no reliable binary-write primitive and its `file(WRITE)` emits CRLF on Windows; 51-13 made title image admission portable so the authored sweep runs on Windows, routing every stat through the shared helper while POSIX keeps the `lstat` symlink refusal and `_WIN32` uses the matching `stat` predicates, and split the game2048 control-subprocess bounds so the deliberately timing-out control keeps 2 s and every semantic control takes a mode-aware 2 s regular / 20 s sanitized execution bound threaded explicitly from the sanitizer setting; none changed a refusal literal, the NUL/semicolon/final-newline rejection or a control-flow branch |
+| Retained transcripts | `build/qualification-ab06dbfee80f6ca0c6fba8e6/regular.log` and `build/qualification-ab06dbfee80f6ca0c6fba8e6/asan-ubsan.log` |
 | Libretro image ID and toolchain | `twx-libretro-build:ubuntu24.04`, image ID `sha256:ca69ab0b67f53a18b43c0bdda3b5a49c23bb1a6a46de8c77b060dec21b6b678d`; GCC 13.3.0 |
-| Release lane | `LIBRETRO_LANE_MODE_PASS: mode=release tests=117` (56.57 s CTest) |
-| Sanitized lane | `LIBRETRO_LANE_MODE_PASS: mode=sanitized tests=100` (105.74 s CTest); no AddressSanitizer, LeakSanitizer or UBSan report |
+| Release lane | `LIBRETRO_LANE_MODE_PASS: mode=release tests=117` (72.92 s CTest) |
+| Sanitized lane | `LIBRETRO_LANE_MODE_PASS: mode=sanitized tests=100` (112.05 s CTest); no AddressSanitizer, LeakSanitizer or UBSan report |
 | Combined lane | `LIBRETRO_LANE_PASS: release=117 sanitized=100`, exit 0 |
 | Inventory | `LIBRETRO_INVENTORY_PASS: lanes=112` in both modes |
 | Snapshot extents | `SNAPSHOT_WIRE_PASS` (test 108) and `SNAPSHOT_DOMAINS_PASS` (test 109) in both transcripts; the 372/374/386/393/561-byte ladder is unchanged and format 5 is written at 561 |
 | Published release | Pending publication: wave 6 records the `v0.10.0-preview.1` tag, workflow run, snapshot commit and archive digests after the release gates are green |
 
 The paired driver ran on the fixed tree without a load-induced timeout: the
-regular mode finished at 56.42 s and the sanitized mode at 135.65 s, both inside
+regular mode finished at 54.93 s and the sanitized mode at 132.97 s, both inside
 the unchanged 180-second bound. The Linux x86_64 lane is build and qualification
 evidence only and is never performance evidence. The published-release fields
 remain deferred until wave 6 observes the tag workflow. No private title, path,
