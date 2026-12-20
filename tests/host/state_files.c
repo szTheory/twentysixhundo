@@ -11,6 +11,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "../portable_stat.h"
+
 static char state_dir[4096],slot_path[8192],target_path[8192];
 static twx_state_file_ops real_ops,observed_ops;
 static size_t read_bytes,write_calls,open_calls;
@@ -39,7 +41,7 @@ static void clear_stages(void)
 static void clear_slot(void)
 {
     struct stat st;
-    if(lstat(slot_path,&st)==0) {
+    if(twx_stat_nofollow(slot_path,&st)==0) {
         if(S_ISDIR(st.st_mode)) (void)rmdir(slot_path);
         else (void)unlink(slot_path);
     }

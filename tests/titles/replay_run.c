@@ -19,6 +19,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "../portable_stat.h"
+
 /* Phase 41 TITLE-01/TITLE-03 out-of-band private title replay.
  *
  * The driver mirrors the libretro adapter's bounded call: one call advances at
@@ -163,8 +165,8 @@ static twx_manifest_scan find_manifest(const char *directory, const char *title,
         {
             struct stat info;
 
-            if (lstat(path, &info) != 0 || S_ISLNK(info.st_mode) ||
-                !S_ISREG(info.st_mode)) {
+            if (twx_stat_nofollow(path, &info) != 0 ||
+                !twx_stat_is_regular_file(&info)) {
                 (void)closedir(handle);
                 return TWX_MANIFEST_SCAN_REFUSED;
             }
@@ -1098,11 +1100,11 @@ static int run_sweep_program(const char *fixture_dir, const char *image_path,
                                      "unsafe_path");
     }
     memset(&manifest, 0, sizeof(manifest));
-    if (lstat(manifest_path, &info) == 0) {
+    if (twx_stat_nofollow(manifest_path, &info) == 0) {
         uint8_t buffer[TWX_TITLE_MANIFEST_MAX + 1u];
         size_t size = 0u;
 
-        if (S_ISLNK(info.st_mode) || !S_ISREG(info.st_mode) ||
+        if (!twx_stat_is_regular_file(&info) ||
             !read_manifest_file(manifest_path, buffer, sizeof(buffer), &size) ||
             twx_title_manifest_parse(buffer, size, &manifest) != TWX_OK ||
             strcmp(manifest.image, base) != 0 ||
@@ -1129,8 +1131,8 @@ static int run_sweep_program(const char *fixture_dir, const char *image_path,
      * extent is one of the five supported board sizes. The board is labeled
      * inferred-by-extent and the identity is none; the mapper is provisional,
      * never a verdict. */
-    if (lstat(image_path, &info) != 0 || S_ISLNK(info.st_mode) ||
-        !S_ISREG(info.st_mode) || info.st_size <= 0) {
+    if (twx_stat_nofollow(image_path, &info) != 0 ||
+        !twx_stat_is_regular_file(&info) || info.st_size <= 0) {
         return write_refusal_receipt(receipt_path, title, "refused:unsafe_path",
                                      "unsafe_path");
     }
@@ -1273,8 +1275,8 @@ int main(int argc, char **argv)
         if (strlen(image_path) >= TWX_TITLE_PATH_CAPACITY) {
             return fail_literal("title replay image path is too long");
         }
-        if (lstat(fixture_dir, &info) != 0 || S_ISLNK(info.st_mode) ||
-            !S_ISDIR(info.st_mode)) {
+        if (twx_stat_nofollow(fixture_dir, &info) != 0 ||
+            !twx_stat_is_directory(&info)) {
             return fail_literal("fixture directory is missing or unsafe");
         }
         return run_sweep_program(fixture_dir, image_path, receipt_path,
@@ -1288,8 +1290,8 @@ int main(int argc, char **argv)
         strlen(snapshot_path) >= TWX_TITLE_PATH_CAPACITY) {
         return fail_literal("title replay snapshot path is too long");
     }
-    if (lstat(fixture_dir, &info) != 0 || S_ISLNK(info.st_mode) ||
-        !S_ISDIR(info.st_mode)) {
+    if (twx_stat_nofollow(fixture_dir, &info) != 0 ||
+        !twx_stat_is_directory(&info)) {
         return fail_literal("fixture directory is missing or unsafe");
     }
 

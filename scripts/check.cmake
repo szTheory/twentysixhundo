@@ -3185,10 +3185,15 @@ set(TWX_SWEEP_FIXTURE_DIR "${TWX_CHECK_ROOT}/sweep-fixtures")
 set(TWX_SWEEP_WORK "${TWX_CHECK_ROOT}/sweep-work")
 set(TWX_SWEEP_REPORT "${TWX_CHECK_ROOT}/sweep-report.txt")
 set(TWX_SWEEP_CONTROLS_DIR "${TWX_CHECK_ROOT}/sweep-controls")
-# Measured from the first authored run on this host: the slowest authored
-# program took 0.69 s, so 10 s leaves a wide bound while a hung program still
-# fails the stage instead of hanging the check.
-set(TWX_SWEEP_TIMEOUT 10)
+# Phase 51 gap-closure D-01: the per-program bound is a liveness limit, not a
+# performance assertion. Regular mode keeps the measured 10 s (the slowest
+# authored program took 0.69 s); sanitized mode resolves 60 s because ASan+UBSan
+# overhead made the first remote tag run exceed 10 s at input-probe.a26. The
+# correctness checks, fault taxonomy and controls are unchanged (D-02).
+include("${TWX_PROJECT_ROOT}/scripts/sweep-bound.cmake")
+twx_resolve_sweep_timeout(TWX_SWEEP_TIMEOUT "${TWX_ENABLE_SANITIZERS}")
+message(STATUS
+  "SWEEP_TIMEOUT_BOUND: ${TWX_SWEEP_TIMEOUT} mode=${TWX_ENABLE_SANITIZERS}")
 
 twx_run_timed_stage("dedicated title replay driver configure"
   "${CMAKE_COMMAND}" -S "${TWX_PROJECT_ROOT}" -B "${TWX_SWEEP_BUILD}"
@@ -3522,6 +3527,10 @@ if(TWX_BUILD_HOST)
   if(IS_DIRECTORY "${TWX_PROJECT_ROOT}/tests/host")
     file(COPY "${TWX_PROJECT_ROOT}/tests/host" DESTINATION "${TWX_EXTERNAL_SOURCE}/tests")
   endif()
+  # The relocated tests/host sources include the shared portable stat helper by
+  # relative path, so stage it alongside them.
+  file(COPY "${TWX_PROJECT_ROOT}/tests/portable_stat.h"
+    DESTINATION "${TWX_EXTERNAL_SOURCE}/tests")
   # The SDL3 host's PCM lane builds the authored fixture recipe so its host
   # advance runs over the real "audio-probe" guest. Stage that recipe and its
   # two headers into the relocated tree at the path the host project includes.
