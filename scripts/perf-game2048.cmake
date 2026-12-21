@@ -235,7 +235,7 @@ foreach(P "mode=none frames=600 batches=5 cc=35841600" "mode=av frames=600 batch
 endforeach()
 twx_perf_snapshot_report_valid("${TWX_LAST_OUTPUT}" SNAPSHOT_REPORT_VALID)
 if(NOT SNAPSHOT_REPORT_VALID)
-  message(FATAL_ERROR "PERF_RECEIPT_INVALID: expected one PASS snapshot report with exact 561-byte extent")
+  message(FATAL_ERROR "PERF_RECEIPT_INVALID: expected one PASS snapshot report with exact 562-byte extent")
 endif()
 twx_perf_stage("retained separate allocation probe" "${ARTIFACTS}/private-probe/twx_allocation_probe" "${ARTIFACTS}/game2048.bin")
 # Fresh driver invocation may use the check's cleanup function; reused handoff

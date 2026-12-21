@@ -177,22 +177,24 @@ controls end to end against a live reference.
 
 ## Savestates
 
-`retro_serialize_size` returns 0 with no content loaded and exactly 561 bytes
+`retro_serialize_size` returns 0 with no content loaded and exactly 562 bytes
 after a load. `retro_serialize` and `retro_unserialize` delegate to the native
-format-5 snapshot (`twx_machine_save_snapshot` / `twx_machine_restore_snapshot`),
+format-6 snapshot (`twx_machine_save_snapshot` / `twx_machine_restore_snapshot`),
 so the payload is the frozen native wire, including the Phase 39 output-stage
-state; there is no libretro-specific header, version or audio blob. A short
+state and the format-6 bus latch; there is no libretro-specific header, version
+or audio blob. The adapter accepts every extent the native decoder accepts, so a
+format-1 through format-5 savestate restores and re-saves as format 6. A short
 buffer, a wrong-size payload, a malformed payload or an unsupported
 `RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT` (netplay rollback or unknown) is a
 bounded refusal that leaves the live machine and the caller buffer unchanged. A
 successful restore discards the per-call audio accumulator and marks the cached
 guest clock for re-anchor; the presentation is deliberately not reset. The
 one-line chunk fixed point is the run-ahead foundation: with the presentation
-phase invariant at each call boundary, the machine-only 561-byte payload is
+phase invariant at each call boundary, the machine-only 562-byte payload is
 sufficient. The Linux lane proves the run-ahead model at depths 1-3 against a
 live uninterrupted reference, and each of the four broken-host controls carries
 the correct model as its positive sibling: omitted and stale restores and a
-one-call-late input must change the published frame and the 561-byte state,
+one-call-late input must change the published frame and the 562-byte state,
 while the leaked-audio control builds the batch with the anchor call's PCM
 prepended and requires the lane's own audio comparison to reject it. The shipped
 `.info` advertises `savestate = "true"` and
@@ -229,7 +231,7 @@ covers the release artifact contract and its seven named negative controls, the
 real-dlopen lifecycle and its oracle control, the `twx_mapper` lanes and their
 three controls, the video and audio frame/lifecycle lanes with their named
 controls, the four savestate lanes (round-trip, refusal, context and
-preservation) over the native 561-byte format-5 snapshot, the three latency
+preservation) over the native 562-byte format-6 snapshot, the three latency
 lanes (same-call, neutral and one-frame-late), the seven run-ahead lanes (depths
 1-3 plus the omitted-load, stale-load, late-input and leaked-audio broken-host
 controls), the include-guard lanes, and the fail-closed Linux-only lane

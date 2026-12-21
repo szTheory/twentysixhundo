@@ -4,13 +4,14 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* A bounded, project-authored malformed cartridge and snapshot corpus. Every
  * byte is assembled here from documented 6502 instructions or derived from a
- * valid 561-byte format-5 record this process saves itself. No upstream
+ * valid 562-byte format-6 record this process saves itself. No upstream
  * binary, game, firmware, external file or random source participates, and no
- * case allocates more than 32 KiB plus 561 bytes.
+ * case allocates more than 32 KiB plus 562 bytes.
  *
  * Each case asserts one exact twx_status derived from the documented refusal
  * contract in include/twentysixhundo/twentysixhundo.h: a wrong load extent is
@@ -19,10 +20,10 @@
  * TWX_INVALID_SNAPSHOT, an unknown format version is
  * TWX_UNSUPPORTED_SNAPSHOT_VERSION, and a different loaded identity is
  * TWX_SNAPSHOT_MISMATCH. Every refusal is required to leave the live machine
- * (its public 561-byte re-encode) and the caller's bytes byte-identical. */
+ * (its public 562-byte re-encode) and the caller's bytes byte-identical. */
 
 enum {
-    SNAPSHOT_SIZE = 561,
+    SNAPSHOT_SIZE = 562,
     ROM_2K_SIZE = 2048,
     ROM_4K_SIZE = 4096,
     ROM_8K_SIZE = 8192,
@@ -32,11 +33,11 @@ enum {
     FOLLOWUP_CLOCKS = 96,
     MAX_CANDIDATE = SNAPSHOT_SIZE + 1,
     MAX_CART_CASES = 20,
-    MAX_SNAPSHOT_CASES = 56
+    MAX_SNAPSHOT_CASES = 58
 };
 
 /* Snapshot header offsets shared with src/snapshot.c and named by
- * docs/snapshot-format-v5.md. */
+ * docs/snapshot-format-v6.md. */
 enum {
     SNAPSHOT_OFF_VERSION = 8,
     SNAPSHOT_OFF_HEADER_SIZE = 10,
@@ -70,6 +71,9 @@ typedef struct snapshot_case {
     size_t size;
     twx_status expected_status;
     bool truncation;
+    /* Offer the record from an exact-size heap allocation so ASan catches a
+     * read past the declared span (for example byte 561 of a 561-byte record). */
+    bool exact_heap;
 } snapshot_case;
 
 /* Project-authored diagnostic guest: LDA #marker; STA $80; JMP self. The
@@ -292,6 +296,32 @@ done:
     return ok;
 }
 
+/* Offer a refusal row from an exact-size heap allocation. The static storage
+ * path backs every row with MAX_CANDIDATE bytes, which hides a decoder read of
+ * byte 561 past a 561-byte span; this path copies exactly `size` bytes so ASan
+ * proves no byte-561 over-read. */
+static bool snapshot_refusal_preserves_exact(const uint8_t *probe,
+                                             const snapshot_case *source)
+{
+    const size_t allocation = source->size > 0u ? source->size : 1u;
+    uint8_t *heap = malloc(allocation);
+    snapshot_case request;
+    bool ok;
+
+    if (heap == NULL) {
+        (void)printf("# heap allocation failed: %s\n", source->name);
+        return false;
+    }
+    if (source->size > 0u) {
+        memcpy(heap, source->bytes, source->size);
+    }
+    request = *source;
+    request.bytes = heap;
+    ok = snapshot_refusal_preserves(probe, &request);
+    free(heap);
+    return ok;
+}
+
 static bool make_base_snapshot(const uint8_t *probe,
                                uint8_t out[SNAPSHOT_SIZE])
 {
@@ -411,7 +441,26 @@ static void add_snapshot_case(snapshot_case cases[MAX_SNAPSHOT_CASES],
     cases[*count].size = size;
     cases[*count].expected_status = expected_status;
     cases[*count].truncation = truncation;
+    cases[*count].exact_heap = truncation;
     ++*count;
+}
+
+/* Register a named row at an explicit size (the plain add_mutation helper
+ * always registers SNAPSHOT_SIZE) and offer it from an exact-size heap
+ * allocation. */
+static uint8_t *add_sized_row(snapshot_case cases[MAX_SNAPSHOT_CASES],
+                              size_t *count,
+                              uint8_t storage[MAX_SNAPSHOT_CASES][MAX_CANDIDATE],
+                              const uint8_t *base,
+                              const char *name,
+                              size_t size,
+                              twx_status expected_status)
+{
+    uint8_t *row = storage[*count];
+    memcpy(row, base, size);
+    add_snapshot_case(cases, count, name, row, size, expected_status, false);
+    cases[*count - 1u].exact_heap = true;
+    return row;
 }
 
 /* Register a full-length mutation row and return it so the caller can apply
@@ -437,9 +486,9 @@ static size_t build_snapshot_cases(const uint8_t *base,
     static uint8_t storage[MAX_SNAPSHOT_CASES][MAX_CANDIDATE];
     /* Truncation at every header offset (0..28) and at the named boundaries
      * that separate the format-4 prefix, the Group A/B append and the exact
-     * 559/560/561 extents. 34 distinct lengths in total. */
+     * 559/560/561 extents. 35 distinct lengths in total. */
     static const size_t tail_truncations[] = {
-        371u, 393u, 405u, 559u, 560u
+        371u, 393u, 405u, 559u, 560u, 561u
     };
     size_t count = 0u;
     size_t truncation_count = 0u;
@@ -464,12 +513,27 @@ static size_t build_snapshot_cases(const uint8_t *base,
         ++truncation_count;
     }
 
-    /* One-byte extension to 562: a valid record plus one trailing byte. */
+    /* One-byte extension to 563: a valid 562-byte record plus one trailing
+     * byte. */
     row = storage[count];
     memcpy(row, base, SNAPSHOT_SIZE);
     row[SNAPSHOT_SIZE] = 0xa5u;
-    add_snapshot_case(cases, &count, "extended_562", row, SNAPSHOT_SIZE + 1u,
+    add_snapshot_case(cases, &count, "extended_563", row, SNAPSHOT_SIZE + 1u,
                       TWX_INVALID_SNAPSHOT, false);
+
+    /* Named rows: a 561-byte version-6 record (a valid legacy extent whose
+     * version-6 row size is 562) must be INVALID rather than
+     * UNSUPPORTED_SNAPSHOT_VERSION, and a 562-byte version-5 record must be
+     * INVALID because the version-5 row size is 561. */
+    row = add_sized_row(cases, &count, storage, base, "version6_at_561",
+                        561u, TWX_INVALID_SNAPSHOT);
+
+    row = add_sized_row(cases, &count, storage, base, "version5_at_562",
+                        SNAPSHOT_SIZE, TWX_INVALID_SNAPSHOT);
+    row[SNAPSHOT_OFF_VERSION] = 5u;
+    row[SNAPSHOT_OFF_VERSION + 1u] = 0u;
+    row[SNAPSHOT_OFF_PAYLOAD_SIZE] = 0xf1u;      /* 497, the format-5 payload */
+    row[SNAPSHOT_OFF_PAYLOAD_SIZE + 1u] = 0x01u;
 
     row = add_mutation(cases, &count, storage, base, "magic_flip",
                        TWX_INVALID_SNAPSHOT);
@@ -487,9 +551,9 @@ static size_t build_snapshot_cases(const uint8_t *base,
                        TWX_INVALID_SNAPSHOT);
     row[SNAPSHOT_OFF_PAYLOAD_SIZE] = 0x33u;
 
-    row = add_mutation(cases, &count, storage, base, "version_6",
+    row = add_mutation(cases, &count, storage, base, "version_7",
                        TWX_UNSUPPORTED_SNAPSHOT_VERSION);
-    row[SNAPSHOT_OFF_VERSION] = 6u;
+    row[SNAPSHOT_OFF_VERSION] = 7u;
     row[SNAPSHOT_OFF_VERSION + 1u] = 0u;
 
     row = add_mutation(cases, &count, storage, base, "profile_flip",
@@ -613,7 +677,10 @@ int main(int argc, char **argv)
         }
     }
     for (index = 0u; index < snapshot_count; ++index) {
-        if (!snapshot_refusal_preserves(probe, &snapshot_cases[index])) {
+        const bool preserved = snapshot_cases[index].exact_heap
+            ? snapshot_refusal_preserves_exact(probe, &snapshot_cases[index])
+            : snapshot_refusal_preserves(probe, &snapshot_cases[index]);
+        if (!preserved) {
             (void)printf("# snapshot case failed: %s\n",
                          snapshot_cases[index].name);
             snapshot_ok = false;

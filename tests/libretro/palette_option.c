@@ -6,7 +6,7 @@
  * the twx_palette registration shape for the v2, v1 and v0 APIs, proves an
  * unset or unknown value falls back to ntsc with one bounded message, proves a
  * post-load change is reported once as requiring a content restart, and proves
- * the option changes no machine state: the 561-byte snapshot and the published
+ * the option changes no machine state: the 562-byte snapshot and the published
  * frame bytes are byte-identical with the option unset and set to ntsc.
  *
  * twx_palette has exactly one value, ntsc. There is no PAL profile. The
@@ -14,7 +14,7 @@
  * public option cannot request a second value, the presentation-selection
  * reference below drives the same presentation source the adapter links with
  * two genuinely different selections (ntsc and the test-only alternate) over
- * two identical machines and the same authored guest. It asserts the 561-byte
+ * two identical machines and the same authored guest. It asserts the 562-byte
  * snapshot, frame boundaries and native-index plane stay identical while only
  * presented RGB differs, so a selection-induced machine change cannot hide
  * behind two values that both resolve to ntsc.
@@ -48,7 +48,7 @@
 
 /* The frozen format-5 wire extent. The harness cannot call the hidden native
  * API, so it states the documented size the adapter must serialize. */
-#define TWX_PALETTE_SNAPSHOT_SIZE 561u
+#define TWX_PALETTE_SNAPSHOT_SIZE 562u
 #define TWX_PALETTE_SNAPSHOT_CAPACITY 1024u
 
 /* The authored frame-probe guest is a 4 KiB unbanked image. */
@@ -379,7 +379,7 @@ static bool snapshots_equal(const uint8_t *left, const uint8_t *right,
  * reference runs two identical machines and the same authored guest through
  * the presentation source the adapter links, selecting ntsc on one and the
  * test-only alternate on the other before the first consume. The selection is
- * presentation-only, so the 561-byte snapshot, frame boundaries and
+ * presentation-only, so the 562-byte snapshot, frame boundaries and
  * native-index plane must stay identical while only presented RGB may differ. */
 #define TWX_PALETTE_REFERENCE_CHUNK 228u
 #define TWX_PALETTE_REFERENCE_MAX_CHUNKS 352u
@@ -464,7 +464,7 @@ static size_t palette_reference_snapshot(twx_palette_reference *ref,
     twx_harness_require(
         twx_machine_snapshot_size(ref->machine, &size) == TWX_OK &&
             size == TWX_PALETTE_SNAPSHOT_SIZE,
-        "the reference snapshot is not the frozen 561-byte extent");
+        "the reference snapshot is not the frozen 562-byte extent");
     twx_harness_require(
         twx_machine_save_snapshot(ref->machine, buffer,
             TWX_PALETTE_SNAPSHOT_CAPACITY, &written) == TWX_OK &&
@@ -510,7 +510,7 @@ static void run_presentation_selection_test(void)
     alt_size = palette_reference_snapshot(&alt, alt_snapshot);
     twx_harness_require(ntsc_size == alt_size &&
             snapshots_equal(ntsc_snapshot, alt_snapshot, ntsc_size),
-        "the alternate selection changed the 561-byte snapshot");
+        "the alternate selection changed the 562-byte snapshot");
     palette_reference_destroy(&ntsc);
     palette_reference_destroy(&alt);
 }
@@ -520,7 +520,7 @@ static size_t capture_snapshot(twx_harness_lib *api, uint8_t *buffer)
     const size_t size = api->serialize_size();
 
     twx_harness_require(size == TWX_PALETTE_SNAPSHOT_SIZE,
-        "the native snapshot is not the frozen 561-byte extent");
+        "the native snapshot is not the frozen 562-byte extent");
     twx_harness_require(api->serialize(buffer, size),
         "the native snapshot save failed");
     return size;
@@ -538,7 +538,7 @@ static void run_calls(twx_harness_lib *api, unsigned count)
 
 /* The adapter-level comparison: the public option exposes only ntsc, so this
  * lane proves the unset fallback and the explicit ntsc value are inert with
- * respect to the 561-byte snapshot and the published frame bytes. The
+ * respect to the 562-byte snapshot and the published frame bytes. The
  * genuinely different selection is exercised by
  * run_presentation_selection_test above. */
 static void run_no_machine_change_tests(twx_harness_lib *api)
@@ -596,7 +596,7 @@ static void run_no_machine_change_tests(twx_harness_lib *api)
     twx_harness_require(sizes[0] == sizes[1],
         "the snapshot sizes differ across palette values");
     twx_harness_require(snapshots_equal(snapshots[0], snapshots[1], sizes[0]),
-        "the 561-byte snapshot changed with the palette option");
+        "the 562-byte snapshot changed with the palette option");
     twx_harness_require(memcmp(frames[0], frames[1], sizeof frames[0]) == 0,
         "the published frame bytes changed with the palette option");
 }
@@ -630,7 +630,7 @@ static void run_update_test(twx_harness_lib *api)
     /* A zero-ROM guest never asserts VSYNC: the first call runs to the
      * presentation bound and enters the stopped state. The following update
      * call therefore exercises the option check without advancing the
-     * machine, so the 561-byte snapshot must stay byte-identical. */
+     * machine, so the 562-byte snapshot must stay byte-identical. */
     twx_harness_begin_call();
     api->run();
     clear_messages();
@@ -655,7 +655,7 @@ static void run_update_test(twx_harness_lib *api)
         "the post-load palette change did not emit exactly one restart-required message");
     twx_harness_require(capture_snapshot(api, after) == size &&
                         snapshots_equal(before, after, size),
-        "the palette update changed the 561-byte snapshot");
+        "the palette update changed the 562-byte snapshot");
 
     /* The frontend can raise the flag again; the same requested value must not
      * produce a duplicate message. */

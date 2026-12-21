@@ -364,8 +364,8 @@ static bool test_legacy_restore_seed(open_bus_mode mode)
         {5u, TWX_SNAPSHOT_V5_SIZE, TWX_SNAPSHOT_V5_PAYLOAD_SIZE}
     };
     uint8_t image[ROM_SIZE];
-    uint8_t wire[TWX_SNAPSHOT_V5_SIZE];
-    uint8_t record[TWX_SNAPSHOT_V5_SIZE];
+    uint8_t wire[TWX_SNAPSHOT_SIZE];
+    uint8_t record[TWX_SNAPSHOT_SIZE];
     twx_machine *source = NULL;
     twx_machine *target = NULL;
     size_t i;
@@ -555,9 +555,9 @@ static bool advance_one_clock_mutate_latch(twx_machine *machine,
 
 static bool split_calls_equal(twx_machine *whole,
                               twx_machine *split,
-                              const uint8_t whole_wire[TWX_SNAPSHOT_V5_SIZE])
+                              const uint8_t whole_wire[TWX_SNAPSHOT_SIZE])
 {
-    uint8_t split_wire[TWX_SNAPSHOT_V5_SIZE];
+    uint8_t split_wire[TWX_SNAPSHOT_SIZE];
 
     return twx_snapshot_encode(split, split_wire) &&
            memcmp(whole_wire, split_wire, sizeof(split_wire)) == 0 &&
@@ -568,7 +568,7 @@ static bool split_calls_equal(twx_machine *whole,
 static bool test_split_call_equality(open_bus_mode mode)
 {
     uint8_t image[ROM_SIZE];
-    uint8_t whole_wire[TWX_SNAPSHOT_V5_SIZE];
+    uint8_t whole_wire[TWX_SNAPSHOT_SIZE];
     twx_machine *whole = NULL;
     twx_machine *split = NULL;
     twx_machine *wrong = NULL;

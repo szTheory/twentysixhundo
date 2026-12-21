@@ -10,7 +10,7 @@ extern "C" {
 #endif
 
 #define TWX_API_VERSION 1u
-#define TWX_SNAPSHOT_FORMAT_VERSION 5u
+#define TWX_SNAPSHOT_FORMAT_VERSION 6u
 
 #define TWX_VIDEO_HBLANK (1u << 0)
 #define TWX_VIDEO_VBLANK (1u << 1)
@@ -175,15 +175,18 @@ twx_status twx_machine_load_cartridge(
  * content is TWX_NO_CARTRIDGE and remains unchanged. */
 twx_status twx_machine_reset(twx_machine *machine);
 
-/* Snapshot formats 1, 2, 3, 4, and 5 are exactly 372, 374, 386, 393, and 561
- * bytes. Format 2 adds captured player graphics; format 3 adds persistent
- * missile and ball phase/HMOVE state; format 4 appends the player new/old
- * graphics latches, the ball new/old enable latches, the fifteen collision
- * latches, and the transient HBLANK comb length; format 5 appends the
- * per-channel TIA audio generator state (bytes 393-404) and the core-owned
- * output-stage state (bytes 405-560). This implementation saves format 5 only
- * and accepts valid exact formats 1-5 for matching identity. Formats 1-4 seed
- * the appended groups at their documented reset values. The format-1 player
+/* Snapshot formats 1, 2, 3, 4, 5, and 6 are exactly 372, 374, 386, 393, 561,
+ * and 562 bytes. Format 2 adds captured player graphics; format 3 adds
+ * persistent missile and ball phase/HMOVE state; format 4 appends the player
+ * new/old graphics latches, the ball new/old enable latches, the fifteen
+ * collision latches, and the transient HBLANK comb length; format 5 appends
+ * the per-channel TIA audio generator state (bytes 393-404) and the core-owned
+ * output-stage state (bytes 405-560). Format 6 appends the shared bus latch as
+ * a single byte at absolute offset 561, after the unchanged format-5 prefix.
+ * This implementation saves format 6 only and accepts valid exact formats 1-6
+ * for matching identity. Formats 1-5 seed the appended groups at their
+ * documented reset values and seed the bus latch to 0xFF, because a legacy
+ * restore cannot recover a pre-save latch. The format-1 player
  * new latch is seeded from GRP and the old latch from the captured delayed
  * byte; missing format-1/2 object state starts at its reset value; missing
  * earlier-format fields follow the documented legacy seeding rules. Every release advertising a format continues to read valid
@@ -191,7 +194,7 @@ twx_status twx_machine_reset(twx_machine *machine);
  * meaning requires a new version. This does not promise equal guest behavior
  * across emulator builds. Format version is independent of TWX_API_VERSION.
  *
- * The format-5 field reference is docs/snapshot-format-v5.md.
+ * The format-6 field reference is docs/snapshot-format-v6.md.
  *
  * The core encodes only deterministic machine state: these calls perform no
  * allocation, file I/O, host-clock reads, or presentation work. Snapshot
@@ -199,15 +202,15 @@ twx_status twx_machine_reset(twx_machine *machine);
  * Calls on the same machine handle must be serialized. */
 /* Null arguments return TWX_INVALID_ARGUMENT. A machine without content
  * returns TWX_NO_CARTRIDGE and leaves `out_size` unchanged; success reports
- * exactly 561 bytes for format 5. */
+ * exactly 562 bytes for format 6. */
 twx_status twx_machine_snapshot_size(const twx_machine *machine,
                                      size_t *out_size);
 
 /* A non-null `written` is set to zero before validation. Null machine, output,
  * or `written` returns TWX_INVALID_ARGUMENT; missing content returns
- * TWX_NO_CARTRIDGE; capacity below 561 returns TWX_OUTPUT_TOO_SMALL. Every
- * refusal leaves `out` unchanged. On success exactly 561 bytes are written
- * and `written` is set to 561; bytes after that prefix remain unchanged.
+ * TWX_NO_CARTRIDGE; capacity below 562 returns TWX_OUTPUT_TOO_SMALL. Every
+ * refusal leaves `out` unchanged. On success exactly 562 bytes are written
+ * and `written` is set to 562; bytes after that prefix remain unchanged.
  * `written` must not overlap the destination span, and the caller must
  * provide valid storage for `capacity` bytes. */
 twx_status twx_machine_save_snapshot(const twx_machine *machine,
@@ -215,8 +218,9 @@ twx_status twx_machine_save_snapshot(const twx_machine *machine,
                                      size_t capacity,
                                      size_t *written);
 
-/* Restore accepts an exact format-1, format-2, format-3, format-4, or format-5
- * snapshot bound to the machine's loaded profile and exact cartridge identity.
+/* Restore accepts an exact format-1, format-2, format-3, format-4, format-5,
+ * or format-6 snapshot bound to the machine's loaded profile and exact
+ * cartridge identity.
  * Malformed data returns
  * TWX_INVALID_SNAPSHOT, an unknown format version returns
  * TWX_UNSUPPORTED_SNAPSHOT_VERSION, and a different loaded identity returns

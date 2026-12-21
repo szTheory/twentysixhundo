@@ -66,10 +66,12 @@ both sizes.
 
 ## Savestates and run-ahead
 
-The core saves and restores the native 561-byte format-5 snapshot; the payload
+The core saves and restores the native 562-byte format-6 snapshot; the payload
 is the frozen native wire, not a libretro-specific header, version or audio
-blob. `retro_serialize_size` reports 0 before content loads and exactly 561
-after. The shipped `.info` advertises `savestate = "true"` and
+blob. `retro_serialize_size` reports 0 before content loads and exactly 562
+after. The adapter accepts every extent the native decoder accepts, so a
+format-1 through format-5 savestate restores and re-saves as format 6. The
+shipped `.info` advertises `savestate = "true"` and
 `savestate_features = "deterministic"`, so RetroArch may use the state for
 run-ahead and rewind where the frontend enables them. A short buffer, a
 wrong-size payload, a malformed payload or an unsupported savestate context is
@@ -81,7 +83,7 @@ chunk, so the presentation phase is invariant at each call boundary and the
 machine-only snapshot is sufficient: the frontend saves, runs the configured
 number of speculative frames, restores and runs the real frame. The Linux
 x86_64 lanes prove that the real call's published frame, submitted audio batch
-and 561-byte state equal an uninterrupted call at depths 1-3, and that an
+and 562-byte state equal an uninterrupted call at depths 1-3, and that an
 omitted restore, a stale restore, a one-frame-late input and leaked speculative
 audio each fail closed. The leaked-audio control builds the leaked batch (the
 anchor call's PCM prepended to the real batch) and requires the lane's own

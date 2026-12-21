@@ -4,9 +4,9 @@ Format 4 is the previous fixed-width, little-endian encoding of one loaded
 `twentysixhundo` machine. A format-4 record is exactly **393 bytes**: a 64-byte
 header and a 329-byte payload. The record contains no C object representation,
 padding, host pointers, presentation buffers, or file-system data. Current
-saves use format 5 at 561 bytes; this page preserves the format-4 wire contract
+saves use format 6 at 562 bytes; this page preserves the format-4 wire contract
 and decoder compatibility details. See the
-[format-5 specification](snapshot-format-v5.md).
+[format-6 specification](snapshot-format-v6.md).
 
 ## Compatibility and identity
 
@@ -20,9 +20,9 @@ tuple. The digest binds state to already loaded content; it does not
 authenticate the snapshot or make its fields trustworthy.
 
 Format 4 records were written by earlier releases; the current encoder writes
-only format 5. The decoder accepts valid exact records of
+only format 6. The decoder accepts valid exact records of
 372 bytes (format 1), 374 bytes (format 2), 386 bytes (format 3), 393 bytes
-(format 4), and 561 bytes (format 5). Every release that advertises a format continues to read valid
+(format 4), 561 bytes (format 5), and 562 bytes (format 6). Every release that advertises a format continues to read valid
 matching records for that format. Formats 1, 2, and 3 lack one or more of the
 appended fields; restoring them seeds the missing state by the rules below.
 Format 1 is specified in [snapshot-format.md](snapshot-format.md), format 2 in
@@ -87,7 +87,7 @@ missile and ball object counter/HMOVE state to reset values, as recorded in the
 ## Validation and refusal behavior
 
 The decoder requires exactly one of the version/extent pairs `(1, 372)`,
-`(2, 374)`, `(3, 386)`, `(4, 393)`, or `(5, 561)`, checks the corresponding
+`(2, 374)`, `(3, 386)`, `(4, 393)`, `(5, 561)`, or `(6, 562)`, checks the corresponding
 payload length (`308`, `310`, `322`, `329`, or `497`), and validates the
 complete candidate before
 applying any live state. For format 4 it additionally requires the collision
@@ -108,5 +108,5 @@ Malformed framing, unsupported versions, wrong extents or payload lengths,
 invalid fields (including collision bits outside `0x7fff` or an out-of-domain
 comb), or wrong cartridge identity refuse the restore without changing live
 machine state. A format-4 save contains version `4`, payload extent `329`, and
-all seven appended bytes; current saves use version `5` as specified in the
-[format-5 specification](snapshot-format-v5.md).
+all seven appended bytes; current saves use version `6` as specified in the
+[format-6 specification](snapshot-format-v6.md).

@@ -98,32 +98,30 @@ Command, run in the background with the SDL dummy drivers and no window opened:
 
     cmake -DTWX_DASM_ARCHIVE=build/inputs/dasm-v2.20.18.tar.gz -DTWX_ENABLE_SDL3_HOST=ON -P scripts/qualify.cmake
 
-The currently recorded pair is the v0.10 qualification at base `33ba3bf` (220
-core lanes), retained here as the latest completed paired observation and
-superseded for the current tree by the Phase 52 inventory. It supersedes the
-`d38723d322167cdfebcf64db` pair (2026-12-20) for that 220-lane inventory; that
-pair's counts and durations remain its own observation and are listed with the
-historical runs below. The Phase 52 tree's 225-lane inventory is not yet paired
-in this record; that paired regular and ASan+UBSan qualification lands in Phase
-55. This Darwin run does not build the Linux libretro module,
-so the Phase 40 savestate, run-ahead and latency lanes and the Phase 42 palette
-option lanes are measured in the pinned Linux lane and only their live
-fail-closed count is recorded here.
+The current pair is the Phase 53 qualification at base `e3f8d70`: 225 required core lanes, 136 installed consumer and host lanes (102 installed consumer lanes
+and 34 SDL3 host lanes), and 114 required libretro lanes, run on the 562-byte
+format-6 tree. It supersedes the `ab06dbfee80f6ca0c6fba8e6` pair (2026-12-20)
+for the 220-lane inventory; that pair's counts and durations remain its own
+observation and are listed with the historical runs below. This Darwin run does
+not build the Linux libretro module, so the Phase 40 savestate, run-ahead and
+latency lanes and the Phase 42 palette option lanes are measured in the pinned
+Linux lane and only their live fail-closed count is recorded here.
 
 | Field | Observed value |
 |---|---|
-| Run token | `ab06dbfee80f6ca0c6fba8e6`; bound 180 seconds per canonical run |
-| Date | 2026-12-20 (UTC) |
-| Source identity | Base commit `33ba3bf`; source tree SHA-256 `02df22b9468eb18be56eeb2f576816ea8261c81da6f65045c9490610bc933026`, identical in both transcripts |
+| Run token | `24e7f6bc4417cda1aa2d2216`; bound 180 seconds per canonical run |
+| Date | 2026-12-21 (UTC) |
+| Source identity | Base commit `e3f8d70`; source tree SHA-256 `d5980d48561f0fc2b2e8ca74585b6d1ffbe09a2746bbdbed936a80bc990c4034`, identical in both transcripts |
 | Toolchain | CMake/CTest 4.4.3; AppleClang 21.0.0.21000101; Darwin/arm64; SDL 3.4.22 SDK/runtime; Unix Makefiles, Release, C17 |
 | Result lines | Both modes: `FULL_HOST_CHECK_PASSED`, retained in each mode's transcript; the outer driver printed `QUALIFICATION_PASSED: regular and ASan+UBSan canonical runs` and exited 0; that output and exit status are not part of the retained per-mode transcripts |
-| Regular | 220/220 core lanes (11.49 s CTest) and 136/136 installed consumer/host lanes (14.40 s CTest); relocated consumer build 1.35 s; whole mode 54.93 s, 31% of its bound |
-| ASan + UBSan | 220/220 core lanes (41.63 s CTest) and 136/136 installed consumer/host lanes (48.14 s CTest); relocated consumer build 2.07 s; whole mode 132.97 s, 74% of its bound; no sanitizer finding |
-| Artifact identities | Core archive `5c990fd322fc39e318cc57e2d037f55bfefa36ccdba07168642d99389c8e7a54` (regular) and `bc464e5690adbe817d1810347b28702a6b1850ebbfd1b6701bd069d73ba68336` (ASan+UBSan); relocated `twx_object_probe_consumer` `c8289f32f4b55d047e76ed37d599a47a7360390ec981c349619cfb3e806aafd5` / `20d7d961cae5fe38830711ff40172a7bae801227d9be6d9b7946ec891334fdae`; host `sdl3/twx_sdl3_pcm` `3d3defa9fd822bca1b5f15860b90ed05e46c57d8bd7e0055e438a725fdddafe9` / `b3d0b1a42f36d480769cb6c70a333ae8652da369b73dd652b951ffa14714ad37` and `sdl3/twx_sdl3_object_picture` `5ce40e84bf96fd66a29e6ba11345fcee7eabb80abc0919598bc4a082e3df8c13` / `2e9cc9ec344670a10fb02168a05c488448c51e6faab077b4bedebb2f88f58dc0`; the complete consumer and host set is in the retained transcripts |
+| Regular | 225/225 core lanes (15.54 s CTest) and 136/136 installed consumer/host lanes (18.46 s CTest); relocated consumer build 1.74 s; whole mode 66.90 s, 37% of its bound |
+| ASan + UBSan | 225/225 core lanes (55.96 s CTest) and 136/136 installed consumer/host lanes (53.46 s CTest); relocated consumer build 3.20 s; whole mode 159.26 s, 88% of its bound; no sanitizer finding |
+| Format-6 wire | The paired run covers the 562-byte format-6 snapshot: `SNAPSHOT_WIRE_PASS` and `SNAPSHOT_DOMAINS_PASS`, the ten `SNAPSHOT_CONTINUE_OPEN_BUS_PASS` cuts and their ten `SNAPSHOT_CONTINUE_OPEN_BUS_TRIO_PASS` mutants pass in both modes |
+| Artifact identities | Core archive `5ff1e3dcc3ea16ec00630ead3b007d32682cb25bc057f84b83b2aadc1c9d15f5` (regular) and `91095708b493c114d4e8ca3ba729bdd91b80d5933756619724a228fb1dd3747e` (ASan+UBSan); relocated `twx_object_probe_consumer` `0024248760a7de097fbea3d45b98f500e1ca1cfd431108fae80c7f1d762ea63f` / `f08c2912eb48c86f8115ce54ae90e143bf56373f4c045ab4acb87e89058a5694`; host `sdl3/twx_sdl3_pcm` `fe51d256885adc32a00ca135f5c680ce9416953a84cf261956b7d3543e311628` / `2122057b6bdd7cb9082c2cc80f9fe22c7e9d5c4d13bc6d9ea66c997abec686c7` and `sdl3/twx_sdl3_object_picture` `5b97018c381acfb1015d6dda1feca732e6a7cf25a4fd7933dbd7fdc0a0712035` / `2867f926c81a37c82da24ac4c42b8b36ecd1a5a6b677936c4f65cce3108eaf57`; the complete consumer and host set is in the retained transcripts |
 | Missingno cross-check | `MISSINGNO_ADMISSION_OK tests=17 selected=17` and `MISSINGNO_SELFTEST_PASS tests=17 selected=17`; admission and the differential runner remain part of the core CTest total |
 | SDL output | SDL SDK/runtime 3.4.22; both video and audio used dummy drivers; `SDL3_DUMMY_READY` confirmed a hidden software renderer |
-| Libretro lanes | This Darwin run does not build the Linux libretro module. The live fail-closed libretro inventory is 112/112 lanes, measured in the pinned Linux x86_64 release lane (`LIBRETRO_INVENTORY_PASS: lanes=112`); the Phase 42 palette option lane and its two controls pass there, the savestate PCM-vacuity control is now a required lane, and the Phase 40 savestate, latency and run-ahead lanes and their four broken-host controls, plus the Phase 43 determinism, work and pacing lanes, remain part of that pinned lane |
-| Transcripts | `regular.log` and `asan-ubsan.log` under `build/qualification-ab06dbfee80f6ca0c6fba8e6/`; per-mode build roots were removed by the driver |
+| Libretro lanes | This Darwin run does not build the Linux libretro module. The live fail-closed libretro inventory is 114/114 lanes, measured in the pinned Linux x86_64 release lane (`LIBRETRO_INVENTORY_PASS: lanes=114`); the two format-6 legacy-extent lanes (`libretro_savestate_legacy_extents` and `libretro_savestate_legacy_refusal`) join the Phase 42 palette option lane and its two controls, the savestate PCM-vacuity control, and the Phase 40 savestate, latency and run-ahead lanes and their four broken-host controls, plus the Phase 43 determinism, work and pacing lanes |
+| Transcripts | `regular.log` and `asan-ubsan.log` under `build/qualification-24e7f6bc4417cda1aa2d2216/`; per-mode build roots were removed by the driver |
 
 The `d38723d322167cdfebcf64db` pair of 2026-12-20 remains historical. At base
 commit `82a3513d88094628b90a41c70ed523f9f26f3a34` and source tree SHA-256
@@ -244,7 +242,7 @@ totals include setup, compilation, checks and cleanup, and stayed below the
 existing 180-second cap.
 
 The snapshot-specific coverage below is the v0.4 qualification record and used
-format-1 snapshots at 372 bytes. Current saves use format 5 at 561 bytes; the
+format-1 snapshots at 372 bytes. Current saves use format 6 at 562 bytes; the
 historical totals and timings remain tied to the recorded v0.4 binary. The
 2026-12-04 receipt below predates format 3; the current pair above includes the
 current state-file qualification lane.
@@ -273,7 +271,7 @@ The existing SDL performance-control lane also ran exact snapshot report
 parser controls; it passed in 0.64 s regular and 1.30 s sanitized. Those
 historical parser assertions required the unique PASS status and an exact
 372-byte extent on one anchored report line, and rejected split-line,
-wrong-size, failure, PASS-prefix and duplicate-status reports. The current lane uses 561 bytes.
+wrong-size, failure, PASS-prefix and duplicate-status reports. The current lane uses 562 bytes.
 They extend an existing lane and are not included among
 the 21 new snapshot-specific test identities.
 
@@ -1309,11 +1307,11 @@ fail-closed lists are therefore 201/201 core, 131/131 installed consumer and
 host, and 101/101 libretro. Phase 41 later raised the core list from 198 to 201
 and the libretro list from 99 to 101. The savestate PCM-vacuity control and
 the Phase 42 and Phase 43 lanes are later required lanes,
-so the current libretro inventory is 112.
+so the libretro inventory was 112 at that point (the current inventory is 114).
 
 | Lane | Kind | Registration and named control |
 |---|---|---|
-| `libretro_savestate` | libretro | `retro_serialize_size` is 0 with no content and 561 after load; the serialized prefix is byte-equal to a direct native save, a 16-byte canary past it is untouched, and a re-save after restore is byte-identical. Marker `LIBRETRO_SAVESTATE_PASS`. |
+| `libretro_savestate` | libretro | `retro_serialize_size` is 0 with no content and 562 after load; the serialized prefix is byte-equal to a direct native save, a 16-byte canary past it is untouched, and a re-save after restore is byte-identical. Marker `LIBRETRO_SAVESTATE_PASS`. |
 | `libretro_savestate_refusal` | libretro | Named control: short buffers, wrong-size payloads and malformed payloads are refused with the live machine and caller buffer unchanged. Marker `LIBRETRO_SAVESTATE_REFUSAL_PASS`. |
 | `libretro_savestate_context` | libretro | Contexts 0, 1, 2 and 4 are accepted; netplay rollback (3) and unknown values are refused with one fixed path-free literal before the machine is touched. Marker `LIBRETRO_SAVESTATE_CONTEXT_PASS`. |
 | `libretro_savestate_preservation` | libretro | Named control: a restored payload's machine-equivalent publishes the same frame, and every refusal leaves the machine unchanged. Marker `LIBRETRO_SAVESTATE_PRESERVATION_PASS`. |
@@ -1323,15 +1321,15 @@ so the current libretro inventory is 112.
 | `libretro_latency` | libretro | The authored `latency-probe` guest samples the switches on the raster line after the VSYNC fall; the first guest sample change and the first changed output frame occur on the press call, measured at `first_guest_clock=60648` and `first_changed_clock=120384`. Marker `LIBRETRO_LATENCY_PASS`. |
 | `libretro_latency_neutral` | libretro | Named control: with no press the sampled byte and the published released code never change. Marker `LIBRETRO_LATENCY_NEUTRAL_PASS released=0x7f`. |
 | `libretro_latency_one_frame_late` | libretro | Named control: a press applied one call later first changes the sample and the frame on C+1. Marker `LIBRETRO_LATENCY_ONE_FRAME_LATE_PASS first_changed_call=3`. |
-| `libretro_runahead_depth1` | libretro | The RetroArch single-instance model at depth 1: save, one speculative call, restore, real call; the real call's frame, audio batch and 561-byte state equal an uninterrupted reference and a second rollback reproduces them. Marker `LIBRETRO_RUNAHEAD_DEPTH1_PASS calls=8 video=bc81b1be1eee8065 audio_frames=807 state=e1420c85765ff672`. |
+| `libretro_runahead_depth1` | libretro | The RetroArch single-instance model at depth 1: save, one speculative call, restore, real call; the real call's frame, audio batch and 562-byte state equal an uninterrupted reference and a second rollback reproduces them. Marker `LIBRETRO_RUNAHEAD_DEPTH1_PASS calls=8 video=bc81b1be1eee8065 audio_frames=807 state=e1420c85765ff672`. |
 | `libretro_runahead_depth2` | libretro | The same model at depth 2; the speculative depth does not leak into the real call. Marker `LIBRETRO_RUNAHEAD_DEPTH2_PASS`. |
 | `libretro_runahead_depth3` | libretro | The same model at depth 3; the speculative depth does not leak into the real call. Marker `LIBRETRO_RUNAHEAD_DEPTH3_PASS`. |
-| `libretro_runahead_omitted_load` | libretro | Named broken host: the restore after the speculative frame is omitted, so the real call runs from the post-speculative state; the frame and 561-byte state must differ from the reference, and the correct depth-1 model must match. Marker `LIBRETRO_RUNAHEAD_OMITTED_LOAD_PASS`. |
+| `libretro_runahead_omitted_load` | libretro | Named broken host: the restore after the speculative frame is omitted, so the real call runs from the post-speculative state; the frame and 562-byte state must differ from the reference, and the correct depth-1 model must match. Marker `LIBRETRO_RUNAHEAD_OMITTED_LOAD_PASS`. |
 | `libretro_runahead_stale_load` | libretro | Named broken host: the previous call's snapshot is restored for the current real call; the frame and state must differ, and the current-snapshot model must match. Marker `LIBRETRO_RUNAHEAD_STALE_LOAD_PASS`. |
 | `libretro_runahead_late_input` | libretro | Named broken host: the previous call's released snapshot is applied to the press call; the frame and state must differ, and the on-time model must match. Marker `LIBRETRO_RUNAHEAD_LATE_INPUT_PASS`. |
 | `libretro_runahead_leaked_audio` | libretro | Named broken host: the anchor call's accumulated PCM is prepended to the next publishing batch; the lane's own audio comparison must reject that batch while accepting the correct model's batch, and the discarded model must match the reference frame and state. The input-probe's audio is silent, so the count, not the sample values, is the discriminator. Marker `LIBRETRO_RUNAHEAD_LEAKED_AUDIO_PASS`. |
 
-The three state-model controls reject on the published frame and the 561-byte
+The three state-model controls reject on the published frame and the 562-byte
 state, never on the silent fixture's audio stream. The leaked-audio control
 builds the leak explicitly, with the anchor call's PCM prepended to the real
 batch, and requires the lane's audio comparison to reject it, so the control
@@ -1396,9 +1394,9 @@ fail-closed inventory.
 | `installed_sdl3_palette_drift` | host | Named control: a mutated expected entry 42 makes the runtime comparison reject. Marker `SDL3_PALETTE_DRIFT_PASS`. |
 | `installed_sdl3_palette_native_index` | host | Named control: the positive lane's native-index comparison must reject a mutated expected card code at (0,0) after the real plane passes, so a comparison that stopped looking at codes cannot pass vacuously. Marker `SDL3_PALETTE_NATIVE_INDEX_PASS`. |
 | `installed_sdl3_palette_machine_unchanged` | host | Named control: the alternate palette leaves codes, frames and boundaries byte-identical while presented pixels differ. Marker `SDL3_PALETTE_MACHINE_UNCHANGED_PASS`. |
-| `libretro_palette_option` | libretro | The registered `twx_palette` option exposes exactly one value (`ntsc`) in the v2/v1/v0 shapes, defaults to `ntsc`, and changes no machine state. Because the public option cannot request a second value, a presentation reference also drives `ntsc` and the test-only alternate selection over identical machines and asserts the 561-byte snapshot, frame boundaries and native-index plane stay identical while only presented RGB differs. Marker `LIBRETRO_PALETTE_OPTION_PASS: v2 v1 v0 ntsc-only no-machine-change`. |
+| `libretro_palette_option` | libretro | The registered `twx_palette` option exposes exactly one value (`ntsc`) in the v2/v1/v0 shapes, defaults to `ntsc`, and changes no machine state. Because the public option cannot request a second value, a presentation reference also drives `ntsc` and the test-only alternate selection over identical machines and asserts the 562-byte snapshot, frame boundaries and native-index plane stay identical while only presented RGB differs. Marker `LIBRETRO_PALETTE_OPTION_PASS: v2 v1 v0 ntsc-only no-machine-change`. |
 | `libretro_palette_option_pal_value` | libretro | Named control: a PAL value is refused by the one-value validator. Marker `LIBRETRO_PALETTE_CONTROL_PAL_VALUE_PASS`. |
-| `libretro_palette_option_machine_changed` | libretro | Named control: a one-byte mutation of the 561-byte snapshot is detected by the machine-state comparison. Marker `LIBRETRO_PALETTE_CONTROL_MACHINE_CHANGED_PASS`. |
+| `libretro_palette_option_machine_changed` | libretro | Named control: a one-byte mutation of the 562-byte snapshot is detected by the machine-state comparison. Marker `LIBRETRO_PALETTE_CONTROL_MACHINE_CHANGED_PASS`. |
 
 The arithmetic is four Phase 42 core doc-gate lanes, four Phase 42 host lanes
 and three Phase 42 libretro lanes. They raise the required core inventory from
@@ -1406,7 +1404,7 @@ and three Phase 42 libretro lanes. They raise the required core inventory from
 installed consumer lanes and 33 SDL3 host lanes) and the required libretro
 inventory from 101 to 104. The savestate PCM-vacuity control is a later
 required lane, and Phase 43 adds three more,
-so the live libretro inventory is 112. Every Phase 42 lane is
+so the libretro inventory was 112 at that point (the current inventory is 114). Every Phase 42 lane is
 registered exactly once in the fail-closed inventory, and the canonical check
 rejects a missing, extra, duplicated, disabled, skipped or inverted lane.
 
@@ -1467,7 +1465,8 @@ Phase 45 lane is registered exactly once in the fail-closed inventory.
 | Sweep stage | check stage | The canonical check configures a dedicated `TWX_BUILD_TITLE_REPLAY_HARNESS=ON` driver build with the SDL3 host off, authors the six-guest roster into a caller-owned fixture directory, and runs the planted, zero, drop, expected, timeout, sentinel, nonzero-exit and invalid-receipt controls. The marked stages assert `SWEEP_CONTROLS_PASSED` and `SWEEP_PASSED`, so a sweep that silently did not run cannot pass. The report is counts-only with a denominator on every count. |
 
 The sweep stage is check evidence, not a CTest lane, so it does not change the
-225/136/112 inventory arithmetic. Its dedicated build keeps the harness out of
+225/136/112 inventory arithmetic as it stood then (the current inventory is
+225/136/114). Its dedicated build keeps the harness out of
 the SDL-free core build, and the core compile metadata is asserted harness-free.
 
 The arithmetic is one Phase 45 core lane, which raises the required core
@@ -1625,7 +1624,7 @@ The RIOT interval-timer power-on state is a deterministic model policy, not a
 claimed hardware value: value `$FF`, divide-by-64 prescale, phase 1, running.
 The R6532 does not specify a power-on value, so the machine chooses a fixed
 tuple that lets a guest's first-read wait loop terminate and that round-trips
-through the unchanged 561-byte snapshot wire.
+through the unchanged 562-byte snapshot wire.
 
 The unmodeled TIA read stays `0xFF` in v0.10 as an evidenced limit: the real
 data bus is open or floating at such an address and has no single

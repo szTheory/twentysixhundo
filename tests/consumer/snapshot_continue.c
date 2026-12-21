@@ -14,7 +14,7 @@
 
 enum {
     RAM_SIZE = 128,
-    SNAPSHOT_SIZE = 561,
+    SNAPSHOT_SIZE = 562,
     SAMPLE_CAPACITY = 640,
     PCM_CAPACITY = 1024,
     CAPTURE_BOTH = TWX_CAPTURE_VIDEO | TWX_CAPTURE_AUDIO
@@ -49,7 +49,8 @@ typedef enum cut_kind {
     CUT_TRACER_214,
     CUT_AUDIO_700,
     CUT_FRAME_703,
-    CUT_BANK_973
+    CUT_BANK_973,
+    CUT_OPEN_BUS
 } cut_kind;
 
 typedef struct continuation_cut {
@@ -642,7 +643,7 @@ static int save_reference_snapshot(twx_machine *reference,
 
     if (twx_machine_snapshot_size(reference, &snapshot_size) != TWX_OK ||
         snapshot_size != SNAPSHOT_SIZE) {
-        return report("HARNESS_FAILURE", "format-5 snapshot size was not 561 bytes");
+        return report("HARNESS_FAILURE", "format-6 snapshot size was not 562 bytes");
     }
     memset(snapshot, 0xa5, SNAPSHOT_SIZE + 1u);
     if (twx_machine_save_snapshot(reference, snapshot, SNAPSHOT_SIZE,
@@ -1028,6 +1029,165 @@ static continuation_cut select_cut(const profile_name *profile,
     return cut;
 }
 
+/* Restore one offered record into a freshly created, never-advanced machine and
+ * require the value the unmodeled read consumes into RAM[0]. A decoder that
+ * ignores byte 561 (seeding 0xFF) fails the 0x00 case; a decoder that seeds for
+ * format 6 fails the positive case. */
+static int restore_open_bus_mutant(
+    twx_profile_id profile, const board_name *board, const uint8_t *image,
+    size_t image_size, const twx_input *neutral, uint64_t max_budget,
+    const uint8_t *record, size_t size, uint8_t expected,
+    const char *description)
+{
+    twx_machine *fresh = NULL;
+    int result_code = 1;
+
+    if (twx_machine_create(profile, &fresh) != TWX_OK ||
+        twx_machine_load_cartridge(fresh, board->id, image, image_size) !=
+            TWX_OK) {
+        (void)report("HARNESS_FAILURE",
+                     "fresh open-bus target creation failed");
+        goto cleanup;
+    }
+    if (twx_machine_restore_snapshot(fresh, record, size) != TWX_OK) {
+        (void)report("HARNESS_FAILURE", "open-bus mutant restore refused");
+        goto cleanup;
+    }
+    if (advance_without_capture(fresh, neutral, 12u, max_budget, 54u, 0u) !=
+        0) {
+        goto cleanup;
+    }
+    if (check_ram_byte(fresh, 0u, expected, description) != 0) {
+        goto cleanup;
+    }
+    result_code = 0;
+
+cleanup:
+    twx_machine_destroy(fresh);
+    return result_code;
+}
+
+/* REDRV-04 open-bus route. The cut clock is derived from the instruction
+ * schedule, never captured: reset is 7 CPU cycles (21 color clocks), LDA #$5A
+ * is 2 (6), STA $2E is 3 (9), and LDA $0E is 3 (9) with the cut after its
+ * operand-fetch cycle at CC 42. At that point byte 561 of the saved record is
+ * 0x0E, the operand the guest drove; the next cycle reads $000E, which the TIA
+ * leaves undriven and which therefore returns the latch. STA $80 consumes it
+ * into RIOT RAM[0] at CC 54. The fresh target is created and loaded but never
+ * advanced, so its pre-restore latch is the 0xFF seed. */
+static int run_open_bus_cut(
+    const profile_name *profile, const board_name *board,
+    const uint8_t *image, size_t image_size, const continuation_cut *cut,
+    const twx_input *neutral, uint64_t max_budget)
+{
+    int result_code = 1;
+    uint8_t snapshot[SNAPSHOT_SIZE + 1u];
+    size_t written = 0u;
+    twx_machine *reference = NULL;
+    twx_machine *target = NULL;
+    twx_advance_result reference_result;
+    twx_advance_result target_result;
+    twx_av_sample reference_samples[SAMPLE_CAPACITY];
+    twx_av_sample target_samples[SAMPLE_CAPACITY];
+    comparison_failure failure = {COMPARISON_EQUAL, "", 0u, 0u, 0u};
+
+    if (cut->kind != CUT_OPEN_BUS || cut->clock != 42u) {
+        return report("HARNESS_FAILURE", "open-bus cut must be the derived CC 42");
+    }
+    if (create_pair(profile->id, board, image, image_size,
+                    &reference, &target) != 0 ||
+        advance_without_capture(reference, neutral, cut->clock, max_budget,
+                                cut->clock, 0u) != 0 ||
+        save_reference_snapshot(reference, snapshot, &written) != 0) {
+        goto cleanup;
+    }
+    /* Non-vacuity guard: the cut is after the operand fetch and before the
+     * unmodeled read, so the saved latch is the operand byte. A cut before the
+     * fetch would leave a different latch and make the lane vacuous. */
+    if (!(snapshot[561] == 0x0eu)) {
+        (void)fprintf(stderr,
+                      "ORACLE_MISMATCH: open-bus saved latch=%02x expected 0x0e\n",
+                      (unsigned)snapshot[561]);
+        goto cleanup;
+    }
+    if (twx_machine_restore_snapshot(target, snapshot, written) != TWX_OK) {
+        (void)report("HARNESS_FAILURE", "open-bus restore refused the exact record");
+        goto cleanup;
+    }
+    if (compare_ram(reference, target) != 0) {
+        goto cleanup;
+    }
+    if (run_pair_segment(reference, target, neutral, cut->clock, 12u,
+                         max_budget, &reference_result, &target_result,
+                         reference_samples, target_samples, &failure) != 0 ||
+        check_ram_byte(target, 0u, 0x0eu,
+                       "open-bus unmodeled read consumed at RAM[0]") != 0) {
+        goto cleanup;
+    }
+    (void)printf("SNAPSHOT_CONTINUE_OPEN_BUS_PASS profile=%s board=%s\n",
+                 profile->token, board->token);
+
+    /* Discriminating trio. Each offered record restores into a freshly created,
+     * never-advanced machine, so byte 561 is the only difference that can
+     * change the consumed value. The 0x00 case fails a decoder that ignores
+     * byte 561 and seeds 0xFF; the legacy record proves the documented
+     * pre-save-latch limit. */
+    {
+        uint8_t zeroed[SNAPSHOT_SIZE];
+        uint8_t flipped[SNAPSHOT_SIZE];
+        uint8_t legacy[SNAPSHOT_SIZE];
+
+        memcpy(zeroed, snapshot, SNAPSHOT_SIZE);
+        zeroed[561] = 0x00u;
+        memcpy(flipped, snapshot, SNAPSHOT_SIZE);
+        flipped[561] = 0xffu;
+        memcpy(legacy, snapshot, SNAPSHOT_SIZE);
+        legacy[8] = 5u;   /* version low byte */
+        legacy[9] = 0u;   /* version high byte */
+        legacy[28] = 0xf1u; /* payload 497 low byte */
+        legacy[29] = 0x01u;
+        legacy[30] = 0x00u;
+        legacy[31] = 0x00u;
+
+        if (restore_open_bus_mutant(profile->id, board, image, image_size,
+                                    neutral, max_budget, zeroed, SNAPSHOT_SIZE,
+                                    0x00u,
+                                    "zeroed byte-561 mutant consumed at RAM[0]") != 0 ||
+            restore_open_bus_mutant(profile->id, board, image, image_size,
+                                    neutral, max_budget, flipped,
+                                    SNAPSHOT_SIZE, 0xffu,
+                                    "0xFF byte-561 mutant consumed at RAM[0]") != 0 ||
+            restore_open_bus_mutant(profile->id, board, image, image_size,
+                                    neutral, max_budget, legacy,
+                                    SNAPSHOT_SIZE - 1u, 0xffu,
+                                    "legacy V5 record seeds 0xFF at RAM[0]") != 0) {
+            goto cleanup;
+        }
+    }
+    (void)printf("SNAPSHOT_CONTINUE_OPEN_BUS_TRIO_PASS\n");
+
+    /* Same-machine control. Restoring the exact record into the machine that
+     * produced it also consumes 0x0E, but that machine already carried the
+     * latch before the restore. This proves nothing about the wire and is
+     * labeled non-discriminating; the fresh-machine trio above is the
+     * evidence. */
+    if (twx_machine_restore_snapshot(reference, snapshot, written) != TWX_OK ||
+        advance_without_capture(reference, neutral, 12u, max_budget, 54u,
+                                0u) != 0 ||
+        check_ram_byte(reference, 0u, 0x0eu,
+                       "same-machine open-bus restore at RAM[0]") != 0) {
+        goto cleanup;
+    }
+    (void)printf("SNAPSHOT_CONTINUE_SAME_MACHINE_NONDISCRIMINATING profile=%s board=%s\n",
+                 profile->token, board->token);
+    result_code = 0;
+
+cleanup:
+    twx_machine_destroy(reference);
+    twx_machine_destroy(target);
+    return result_code;
+}
+
 static int run_continuation_cut(
     const profile_name *profile, const board_name *board,
     const uint8_t *image, size_t image_size,
@@ -1128,7 +1288,9 @@ int main(int argc, char **argv)
     const board_name *board;
     bool skip_restore;
     uint8_t image[32768];
+    uint8_t open_bus_image[32768];
     size_t image_size;
+    size_t open_bus_image_size;
     twx_profile_info profile_info;
     twx_cartridge_info cartridge_info;
     continuation_cut cut;
@@ -1162,6 +1324,11 @@ int main(int argc, char **argv)
     if (image_size != board->image_size ||
         image_size != cartridge_info.image_size) {
         return report("HARNESS_FAILURE", "bounded recipe extent disagrees with the explicit board size");
+    }
+    open_bus_image_size = twx_make_snapshot_continue_open_bus_fixture(
+        board->id, open_bus_image, sizeof(open_bus_image));
+    if (open_bus_image_size != board->image_size) {
+        return report("HARNESS_FAILURE", "open-bus fixture extent disagrees with the explicit board size");
     }
 
     cut = select_cut(profile, board);
@@ -1201,11 +1368,20 @@ int main(int argc, char **argv)
         }
         cut_count++;
     }
+    {
+        continuation_cut open_bus_cut = {CUT_OPEN_BUS, 42u};
+        if (run_open_bus_cut(profile, board, open_bus_image,
+                             open_bus_image_size, &open_bus_cut, &neutral,
+                             profile_info.max_advance_color_clocks) != 0) {
+            return 1;
+        }
+        cut_count++;
+    }
     if (cut_count != ((board->id == TWX_CART_UNBANKED_4K &&
                        (profile->id == TWX_PROFILE_NTSC_DIAGNOSTIC ||
                         profile->id == TWX_PROFILE_NTSC_COLOR))
-                          ? 2u
-                          : 1u)) {
+                          ? 3u
+                          : 2u)) {
         return report("HARNESS_FAILURE", "positive case omitted a selected continuation cut");
     }
     (void)printf("SNAPSHOT_CONTINUE_PASS profile=%s board=%s\n",

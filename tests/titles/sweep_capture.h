@@ -9,7 +9,7 @@
 
 /* Phase 45 SWEEP-01 capture evidence. This is a test-only, allocation-free
  * reduction over the opt-in PC ring from Plan 41-01: the core never reads it,
- * and it never changes machine output or the 561-byte format-5 snapshot bytes.
+ * and it never changes machine output or the 562-byte format-6 snapshot bytes.
  *
  * The evidence describes the whole run. The driver folds the ring after every
  * 228-clock chunk, so the sparse write log keeps the first writes of the run

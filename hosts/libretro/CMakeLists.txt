@@ -235,9 +235,9 @@ if(TWX_ENABLE_SANITIZERS)
 endif()
 
 # The savestate harness dlopens the real module and links the static core so
-# the reference save is the real native format-5 encoder. It drives the authored
+# the reference save is the real native format-6 encoder. It drives the authored
 # frame-probe guest and proves the three callbacks delegate over the frozen
-# 561-byte wire: 0/false before load, 561/true after load, an untouched canary
+# 562-byte wire: 0/false before load, 562/true after load, an untouched canary
 # past the prefix and a byte-identical re-save after restore.
 add_executable(twx_libretro_savestate
   ../../tests/libretro/savestate.c
@@ -268,7 +268,7 @@ endif()
 
 # The run-ahead harness dlopens the real module and links the static core plus
 # the SDL-free presentation source as an independent reference. It drives the
-# RetroArch single-instance model at depths 1-3: save the 561-byte snapshot, run
+# RetroArch single-instance model at depths 1-3: save the 562-byte snapshot, run
 # speculative frames whose output is discarded, restore, run the real frame, and
 # compare its pixels, audio batch and post-call state against an uninterrupted
 # reference call. A second rollback must reproduce the first result.
@@ -909,6 +909,27 @@ if(BUILD_TESTING)
     FAIL_REGULAR_EXPRESSION
       "LIBRETRO_HARNESS_MISMATCH|CALLBACK_AFTER_UNLOAD|HARNESS_FAILURE")
 
+  # The legacy-extent lanes prove the adapter delegates the extent decision to
+  # the core decoder: every pre-format-6 extent restores and re-saves as format
+  # 6, while a truncated or extended record is refused unchanged.
+  add_test(NAME libretro_savestate_legacy_extents
+    COMMAND twx_libretro_savestate --control legacy-extents
+            $<TARGET_FILE:twx_libretro>)
+  set_tests_properties(libretro_savestate_legacy_extents PROPERTIES
+    TIMEOUT 60
+    PASS_REGULAR_EXPRESSION "LIBRETRO_SAVESTATE_LEGACY_EXTENTS_PASS"
+    FAIL_REGULAR_EXPRESSION
+      "LIBRETRO_HARNESS_MISMATCH|CALLBACK_AFTER_UNLOAD|HARNESS_FAILURE")
+
+  add_test(NAME libretro_savestate_legacy_refusal
+    COMMAND twx_libretro_savestate --control legacy-refusal
+            $<TARGET_FILE:twx_libretro>)
+  set_tests_properties(libretro_savestate_legacy_refusal PROPERTIES
+    TIMEOUT 60
+    PASS_REGULAR_EXPRESSION "LIBRETRO_SAVESTATE_LEGACY_REFUSAL_PASS"
+    FAIL_REGULAR_EXPRESSION
+      "LIBRETRO_HARNESS_MISMATCH|CALLBACK_AFTER_UNLOAD|HARNESS_FAILURE")
+
   add_test(NAME libretro_savestate_context
     COMMAND twx_libretro_savestate --control context
             $<TARGET_FILE:twx_libretro>)
@@ -969,7 +990,7 @@ if(BUILD_TESTING)
 
   # The omitted-load control skips the restore after the speculative frame, so
   # the real call runs from the post-speculative state. The wrong frame and
-  # 561-byte state must differ from the reference, and the correct depth-1
+  # 562-byte state must differ from the reference, and the correct depth-1
   # model at the same call must still match.
   add_test(NAME libretro_runahead_omitted_load
     COMMAND twx_libretro_runahead --control omitted-load
@@ -1393,7 +1414,7 @@ if(BUILD_TESTING)
       -P ${PROJECT_SOURCE_DIR}/tests/libretro/verify_libretro_inventory.cmake)
   set_tests_properties(libretro_inventory PROPERTIES
     TIMEOUT 30
-    DEPENDS "libretro_api_contract;libretro_dlopen_lifecycle;libretro_mapper_options;libretro_palette_option;libretro_palette_option_pal_value;libretro_palette_option_machine_changed;libretro_include_guard;libretro_audio_frame;libretro_audio_parity;libretro_audio_parity_wrong_sample;libretro_audio_lifecycle;libretro_audio_lifecycle_null_callback;libretro_savestate;libretro_savestate_refusal;libretro_savestate_context;libretro_savestate_preservation;libretro_savestate_pcm_control;libretro_runahead_depth1;libretro_runahead_depth2;libretro_runahead_depth3;libretro_runahead_omitted_load;libretro_runahead_stale_load;libretro_runahead_late_input;libretro_runahead_leaked_audio;libretro_input_contract;libretro_input_contract_swapped_reset_select;libretro_input_contract_extra_descriptor;libretro_input_contract_missing_descriptor;libretro_input_contract_polled_twice;libretro_input_contract_mid_frame_change;libretro_input_contract_missing_callbacks;libretro_input_contract_none_device;libretro_input_reset;libretro_input_reset_start_reboots;libretro_latency;libretro_latency_neutral;libretro_latency_one_frame_late;libretro_beacon_f6_route;libretro_beacon_f4_route;libretro_beacon_wrong_mapper_f6;libretro_beacon_wrong_mapper_f4;libretro_beacon_missing_image;libretro_beacon_bad_input_mapping_f6;libretro_beacon_bad_input_mapping_f4;libretro_core_info_contract;libretro_core_info_contract_wrong_basename;libretro_core_info_contract_missing_field;libretro_core_info_contract_wrong_license;libretro_core_info_contract_wrong_core_options_version;libretro_core_info_contract_wrong_savestate;libretro_core_info_contract_missing_savestate_features;libretro_core_info_contract_wrong_savestate_features;libretro_core_info_contract_duplicate_key;libretro_core_info_contract_unquoted_value;libretro_core_info_contract_adapter_drift;libretro_packaging_contract;libretro_packaging_contract_missing_version;libretro_packaging_contract_missing_commit;libretro_packaging_contract_bad_epoch;libretro_packaging_contract_bad_commit;libretro_packaging_contract_bad_version;libretro_packaging_contract_changed_epoch;libretro_packaging_contract_tampered_member;libretro_packaging_contract_extra_member;libretro_release_workflow;libretro_release_workflow_two_publishers;libretro_release_workflow_missing_needs;libretro_release_workflow_missing_tag_guard;libretro_release_workflow_missing_concurrency;libretro_release_workflow_missing_file_tool;libretro_release_workflow_missing_package_step;libretro_triage_contract;libretro_triage_contract_missing_field;libretro_triage_contract_private_path;libretro_triage_contract_wrong_mapper;libretro_triage_contract_missing_evidence_class;libretro_triage_contract_missing_citation;libretro_triage_contract_stale_pacing;libretro_title_control_12;libretro_triage_contract_content_byte;libretro_release_workflow_release_only_libretro;libretro_release_workflow_missing_sanitized_canonical;libretro_release_workflow_missing_checksum_verification;libretro_release_workflow_checksum_after_publish"
+    DEPENDS "libretro_api_contract;libretro_dlopen_lifecycle;libretro_mapper_options;libretro_palette_option;libretro_palette_option_pal_value;libretro_palette_option_machine_changed;libretro_include_guard;libretro_audio_frame;libretro_audio_parity;libretro_audio_parity_wrong_sample;libretro_audio_lifecycle;libretro_audio_lifecycle_null_callback;libretro_savestate;libretro_savestate_refusal;libretro_savestate_legacy_extents;libretro_savestate_legacy_refusal;libretro_savestate_context;libretro_savestate_preservation;libretro_savestate_pcm_control;libretro_runahead_depth1;libretro_runahead_depth2;libretro_runahead_depth3;libretro_runahead_omitted_load;libretro_runahead_stale_load;libretro_runahead_late_input;libretro_runahead_leaked_audio;libretro_input_contract;libretro_input_contract_swapped_reset_select;libretro_input_contract_extra_descriptor;libretro_input_contract_missing_descriptor;libretro_input_contract_polled_twice;libretro_input_contract_mid_frame_change;libretro_input_contract_missing_callbacks;libretro_input_contract_none_device;libretro_input_reset;libretro_input_reset_start_reboots;libretro_latency;libretro_latency_neutral;libretro_latency_one_frame_late;libretro_beacon_f6_route;libretro_beacon_f4_route;libretro_beacon_wrong_mapper_f6;libretro_beacon_wrong_mapper_f4;libretro_beacon_missing_image;libretro_beacon_bad_input_mapping_f6;libretro_beacon_bad_input_mapping_f4;libretro_core_info_contract;libretro_core_info_contract_wrong_basename;libretro_core_info_contract_missing_field;libretro_core_info_contract_wrong_license;libretro_core_info_contract_wrong_core_options_version;libretro_core_info_contract_wrong_savestate;libretro_core_info_contract_missing_savestate_features;libretro_core_info_contract_wrong_savestate_features;libretro_core_info_contract_duplicate_key;libretro_core_info_contract_unquoted_value;libretro_core_info_contract_adapter_drift;libretro_packaging_contract;libretro_packaging_contract_missing_version;libretro_packaging_contract_missing_commit;libretro_packaging_contract_bad_epoch;libretro_packaging_contract_bad_commit;libretro_packaging_contract_bad_version;libretro_packaging_contract_changed_epoch;libretro_packaging_contract_tampered_member;libretro_packaging_contract_extra_member;libretro_release_workflow;libretro_release_workflow_two_publishers;libretro_release_workflow_missing_needs;libretro_release_workflow_missing_tag_guard;libretro_release_workflow_missing_concurrency;libretro_release_workflow_missing_file_tool;libretro_release_workflow_missing_package_step;libretro_triage_contract;libretro_triage_contract_missing_field;libretro_triage_contract_private_path;libretro_triage_contract_wrong_mapper;libretro_triage_contract_missing_evidence_class;libretro_triage_contract_missing_citation;libretro_triage_contract_stale_pacing;libretro_title_control_12;libretro_triage_contract_content_byte;libretro_release_workflow_release_only_libretro;libretro_release_workflow_missing_sanitized_canonical;libretro_release_workflow_missing_checksum_verification;libretro_release_workflow_checksum_after_publish"
     PASS_REGULAR_EXPRESSION "LIBRETRO_INVENTORY_PASS"
     FAIL_REGULAR_EXPRESSION "INVENTORY_LIBRETRO_")
 endif()

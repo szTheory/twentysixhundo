@@ -1,9 +1,12 @@
 # Native snapshot format 5
 
-Format 5 is the current fixed-width, little-endian encoding of one loaded
-`twentysixhundo` machine. New saves are exactly **561 bytes**: a 64-byte header
-and a 497-byte payload. The record contains no C object representation,
-padding, host pointers, presentation buffers, or file-system data.
+Format 5 is the previous fixed-width, little-endian encoding of one loaded
+`twentysixhundo` machine. A format-5 record is exactly **561 bytes**: a 64-byte
+header and a 497-byte payload. New saves use format 6 at 562 bytes; this page
+preserves the format-5 wire contract and decoder compatibility details. See the
+[format-6 specification](snapshot-format-v6.md). The record contains no C object
+representation, padding, host pointers, presentation buffers, or file-system
+data.
 
 ## Compatibility and identity
 
@@ -17,15 +20,17 @@ meaning are unchanged. Restore requires a loaded target with the same identity
 tuple. The digest binds state to already loaded content; it does not
 authenticate the snapshot or make its fields trustworthy.
 
-The encoder writes only format 5. The decoder accepts valid exact records of
+The encoder writes only format 6. The decoder accepts valid exact records of
 372 bytes (format 1), 374 bytes (format 2), 386 bytes (format 3), 393 bytes
-(format 4), and 561 bytes (format 5). Every release that advertises a format
-continues to read valid matching records for that format. Formats 1–4 lack the
-appended groups; restoring them seeds the missing state by the rules below.
-Format 1 is specified in [snapshot-format.md](snapshot-format.md), format 2 in
-[snapshot-format-v2.md](snapshot-format-v2.md), format 3 in
-[snapshot-format-v3.md](snapshot-format-v3.md), and format 4 in
-[snapshot-format-v4.md](snapshot-format-v4.md).
+(format 4), 561 bytes (format 5), and 562 bytes (format 6). Every release that
+advertises a format continues to read valid matching records for that format.
+Formats 1–4 lack the appended groups; restoring them seeds the missing state by
+the rules below. Formats 1–5 also lack the format-6 bus latch and seed `0xFF`
+for it. Format 1 is specified in [snapshot-format.md](snapshot-format.md),
+format 2 in [snapshot-format-v2.md](snapshot-format-v2.md), format 3 in
+[snapshot-format-v3.md](snapshot-format-v3.md), format 4 in
+[snapshot-format-v4.md](snapshot-format-v4.md), and format 6 in
+[snapshot-format-v6.md](snapshot-format-v6.md).
 
 Neither format promises cross-emulator interchange, state migration, equal
 gameplay across emulator builds, or continued support in every future release.
@@ -133,8 +138,8 @@ re-encode preserves them.
 ## Validation and refusal behavior
 
 The decoder requires exactly one of the version/extent pairs `(1, 372)`,
-`(2, 374)`, `(3, 386)`, `(4, 393)`, or `(5, 561)`, checks the corresponding
-payload length (`308`, `310`, `322`, `329`, or `497`), and validates the
+`(2, 374)`, `(3, 386)`, `(4, 393)`, `(5, 561)`, or `(6, 562)`, checks the corresponding
+payload length (`308`, `310`, `322`, `329`, `497`, or `498`), and validates the
 complete candidate before applying any live state. The header size is `64`, the
 reserved bytes are zero, and the magic is ASCII `TWXSTATE`. A version/extent
 mismatch is malformed; an unknown version is unsupported.
@@ -159,4 +164,5 @@ satisfies every bound and the peak/clip relation.
 Malformed framing, unsupported versions, wrong extents or payload lengths,
 invalid fields, or wrong cartridge identity refuse the restore without changing
 live machine state or the caller's buffer. New saves always contain version
-`5`, payload extent `497`, and all appended bytes.
+`6`, payload extent `498`, and the appended bus latch. This page specifies the
+format-5 record, which the decoder still reads with the seeded `0xFF` bus latch.

@@ -39,7 +39,7 @@ static int run_cycle(const char *path, bool wrong)
     struct retro_system_av_info av;
     struct retro_game_info game;
     uint8_t rom[ROM_SIZE];
-    uint8_t buffer[561];
+    uint8_t buffer[562];
     unsigned polls_at_cycle_start;
     unsigned video_before_run;
     unsigned audio_before_run;
@@ -128,8 +128,8 @@ static int run_cycle(const char *path, bool wrong)
 
     /* Loaded savestate contract: the native format-5 extent, a successful
      * save and a successful restore of the just-written bytes. */
-    twx_harness_require(api.serialize_size() == 561,
-        "retro_serialize_size is not 561 after load");
+    twx_harness_require(api.serialize_size() == 562,
+        "retro_serialize_size is not 562 after load");
     twx_harness_require(api.serialize(buffer, sizeof buffer),
         "retro_serialize did not return true after load");
     twx_harness_require(api.unserialize(buffer, sizeof buffer),
@@ -234,7 +234,7 @@ static int print_abi_values(const char *path)
     struct retro_system_av_info av;
     struct retro_game_info game;
     uint8_t rom[4096];
-    uint8_t buffer[561];
+    uint8_t buffer[562];
     bool serialize_ok;
     bool unserialize_ok;
 
@@ -255,7 +255,7 @@ static int print_abi_values(const char *path)
     api.get_system_av_info(&av);
 
     /* The loaded contract is the one a frontend sees: load the default 4 KiB
-     * image, then report the 561-byte extent and a successful round trip. */
+     * image, then report the 562-byte extent and a successful round trip. */
     game.data = rom;
     game.size = sizeof rom;
     twx_harness_phase = TWX_PHASE_LOADED;

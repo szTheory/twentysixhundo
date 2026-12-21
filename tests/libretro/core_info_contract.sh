@@ -179,8 +179,8 @@ check_positive() {
         if [ "$savestate" = "true" ]; then
             [ "$savestate_features" = "deterministic" ] \
                 || fail "savestate_features is not deterministic"
-            [ "$(abi_value serialize_size)" = "561" ] \
-                || fail "adapter serialize_size is not 561 while savestate is true"
+            [ "$(abi_value serialize_size)" = "562" ] \
+                || fail "adapter serialize_size is not 562 while savestate is true"
             [ "$(abi_value serialize_returns_false)" = "false" ] \
                 || fail "adapter serialize does not return true"
             [ "$(abi_value unserialize_returns_false)" = "false" ] \

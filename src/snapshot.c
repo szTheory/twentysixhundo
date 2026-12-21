@@ -107,7 +107,11 @@ enum {
     SNAP_OFF_V5_DC_PREVIOUS_INPUT = 537,
     SNAP_OFF_V5_DC_PREVIOUS_OUTPUT = 545,
     SNAP_OFF_V5_PRECLAMP_PEAK = 553,
-    SNAP_OFF_V5_PRECLAMP_CLIP_COUNT = 557
+    SNAP_OFF_V5_PRECLAMP_CLIP_COUNT = 557,
+
+    /* Format 6 appends exactly one byte after the unchanged format-5 prefix:
+     * the shared bus latch. There is no reserved or padding byte. */
+    SNAP_OFF_V6_BUS_LATCH = 561
 };
 
 static const uint8_t snapshot_magic[8] = {
@@ -125,12 +129,76 @@ _Static_assert(SNAP_OFF_TIA_HBLANK_CLOCKS + 1 == TWX_SNAPSHOT_V4_SIZE,
                "snapshot v4 field extents must fill the fixed wire size");
 _Static_assert(SNAP_OFF_V5_PRECLAMP_CLIP_COUNT + 4 == TWX_SNAPSHOT_V5_SIZE,
                "snapshot v5 field extents must fill the fixed wire size");
+_Static_assert(SNAP_OFF_V6_BUS_LATCH + 1 == TWX_SNAPSHOT_V6_SIZE,
+               "snapshot v6 field extents must fill the fixed wire size");
 _Static_assert(SNAP_OFF_TIA_AUDIO_PHASE + 1 == SNAP_OFF_CPU,
                "TIA snapshot group must end at the CPU group");
 _Static_assert(SNAP_OFF_CPU_CYCLE_COUNT + 8 == SNAP_OFF_GUEST_CLOCK,
                "CPU snapshot group must end at the scheduler group");
 _Static_assert(SNAP_OFF_UNSUPPORTED_EXECUTION + 1 == SNAP_OFF_INPUT_UP,
                "scheduler snapshot group must end at input state");
+
+/* Single-sourced version -> wire extents table. The decoder derives its extent
+ * gate, version lookup and framing checks from these rows; the current row is
+ * built from TWX_SNAPSHOT_FORMAT_VERSION so a future bump cannot alias format
+ * 6. Rows are searched in ascending version order and the first match wins. */
+typedef struct snapshot_wire_row {
+    uint16_t version;
+    uint16_t size;
+    uint32_t payload;
+    uint16_t header;
+    bool graphics_latches;
+    bool object_state;
+    bool format4_state;
+    bool format5_state;
+    bool format6_state;
+} snapshot_wire_row;
+
+static const snapshot_wire_row snapshot_wire_rows[] = {
+    {1u, TWX_SNAPSHOT_V1_SIZE, TWX_SNAPSHOT_V1_PAYLOAD_SIZE,
+     TWX_SNAPSHOT_V1_HEADER_SIZE, false, false, false, false, false},
+    {2u, TWX_SNAPSHOT_V2_SIZE, TWX_SNAPSHOT_V2_PAYLOAD_SIZE,
+     TWX_SNAPSHOT_V2_HEADER_SIZE, true, false, false, false, false},
+    {3u, TWX_SNAPSHOT_V3_SIZE, TWX_SNAPSHOT_V3_PAYLOAD_SIZE,
+     TWX_SNAPSHOT_V3_HEADER_SIZE, true, true, false, false, false},
+    {4u, TWX_SNAPSHOT_V4_SIZE, TWX_SNAPSHOT_V4_PAYLOAD_SIZE,
+     TWX_SNAPSHOT_V4_HEADER_SIZE, true, true, true, false, false},
+    {5u, TWX_SNAPSHOT_V5_SIZE, TWX_SNAPSHOT_V5_PAYLOAD_SIZE,
+     TWX_SNAPSHOT_V5_HEADER_SIZE, true, true, true, true, false},
+    {TWX_SNAPSHOT_FORMAT_VERSION, TWX_SNAPSHOT_V6_SIZE,
+     TWX_SNAPSHOT_V6_PAYLOAD_SIZE, TWX_SNAPSHOT_V6_HEADER_SIZE,
+     true, true, true, true, true}
+};
+
+_Static_assert(TWX_SNAPSHOT_FORMAT_VERSION == 6u,
+               "the current wire row must describe snapshot format 6");
+
+static const snapshot_wire_row *snapshot_row_for_version(uint16_t version)
+{
+    size_t i;
+
+    for (i = 0u; i < sizeof(snapshot_wire_rows) / sizeof(snapshot_wire_rows[0]);
+         ++i) {
+        if (snapshot_wire_rows[i].version == version) {
+            return &snapshot_wire_rows[i];
+        }
+    }
+    return NULL;
+}
+
+static bool snapshot_size_accepted(size_t size)
+{
+    size_t i;
+
+    for (i = 0u; i < sizeof(snapshot_wire_rows) / sizeof(snapshot_wire_rows[0]);
+         ++i) {
+        if ((size_t)snapshot_wire_rows[i].size == size) {
+            return true;
+        }
+    }
+    return false;
+}
+
 
 static void put_u16(uint8_t *out, uint16_t value)
 {
@@ -342,7 +410,7 @@ static void decode_object(const uint8_t *bytes, twx_tia_object *object)
 }
 
 bool twx_snapshot_encode(const twx_machine *machine,
-                         uint8_t out[TWX_SNAPSHOT_V5_SIZE])
+                         uint8_t out[TWX_SNAPSHOT_SIZE])
 {
     uint32_t profile_wire;
     uint32_t board_wire;
@@ -378,14 +446,14 @@ bool twx_snapshot_encode(const twx_machine *machine,
         return false;
     }
 
-    memset(out, 0, TWX_SNAPSHOT_V5_SIZE);
+    memset(out, 0, TWX_SNAPSHOT_SIZE);
     memcpy(out + SNAP_OFF_MAGIC, snapshot_magic, sizeof(snapshot_magic));
-    put_u16(out + SNAP_OFF_VERSION, 5u);
-    put_u16(out + SNAP_OFF_HEADER_SIZE, TWX_SNAPSHOT_V5_HEADER_SIZE);
+    put_u16(out + SNAP_OFF_VERSION, TWX_SNAPSHOT_FORMAT_VERSION);
+    put_u16(out + SNAP_OFF_HEADER_SIZE, TWX_SNAPSHOT_V6_HEADER_SIZE);
     put_u32(out + SNAP_OFF_PROFILE, profile_wire);
     put_u32(out + SNAP_OFF_BOARD, board_wire);
     put_u32(out + SNAP_OFF_IMAGE_SIZE, (uint32_t)machine->cartridge_size);
-    put_u32(out + SNAP_OFF_PAYLOAD_SIZE, TWX_SNAPSHOT_V5_PAYLOAD_SIZE);
+    put_u32(out + SNAP_OFF_PAYLOAD_SIZE, TWX_SNAPSHOT_V6_PAYLOAD_SIZE);
     memcpy(out + SNAP_OFF_DIGEST, machine->cartridge_digest, 32u);
 
     memcpy(out + SNAP_OFF_RIOT_RAM, machine->riot_ram,
@@ -484,6 +552,11 @@ bool twx_snapshot_encode(const twx_machine *machine,
     out[SNAP_OFF_INPUT_CONSOLE_SELECT] =
         machine->input_snapshot.console_select ? 1u : 0u;
     out[SNAP_OFF_ACTIVE_BANK] = machine->cart_state.bank;
+
+    /* Format-6 append: the shared bus latch as one byte after the unchanged
+     * format-5 prefix. Every 0-255 value is encoder-reachable, so there is no
+     * domain rule. */
+    out[SNAP_OFF_V6_BUS_LATCH] = machine->bus_latch;
 
     return true;
 }
@@ -615,6 +688,7 @@ static bool decode_candidate(const uint8_t *bytes,
                              bool has_object_state,
                              bool has_format4_state,
                              bool has_format5_state,
+                             bool has_format6_state,
                              twx_snapshot_candidate *candidate)
 {
     if (!canonical_boolean_fields(bytes, has_object_state)) {
@@ -770,6 +844,15 @@ static bool decode_candidate(const uint8_t *bytes,
     candidate->input_snapshot.console_select =
         bytes[SNAP_OFF_INPUT_CONSOLE_SELECT] == 1u;
     candidate->active_bank = bytes[SNAP_OFF_ACTIVE_BANK];
+
+    /* Format 6 is the only record that carries the shared bus latch. The read
+     * is gated on has_format6_state, which the decoder sets only for the
+     * matched (6,562) row; a legacy record is shorter than 562 bytes, so an
+     * ungated read would run past the caller's span (T-53-01). */
+    candidate->has_format6_state = has_format6_state;
+    if (has_format6_state) {
+        candidate->bus_latch = bytes[SNAP_OFF_V6_BUS_LATCH];
+    }
 
     return true;
 }
@@ -1156,11 +1239,13 @@ static void apply_candidate(twx_machine *machine,
     machine->cart_state.bank_offset =
         (uint16_t)((size_t)candidate->active_bank * TWX_ROM_SIZE);
 
-    /* Formats 1-5 carry no bus latch, so a restore seeds the deterministic
-     * reset value. Without this a decoded legacy record would inherit the
-     * calloc zero and an unmodeled read would return 0x00. Phase 53 adds the
-     * latch to the wire as byte 561. */
-    machine->bus_latch = 0xffu;
+    /* Format 6 carries the shared bus latch at byte 561. Formats 1-5 carry no
+     * latch, so a legacy restore seeds the deterministic reset value; without
+     * this a decoded legacy record would inherit the calloc zero and an
+     * unmodeled read would return 0x00. A legacy restore cannot recover the
+     * pre-save latch. */
+    machine->bus_latch = candidate->has_format6_state ? candidate->bus_latch
+                                                      : 0xffu;
 }
 
 twx_snapshot_result twx_snapshot_decode(twx_machine *machine,
@@ -1170,21 +1255,15 @@ twx_snapshot_result twx_snapshot_decode(twx_machine *machine,
     twx_profile_id snapshot_profile;
     twx_cartridge_id snapshot_board;
     const twx_cartridge_board *board;
+    const snapshot_wire_row *row;
     twx_snapshot_candidate candidate = {0};
     uint16_t version;
-    uint32_t expected_payload;
-    bool has_graphics_latches;
-    bool has_object_state;
-    bool has_format4_state;
-    bool has_format5_state;
     uint32_t wire_profile;
     uint32_t wire_board;
 
     /* Extent is the first format gate; do not inspect a shorter or longer
-     * caller span. */
-    if (size != TWX_SNAPSHOT_V1_SIZE && size != TWX_SNAPSHOT_V2_SIZE &&
-        size != TWX_SNAPSHOT_V3_SIZE && size != TWX_SNAPSHOT_V4_SIZE &&
-        size != TWX_SNAPSHOT_V5_SIZE) {
+     * caller span. Every accepted extent comes from the wire-row table. */
+    if (!snapshot_size_accepted(size)) {
         return TWX_SNAPSHOT_RESULT_INVALID;
     }
     if (machine == NULL || bytes == NULL) {
@@ -1195,62 +1274,19 @@ twx_snapshot_result twx_snapshot_decode(twx_machine *machine,
         return TWX_SNAPSHOT_RESULT_INVALID;
     }
     version = get_u16(bytes + SNAP_OFF_VERSION);
-    if (version == 1u) {
-        if (size != TWX_SNAPSHOT_V1_SIZE) {
-            return TWX_SNAPSHOT_RESULT_INVALID;
-        }
-        expected_payload = TWX_SNAPSHOT_V1_PAYLOAD_SIZE;
-        has_graphics_latches = false;
-        has_object_state = false;
-        has_format4_state = false;
-        has_format5_state = false;
-    } else if (version == 2u) {
-        if (size != TWX_SNAPSHOT_V2_SIZE) {
-            return TWX_SNAPSHOT_RESULT_INVALID;
-        }
-        expected_payload = TWX_SNAPSHOT_V2_PAYLOAD_SIZE;
-        has_graphics_latches = true;
-        has_object_state = false;
-        has_format4_state = false;
-        has_format5_state = false;
-    } else if (version == 3u) {
-        if (size != TWX_SNAPSHOT_V3_SIZE) {
-            return TWX_SNAPSHOT_RESULT_INVALID;
-        }
-        expected_payload = TWX_SNAPSHOT_V3_PAYLOAD_SIZE;
-        has_graphics_latches = true;
-        has_object_state = true;
-        has_format4_state = false;
-        has_format5_state = false;
-    } else if (version == 4u) {
-        if (size != TWX_SNAPSHOT_V4_SIZE) {
-            return TWX_SNAPSHOT_RESULT_INVALID;
-        }
-        expected_payload = TWX_SNAPSHOT_V4_PAYLOAD_SIZE;
-        has_graphics_latches = true;
-        has_object_state = true;
-        has_format4_state = true;
-        has_format5_state = false;
-    } else if (version == 5u) {
-        if (size != TWX_SNAPSHOT_V5_SIZE) {
-            return TWX_SNAPSHOT_RESULT_INVALID;
-        }
-        expected_payload = TWX_SNAPSHOT_V5_PAYLOAD_SIZE;
-        /* A format-5 record carries the entire format-4 prefix on the wire, so
-         * every prefix flag is true; otherwise the legacy seeding would
-         * overwrite fields the record actually stores. */
-        has_graphics_latches = true;
-        has_object_state = true;
-        has_format4_state = true;
-        has_format5_state = true;
-    } else {
+    row = snapshot_row_for_version(version);
+    if (row == NULL) {
         return TWX_SNAPSHOT_RESULT_UNSUPPORTED_VERSION;
     }
-    if (get_u16(bytes + SNAP_OFF_HEADER_SIZE) !=
-            TWX_SNAPSHOT_V4_HEADER_SIZE ||
+    /* The version lookup cannot select a row whose extent differs from the
+     * caller span; this refuses a version-6 record at 561 bytes as invalid
+     * rather than unsupported. */
+    if ((size_t)row->size != size) {
+        return TWX_SNAPSHOT_RESULT_INVALID;
+    }
+    if (get_u16(bytes + SNAP_OFF_HEADER_SIZE) != row->header ||
         get_u32(bytes + SNAP_OFF_RESERVED) != 0u ||
-        get_u32(bytes + SNAP_OFF_PAYLOAD_SIZE) !=
-            expected_payload) {
+        get_u32(bytes + SNAP_OFF_PAYLOAD_SIZE) != row->payload) {
         return TWX_SNAPSHOT_RESULT_INVALID;
     }
     wire_profile = get_u32(bytes + SNAP_OFF_PROFILE);
@@ -1271,9 +1307,10 @@ twx_snapshot_result twx_snapshot_decode(twx_machine *machine,
         return TWX_SNAPSHOT_RESULT_MISMATCH;
     }
     if (board->image_size != machine->cartridge_size ||
-        !decode_candidate(bytes, snapshot_profile, has_graphics_latches,
-                          has_object_state, has_format4_state,
-                          has_format5_state, &candidate)) {
+        !decode_candidate(bytes, snapshot_profile, row->graphics_latches,
+                          row->object_state, row->format4_state,
+                          row->format5_state, row->format6_state,
+                          &candidate)) {
         return TWX_SNAPSHOT_RESULT_INVALID;
     }
     if (!candidate_state_valid(machine, board, &candidate)) {

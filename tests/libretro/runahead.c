@@ -3,7 +3,7 @@
  *
  * The harness dlopens the built module through harness_common, loads the
  * authored "input-probe" guest with a held D-pad Right, and drives the
- * RetroArch single-instance run-ahead model: save the 561-byte format-5
+ * RetroArch single-instance run-ahead model: save the 562-byte format-5
  * snapshot, run `depth` speculative retro_run calls whose video and audio are
  * discarded, restore the saved snapshot, then run the real frame and capture
  * its published pixels, submitted audio batch and post-call state.
@@ -11,7 +11,7 @@
  * The lane proves SAVE-02's positive half at depths 1, 2 and 3: the real call's
  * frame is byte-identical to an uninterrupted reference call, the submitted
  * audio batch is sample-exact and count-equal to the reference stream, and the
- * 561-byte state after the real call equals the reference state. A second
+ * 562-byte state after the real call equals the reference state. A second
  * rollback from the same saved snapshot must reproduce the same video, audio
  * and state, so a field outside the blob that only diverges after a rollback
  * fails the comparison.
@@ -42,7 +42,7 @@
 #define TWX_MAX_CHUNKS TWX_LIBRETRO_MAX_CHUNKS
 
 /* The serialized payload is the frozen native format-5 snapshot. */
-#define TWX_RUNAHEAD_STATE_SIZE 561u
+#define TWX_RUNAHEAD_STATE_SIZE 562u
 
 /* Both the module and the reference are warmed up in lockstep before the first
  * run-ahead comparison, past the anchor call that publishes no frame. */
@@ -185,7 +185,7 @@ typedef struct twx_runahead_result {
 } twx_runahead_result;
 
 /* Run the real call and capture its published frame, submitted audio batch and
- * post-call 561-byte state. Every run-ahead model below funnels its real call
+ * post-call 562-byte state. Every run-ahead model below funnels its real call
  * through this one capture so the comparison is identical across controls. */
 static void capture_real_call(twx_harness_lib *api, twx_runahead_result *out)
 {
@@ -416,7 +416,7 @@ static uint64_t reference_video_hash(const twx_runahead_reference *ref)
 }
 
 /* The wrong state model must change the published frame and the post-call
- * 561-byte state versus the reference. The silent fixture's audio stream is not
+ * 562-byte state versus the reference. The silent fixture's audio stream is not
  * a discriminator for these controls. */
 static void require_state_model_rejected(const twx_runahead_result *wrong,
                                          const twx_runahead_reference *ref,
@@ -571,7 +571,7 @@ static int run_depth(const char *path, unsigned depth, bool announce)
 
 /* The omitted-load control skips the restore after the speculative frame, so
  * the real call runs from the post-speculative state. The wrong frame and
- * 561-byte state must differ from the reference; the correct depth-1 model at
+ * 562-byte state must differ from the reference; the correct depth-1 model at
  * the same call must match, so the control is not vacuous. The input-probe's
  * audio is silent, so the correct and wrong models submit an equal count of
  * all-zero samples; the batch count is the discriminator only for leaked
@@ -626,7 +626,7 @@ static int run_control_omitted_load(const char *path)
 
 /* The stale-load control restores the previous call's pre-call snapshot for
  * the current real call. Replaying the earlier call must change the frame and
- * the 561-byte state versus the reference; the correct model restoring the
+ * the 562-byte state versus the reference; the correct model restoring the
  * current snapshot at the same call must match. */
 static int run_control_stale_load(const char *path)
 {
@@ -685,7 +685,7 @@ static int run_control_stale_load(const char *path)
 
 /* The late-input control presses Right inside the compared window and applies
  * the previous call's released snapshot to the press call. The silent fixture
- * changes its guest state, so the frame and 561-byte state must differ from the
+ * changes its guest state, so the frame and 562-byte state must differ from the
  * on-time reference; the on-time model must match. */
 static int run_control_late_input(const char *path)
 {

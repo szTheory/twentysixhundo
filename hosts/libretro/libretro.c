@@ -414,7 +414,7 @@ static size_t twx_libretro_snapshot_size(void)
     return size;
 }
 
-/* The serialized payload is exactly the native format-5 snapshot: the adapter
+/* The serialized payload is exactly the native format-6 snapshot: the adapter
  * is a policy shim over the frozen wire, never an encoder. Before content is
  * loaded the size is 0, so a frontend that allocated its buffer at load never
  * sees the size grow. */
@@ -443,10 +443,15 @@ RETRO_API bool retro_unserialize(const void *data, size_t len)
 {
     const size_t size = twx_libretro_snapshot_size();
 
-    if (size == 0u || !data || len != size)
+    if (size == 0u || !data)
         return false;
     if (!twx_libretro_savestate_context_supported())
         return false;
+    /* Delegate the extent decision to the core decoder: it accepts exactly the
+     * legacy pair ladder plus the current record and refuses anything else
+     * before reading a field. A second copy of that ladder here would be a
+     * second statement of the wire and could refuse a legacy savestate the
+     * native decoder accepts. */
     if (twx_machine_restore_snapshot(g_instance.machine, data, len) != TWX_OK)
         return false;
     /* The machine jumped to the saved guest clock; the presentation stays at

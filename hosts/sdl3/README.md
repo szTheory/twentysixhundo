@@ -70,10 +70,10 @@ F7 resumes only when the saved profile, board, image extent, and cartridge
 content identity match the currently loaded cartridge. The fixed window title
 reports a missing save or a refused resume without showing a path. A refusal
 leaves the current machine, pause state, and picture unchanged, so play can
-continue. New saves use the current 561-byte format-5 snapshot. The host reads
+continue. New saves use the current 562-byte format-6 snapshot. The host reads
 valid exact format-1 (372-byte), format-2 (374-byte), format-3 (386-byte),
-format-4 (393-byte), and format-5 (561-byte) snapshots, with a bounded file read
-before the native
+format-4 (393-byte), format-5 (561-byte), and format-6 (562-byte) snapshots, with
+a bounded file read before the native
 decoder checks identity and state fields. The format contracts are documented
 in the [native snapshot format](../../docs/snapshot-format.md),
 [format 2](../../docs/snapshot-format-v2.md),

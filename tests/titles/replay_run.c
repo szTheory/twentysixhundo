@@ -594,13 +594,13 @@ static bool run_machine(const twx_title_manifest *manifest,
     /* The capture must not change default machine behavior: the snapshot is
      * written from the live machine at the same call cap and clock. */
     if (snapshot_path != NULL) {
-        uint8_t snapshot[TWX_SNAPSHOT_V5_SIZE];
+        uint8_t snapshot[TWX_SNAPSHOT_SIZE];
         size_t written = 0u;
         FILE *file;
 
         if (twx_machine_save_snapshot(machine, snapshot, sizeof(snapshot),
                                       &written) != TWX_OK ||
-            written != (size_t)TWX_SNAPSHOT_V5_SIZE) {
+            written != (size_t)TWX_SNAPSHOT_SIZE) {
             free(records);
             twx_machine_destroy(machine);
             return false;

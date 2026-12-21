@@ -118,7 +118,7 @@ function(twx_assert_required_counts)
     set(TWX_COUNT_EXPECTED_HOST 31)
   endif()
   set(TWX_COUNT_EXPECTED_CONSUMER 102)
-  set(TWX_COUNT_EXPECTED_LIBRETRO 112)
+  set(TWX_COUNT_EXPECTED_LIBRETRO 114)
   foreach(TWX_COUNT_PAIR
       "core;${TWX_COUNT_CORE};${TWX_COUNT_EXPECTED_CORE}"
       "consumer;${TWX_COUNT_CONSUMER};${TWX_COUNT_EXPECTED_CONSUMER}"
@@ -653,7 +653,7 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "225 required core lanes"
     "136 installed consumer and host lanes"
     "34 SDL3 host lanes"
-    "112 required libretro lanes"
+    "114 required libretro lanes"
     "## Phase 39 band-limited audio output stage matrix"
     "`audio_output_resampler`"
     "`audio_output_coefficients`"
@@ -714,7 +714,7 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "225 required core lanes"
     "136 installed consumer and host lanes"
     "34 SDL3 host lanes"
-    "112 required libretro lanes")
+    "114 required libretro lanes")
   twx_require_document_fields("${TWX_PROJECT_ROOT}/docs/libfuturo-extension-request.md"
     libfuturo-extension-request
     "# LibFuturo extension request"
@@ -794,7 +794,15 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "twx_palette"
     "presentation-only"
     "same retro_run call"
-    "561-byte")
+    "562-byte")
+  twx_require_document_fields("${TWX_PROJECT_ROOT}/docs/snapshot-format-v6.md"
+    snapshot-format-v6
+    "# Native snapshot format 6"
+    "New saves are exactly **562 bytes**"
+    "498"
+    "561"
+    "0xFF"
+    "A legacy restore cannot recover a pre-save latch")
   twx_require_document_fields("${TWX_PROJECT_ROOT}/docs/deck-repro-triage.md"
     deck-repro-triage
     "# twentysixhundo Deck repro triage"
@@ -1655,13 +1663,14 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
   # The savestate PCM-vacuity control is now a required lane, raising it to 105.
   # Phase 43 adds the two zero-allocation lanes (the in-process retro_run lane
   # and its injection control), raising it to 107, plus the no-op-replay
-  # progress control, raising it to 108.
+  # progress control, raising it to 108. Phase 53 adds the two legacy-extent
+  # savestate lanes, raising it to 114.
   # The Phase 34 section keeps its historical
   # 49-lane statement; the live count is asserted here and again by the Phase
   # 35, Phase 36 and Phase 41 blocks.
-  if(NOT TWX_REQUIRED_LIBRETRO_COUNT EQUAL 112)
+  if(NOT TWX_REQUIRED_LIBRETRO_COUNT EQUAL 114)
     message(FATAL_ERROR
-      "INVENTORY_MATRIX_MISSING: required libretro inventory has ${TWX_REQUIRED_LIBRETRO_COUNT}, expected 112")
+      "INVENTORY_MATRIX_MISSING: required libretro inventory has ${TWX_REQUIRED_LIBRETRO_COUNT}, expected 114")
   endif()
   foreach(TWX_PHASE34_FIELD IN ITEMS
       "7 Phase 34 lanes"
@@ -1755,9 +1764,9 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
       "INVENTORY_MATRIX_MISSING: Phase 35 lane list has ${TWX_PHASE35_LANE_COUNT}, expected 25")
   endif()
   list(LENGTH TWX_REQUIRED_LIBRETRO_TESTS TWX_REQUIRED_LIBRETRO_COUNT)
-  if(NOT TWX_REQUIRED_LIBRETRO_COUNT EQUAL 112)
+  if(NOT TWX_REQUIRED_LIBRETRO_COUNT EQUAL 114)
     message(FATAL_ERROR
-      "INVENTORY_MATRIX_MISSING: required libretro inventory has ${TWX_REQUIRED_LIBRETRO_COUNT}, expected 112")
+      "INVENTORY_MATRIX_MISSING: required libretro inventory has ${TWX_REQUIRED_LIBRETRO_COUNT}, expected 114")
   endif()
   foreach(TWX_PHASE35_FIELD IN ITEMS
       "25 Phase 35 lanes"
@@ -1840,9 +1849,9 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
       "INVENTORY_MATRIX_MISSING: Phase 36 lane list has ${TWX_PHASE36_LANE_COUNT}, expected 7")
   endif()
   list(LENGTH TWX_REQUIRED_LIBRETRO_TESTS TWX_REQUIRED_LIBRETRO_COUNT)
-  if(NOT TWX_REQUIRED_LIBRETRO_COUNT EQUAL 112)
+  if(NOT TWX_REQUIRED_LIBRETRO_COUNT EQUAL 114)
     message(FATAL_ERROR
-      "INVENTORY_MATRIX_MISSING: required libretro inventory has ${TWX_REQUIRED_LIBRETRO_COUNT}, expected 112")
+      "INVENTORY_MATRIX_MISSING: required libretro inventory has ${TWX_REQUIRED_LIBRETRO_COUNT}, expected 114")
   endif()
   foreach(TWX_PHASE36_FIELD IN ITEMS
       "7 Phase 36 lanes"

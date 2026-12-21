@@ -451,11 +451,11 @@ The native API supports the full two-profile by five-board matrix: both
 explicit; the core does not infer it from image size. This is ten supported
 profile/board combinations.
 
-`twx_machine_snapshot_size` reports exactly 561 bytes for a loaded machine.
-`twx_machine_save_snapshot` writes one format-5 record of that extent into
+`twx_machine_snapshot_size` reports exactly 562 bytes for a loaded machine.
+`twx_machine_save_snapshot` writes one format-6 record of that extent into
 caller-owned storage. On refusal it sets `written` to zero and leaves the
 destination bytes unchanged. `twx_machine_restore_snapshot` accepts exact
-format-1, format-2, format-3, format-4, and format-5 records only when their
+format-1, format-2, format-3, format-4, format-5, and format-6 records only when their
 profile,
 board, image extent, and SHA-256 digest match the currently loaded cartridge.
 It validates the whole candidate before applying any state; malformed,
@@ -468,36 +468,39 @@ generator counters and latches, each player's in-flight
 new/old graphics latches, both missiles' and the ball's counter/HMOVE state and
 new/old enable latches, the fifteen collision latches, the transient HBLANK
 comb, the core-owned output-stage resample accumulator, filter history, and
-DC-blocker state, active bank, guest clock and divider, frame-observer state,
+DC-blocker state, the shared last-driven-bus latch, active bank, guest clock and
+divider, frame-observer state,
 and the seven
 logical input levels. It does not contain cartridge ROM, pointers or
 C padding, test tracing, caller buffers, host clocks, physical keys, SDL
 devices, queued audio, or presentation pixels. The exact field order, ranges,
-and identity encoding are in the [format-5 specification](snapshot-format-v5.md).
+and identity encoding are in the [format-6 specification](snapshot-format-v6.md).
 
 Format 2 added captured player graphics latches; format 3 adds missile and
 ball counter and pending-motion state; format 4 adds the player new/old
 graphics latches, the ball new/old enable latches, the fifteen collision
 latches, and the transient HBLANK comb; format 5 adds the per-channel TIA audio
-generator state and the core-owned output-stage state. Format-1 restores seed
+generator state and the core-owned output-stage state; format 6 adds the shared
+bus latch at offset 561. Format-1 restores seed
 the missing player new latch from GRP and the old latch from the captured
 delayed-graphics byte; format-1 and format-2 restores initialize the newer
 missile/ball state to reset values;
 formats 1-3 restore seed the format-4 fields they do not carry (ball enables
 from ENABL, collision mask all clear, comb `68`) by the documented rules; and
 formats 1-4 restore seed both format-5 groups at their all-zero reset values.
-New saves always use format 5. See the
+Formats 1-5 restore seed the bus latch `0xFF`. New saves always use format 6. See the
 [format-1 specification](snapshot-format.md),
 [format-2 specification](snapshot-format-v2.md),
 [format-3 specification](snapshot-format-v3.md),
-[format-4 specification](snapshot-format-v4.md), and
-[format-5 specification](snapshot-format-v5.md).
+[format-4 specification](snapshot-format-v4.md),
+[format-5 specification](snapshot-format-v5.md), and
+[format-6 specification](snapshot-format-v6.md).
 
 Every release that advertises snapshot format 1 reads valid matching
 format-1 states. A stored-state meaning change requires a new format version.
 This does not promise the same gameplay across emulator builds,
 cross-emulator interchange, migration, or continued support for v1 in every
-future release. There is no integrity checksum: none of the five formats carries a checksum. The cartridge SHA-256 digest binds state to already loaded
+future release. There is no integrity checksum: none of the six formats carries a checksum. The cartridge SHA-256 digest binds state to already loaded
 content and does not authenticate the snapshot or make its fields trustworthy.
 
 All five current cartridge board descriptions report zero cartridge RAM. A

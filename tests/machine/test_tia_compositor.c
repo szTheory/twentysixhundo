@@ -1307,7 +1307,7 @@ static bool check_copy_latch(const twx_av_sample *s)
 
 static bool object_latch_snapshot_continuation(void)
 {
-    enum { SNAPSHOT_SIZE = 561, PREFIX_CLOCKS = 337, TAIL_CLOCKS = 80 };
+    enum { SNAPSHOT_SIZE = 562, PREFIX_CLOCKS = 337, TAIL_CLOCKS = 80 };
     recipe r;
     twx_machine *source = NULL;
     twx_machine *target = NULL;
@@ -1656,7 +1656,7 @@ static void focus_ball_recipe(recipe *r)
 
 static bool focus_ball_snapshot_continuation(void)
 {
-    enum { SNAPSHOT_SIZE = 561, PREFIX_CLOCKS = 566, TAIL_CLOCKS = 90 };
+    enum { SNAPSHOT_SIZE = 562, PREFIX_CLOCKS = 566, TAIL_CLOCKS = 90 };
     recipe r;
     twx_machine *source = NULL;
     twx_machine *target = NULL;

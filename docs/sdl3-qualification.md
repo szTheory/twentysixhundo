@@ -39,7 +39,7 @@ the SDL3 host off, runs the authored roster and the planted, zero, drop,
 expected, timeout, sentinel, nonzero-exit and invalid-receipt controls, and
 asserts the `SWEEP_CONTROLS_PASSED` and `SWEEP_PASSED` markers. It adds no SDL3
 host lane.
-The required libretro inventory is 112 lanes. Only this route emits `FULL_HOST_CHECK_PASSED`. The paired driver
+The required libretro inventory is 114 lanes. Only this route emits `FULL_HOST_CHECK_PASSED`. The paired driver
 requires that completion marker independently in fresh regular and ASan+UBSan
 runs and retains both transcripts under
 `build/qualification-<run-id>/{regular.log,asan-ubsan.log}`. Every mode uses one
@@ -113,21 +113,21 @@ computer. Queue bytes describe stream input, never device latency.
 
 The current required inventory is 225 required core lanes, 136 installed
 consumer and host lanes (102 installed consumer lanes and 34 SDL3 host lanes)
-and 112 required libretro lanes. The table below records the latest completed
+and 114 required libretro lanes. The table below records the latest completed
 run at its own observed counts.
 
 | Field | Observed value |
 |---|---|
-| Run token and UTC date | `ab06dbfee80f6ca0c6fba8e6`; 2026-12-20 |
-| Source identity | Base `33ba3bf`; source tree SHA-256 `02df22b9468eb18be56eeb2f576816ea8261c81da6f65045c9490610bc933026`, identical in both transcripts |
+| Run token and UTC date | `24e7f6bc4417cda1aa2d2216`; 2026-12-21 |
+| Source identity | Base `e3f8d70`; source tree SHA-256 `d5980d48561f0fc2b2e8ca74585b6d1ffbe09a2746bbdbed936a80bc990c4034`, identical in both transcripts |
 | Target and toolchain | Darwin/arm64; CMake/CTest 4.4.3; AppleClang 21.0.0.21000101; Unix Makefiles, Release, C17; SDL SDK/runtime 3.4.22 |
 | Automated SDL output | `SDL_VIDEO_DRIVER=dummy`, `SDL_AUDIO_DRIVER=dummy`; `SDL3_DUMMY_READY` reported hidden software rendering |
-| Required inventory | 220/220 core and 136/136 installed consumer/host lanes per mode (102 consumer and 34 SDL3 host lanes) plus 112/112 libretro lanes. This Darwin run does not build the Linux libretro module; the libretro count is the live fail-closed inventory measured in the pinned Linux release lane |
+| Required inventory | 225/225 core and 136/136 installed consumer/host lanes per mode (102 consumer and 34 SDL3 host lanes) plus 114/114 libretro lanes. This Darwin run does not build the Linux libretro module; the libretro count is the live fail-closed inventory measured in the pinned Linux release lane |
 | Beacon routes | F6: 49 frames, 4 stages, 6 pictures, 5 cue samples; F4: 75 frames, 8 stages, 10 pictures, 5 cue samples; both receipts include `boundary_controls=pass` |
-| Regular | `FULL_HOST_CHECK_PASSED`; core CTest 11.49 s, consumer/host CTest 14.40 s, external build 1.35 s, complete mode 54.93 s |
-| ASan + UBSan | `FULL_HOST_CHECK_PASSED`; core CTest 41.63 s, consumer/host CTest 48.14 s, external build 2.07 s, complete mode 132.97 s; no sanitizer finding |
+| Regular | `FULL_HOST_CHECK_PASSED`; 225/225 core and 136/136 installed consumer/host lanes, complete mode 66.90 s |
+| ASan + UBSan | `FULL_HOST_CHECK_PASSED`; 225/225 core and 136/136 installed consumer/host lanes, complete mode 159.26 s; no sanitizer finding |
 | Paired completion | The outer driver printed `QUALIFICATION_PASSED: regular and ASan+UBSan canonical runs` and exited 0; both modes stayed within the 180-second cap. That driver output and exit status were observed at the terminal, not written to the retained per-mode transcripts, whose last check line is `FULL_HOST_CHECK_PASSED` |
-| Retained transcripts | `build/qualification-ab06dbfee80f6ca0c6fba8e6/regular.log` and `build/qualification-ab06dbfee80f6ca0c6fba8e6/asan-ubsan.log` |
+| Retained transcripts | `build/qualification-24e7f6bc4417cda1aa2d2216/regular.log` and `build/qualification-24e7f6bc4417cda1aa2d2216/asan-ubsan.log` |
 
 The `d38723d322167cdfebcf64db` run of 2026-12-20 recorded 220/220 core and
 136/136 installed consumer and host lanes at base commit
@@ -170,7 +170,7 @@ Those counts remain that run's observation. Phase 42 adds four core lanes,
 four host lanes and three libretro lanes; the savestate PCM-vacuity control is
 a later required lane, and Phase 43 adds twelve core lanes, one host lane and
 three libretro lanes. The current required inventory is 225 required core
-lanes, 136 installed consumer and host lanes and 112 required libretro lanes.
+lanes, 136 installed consumer and host lanes and 114 required libretro lanes.
 
 The `7c193be5a23e98e5a4170f90` pair of 2026-12-16 remains historical: it
 recorded 190/190 core and 131/131 installed consumer/host lanes at base commit
@@ -200,7 +200,7 @@ run's observation. The 2026-12-10 pair predates the Phase 25 owner-launch host
 lane and the Phase 26 diagnostics lanes; its 172/129 counts remain that run's
 observation (102 consumer and 27 SDL3 host). The exact current
 inventory is 225 required core lanes and 136 installed consumer and host lanes
-(102 consumer and 34 SDL3 host), with 112 required libretro lanes. The eight
+(102 consumer and 34 SDL3 host), with 114 required libretro lanes. The eight
 Phase 39 core lanes are the six stage/accessor lanes and the two spectral
 acceptance lanes; the two Phase 39 libretro lanes are the combined parity lane
 and its wrong-sample control. The three Phase 41 core lanes are the PC ring
@@ -236,7 +236,7 @@ skip-restore control, transactional state-file failures and F7 session
 preservation. The existing `installed_sdl3_perf_controls` lane also checked the
 historical snapshot report parser: one anchored report line had to contain the
 unique `status=PASS` and an exact format-1 372-byte size field. Six malformed
-report shapes were rejected. The current lane uses 561 bytes. Regular and ASan+UBSan canonical runs took 26.08 s and
+report shapes were rejected. The current lane uses 562 bytes. Regular and ASan+UBSan canonical runs took 26.08 s and
 54.92 s, inside the 180-second bound, with `FULL_HOST_CHECK_PASSED` in both and
 no sanitizer finding. Toolchain, whole-route and added-lane costs are in the
 [qualification record](qualification.md). The [snapshot API guide](native-api.md),

@@ -57,7 +57,17 @@ enum {
     TWX_SNAPSHOT_V5_HEADER_SIZE = 64,
     TWX_SNAPSHOT_V5_PAYLOAD_SIZE = 497,
     TWX_SNAPSHOT_V5_SIZE =
-        TWX_SNAPSHOT_V5_HEADER_SIZE + TWX_SNAPSHOT_V5_PAYLOAD_SIZE
+        TWX_SNAPSHOT_V5_HEADER_SIZE + TWX_SNAPSHOT_V5_PAYLOAD_SIZE,
+    TWX_SNAPSHOT_V6_HEADER_SIZE = 64,
+    TWX_SNAPSHOT_V6_PAYLOAD_SIZE = 498,
+    TWX_SNAPSHOT_V6_SIZE =
+        TWX_SNAPSHOT_V6_HEADER_SIZE + TWX_SNAPSHOT_V6_PAYLOAD_SIZE,
+    /* Current-wire aliases derived from format 6. The V1-V5 names above keep
+     * their format-specific meaning; these aliases name the record this build
+     * writes and sizes every caller buffer. */
+    TWX_SNAPSHOT_HEADER_SIZE = TWX_SNAPSHOT_V6_HEADER_SIZE,
+    TWX_SNAPSHOT_PAYLOAD_SIZE = TWX_SNAPSHOT_V6_PAYLOAD_SIZE,
+    TWX_SNAPSHOT_SIZE = TWX_SNAPSHOT_V6_SIZE
 };
 _Static_assert(TWX_SNAPSHOT_V1_SIZE == 372,
                "snapshot format 1 extent is fixed at 372 bytes");
@@ -69,6 +79,10 @@ _Static_assert(TWX_SNAPSHOT_V4_SIZE == 393,
                "snapshot format 4 extent is fixed at 393 bytes");
 _Static_assert(TWX_SNAPSHOT_V5_SIZE == 561,
                "snapshot format 5 extent is fixed at 561 bytes");
+_Static_assert(TWX_SNAPSHOT_V6_SIZE == 562,
+               "snapshot format 6 extent is fixed at 562 bytes");
+_Static_assert(TWX_SNAPSHOT_SIZE == TWX_SNAPSHOT_V6_SIZE,
+               "current snapshot extent must be the format-6 extent");
 
 typedef enum twx_cpu_stage {
     TWX_CPU_RESET,
@@ -241,6 +255,12 @@ typedef struct twx_snapshot_candidate {
     bool unsupported_execution;
     twx_input input_snapshot;
     uint8_t active_bank;
+    /* Format 6 appends the shared bus latch as a single byte at absolute wire
+     * offset 561, after the unchanged format-5 prefix. Formats 1-5 carry no
+     * latch, so apply_candidate seeds the documented 0xFF reset value; there
+     * is no domain rule because every byte 0-255 is encoder-reachable. */
+    uint8_t bus_latch;
+    bool has_format6_state;
 } twx_snapshot_candidate;
 
 typedef enum twx_snapshot_result {
@@ -410,7 +430,7 @@ void twx_sha256(const uint8_t *bytes, size_t size, uint8_t digest[32]);
 bool twx_cpu_snapshot_valid(const twx_cpu_snapshot *cpu,
                             bool unsupported_execution);
 bool twx_snapshot_encode(const twx_machine *machine,
-                         uint8_t out[TWX_SNAPSHOT_V5_SIZE]);
+                         uint8_t out[TWX_SNAPSHOT_SIZE]);
 twx_snapshot_result twx_snapshot_decode(twx_machine *machine,
                                         const uint8_t *bytes,
                                         size_t size);

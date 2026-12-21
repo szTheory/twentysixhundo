@@ -122,7 +122,7 @@ static int run_capture(void)
     }
 
     if (twx_machine_snapshot_size(machine, &size) != TWX_OK ||
-        size != (size_t)TWX_SNAPSHOT_V5_SIZE || size != 561u) {
+        size != (size_t)TWX_SNAPSHOT_SIZE || size != 562u) {
         (void)printf("# TITLE_PC_TRACE_FAIL snapshot size=%zu\n", size);
         goto cleanup;
     }
@@ -138,8 +138,8 @@ cleanup:
 static int run_wrap(void)
 {
     uint8_t image[IMAGE_SIZE];
-    uint8_t populated[TWX_SNAPSHOT_V5_SIZE];
-    uint8_t cleared[TWX_SNAPSHOT_V5_SIZE];
+    uint8_t populated[TWX_SNAPSHOT_SIZE];
+    uint8_t cleared[TWX_SNAPSHOT_SIZE];
     twx_machine *machine = NULL;
     twx_pc_trace_record record;
     twx_pc_trace_record first;
@@ -211,16 +211,16 @@ static int run_wrap(void)
         goto cleanup;
     }
 
-    /* The ring is outside the format-5 wire: a populated ring and a cleared
-     * ring encode byte-identical 561-byte snapshots. */
+    /* The ring is outside the format-6 wire: a populated ring and a cleared
+     * ring encode byte-identical 562-byte snapshots. */
     if (twx_machine_snapshot_size(machine, &size) != TWX_OK ||
-        size != (size_t)TWX_SNAPSHOT_V5_SIZE || size != 561u) {
+        size != (size_t)TWX_SNAPSHOT_SIZE || size != 562u) {
         (void)printf("# TITLE_PC_TRACE_WRAP_FAIL snapshot_size=%zu\n", size);
         goto cleanup;
     }
     if (twx_machine_save_snapshot(machine, populated, sizeof(populated),
                                   &written) != TWX_OK ||
-        written != (size_t)TWX_SNAPSHOT_V5_SIZE) {
+        written != (size_t)TWX_SNAPSHOT_SIZE) {
         (void)printf("# TITLE_PC_TRACE_WRAP_FAIL save_populated\n");
         goto cleanup;
     }
@@ -232,7 +232,7 @@ static int run_wrap(void)
     }
     if (twx_machine_save_snapshot(machine, cleared, sizeof(cleared),
                                   &written) != TWX_OK ||
-        written != (size_t)TWX_SNAPSHOT_V5_SIZE ||
+        written != (size_t)TWX_SNAPSHOT_SIZE ||
         memcmp(populated, cleared, sizeof(populated)) != 0) {
         (void)printf("# TITLE_PC_TRACE_WRAP_FAIL independence\n");
         goto cleanup;

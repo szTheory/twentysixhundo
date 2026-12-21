@@ -467,6 +467,8 @@ set(TWX_REQUIRED_LIBRETRO_TESTS
   libretro_audio_lifecycle_audio_after_stop
   libretro_savestate
   libretro_savestate_refusal
+  libretro_savestate_legacy_extents
+  libretro_savestate_legacy_refusal
   libretro_savestate_context
   libretro_savestate_preservation
   libretro_savestate_pcm_control

@@ -370,9 +370,10 @@ static bool resume_route(twx_host *h,twx_app *app,const char *image,const char *
 static bool legacy_snapshot_resume_route(twx_host *h,twx_app *app,
                                          const uint8_t current[TWX_HOST_STATE_SIZE_CURRENT])
 {
-    static const uint8_t versions[]={1u,2u,3u};
-    static const size_t extents[]={TWX_HOST_STATE_SIZE_V1,TWX_HOST_STATE_SIZE_V2,TWX_HOST_STATE_SIZE_V3};
-    static const uint32_t payloads[]={308u,310u,322u};
+    static const uint8_t versions[]={1u,2u,3u,4u,5u};
+    static const size_t extents[]={TWX_HOST_STATE_SIZE_V1,TWX_HOST_STATE_SIZE_V2,
+        TWX_HOST_STATE_SIZE_V3,TWX_HOST_STATE_SIZE_V4,TWX_HOST_STATE_SIZE_V5};
+    static const uint32_t payloads[]={308u,310u,322u,329u,497u};
     uint8_t bytes[TWX_HOST_STATE_SIZE_CURRENT];
     uint8_t after[TWX_HOST_STATE_SIZE_CURRENT];
 
@@ -391,7 +392,7 @@ static bool legacy_snapshot_resume_route(twx_host *h,twx_app *app,
                   "twentysixhundo — State resumed") ||
            !push(SDL_EVENT_KEY_UP,SDL_SCANCODE_F7,false) ||
            !twx_sdl_events(h,app,NULL) || !snapshot(h,after) ||
-           after[8]!=5u || after[9]!=0u) {
+           after[8]!=6u || after[9]!=0u) {
             return false;
         }
     }
