@@ -295,7 +295,7 @@ lanes and by the external missingno oracle, not by new probe cells.
 
 The expected-result source is the independent literal header
 `tia_object_probe_expectations.h` (RIOT RAM cells and raw A/V anchors; SHA-256
-`5e687092e8bc71ee1c8e0b6f28f32c003e06217d0a95a0fec0e97692bc5c29e9`) and
+`5e2a073f0a7f38e56e9ffe16dedf4aa5bb537a034f9fe782ad7243ae1f4959a5`) and
 `tia_object_probe_video_expectations.h` (crop and palette-derived ARGB rows;
 SHA-256 `c8c116d20b77bdc8db2373784b123662cce254a23a247abff56088bf3441f271`).
 Both were authored from the frozen TIA object model, the cited Stella
@@ -1832,7 +1832,7 @@ bytes, cartridge content or private path is recorded here.
 The [missingno VCS test suite](https://github.com/ajoneil/missingno-vcs-tests)
 is committed as a pinned, offline differential TIA cross-check at commit
 `891c079976a2f68033ca4af2fe2fd85aaf1906c9` (2026-08-09). The committed set is
-17 RAM-verdict self-tests plus 5 shared includes under `roms/` and `include/`,
+19 RAM-verdict self-tests plus 5 shared includes under `roms/` and `include/`,
 with the verbatim `LICENSE`, a project `NOTICE.md` and a digest manifest.
 
 Selection rule: a target-directory `.asm` is a screenshot test if and only if a
@@ -1871,8 +1871,9 @@ until reviewed and recorded here.
 
 This is the single public ledger for every TIA object expectation that the v0.6
 model moved or deliberately retained, covering Phase 20, Phase 21, Phase 22,
-Phase 23, Phase 24, the Phase 38 audio generator and the Phase 48 corrected
-missile copy rule. No value below was copied from emulator output; every
+Phase 23, Phase 24, the Phase 38 audio generator, the Phase 48 corrected
+missile copy rule and the Phase 52 open-bus re-derivations. No value below was
+copied from emulator output; every
 value was derived from the frozen model, the admitted ROM write schedule and
 the cited public source, so this ledger was never derived from emulator output.
 The Phase 20-23 records above remain the detailed narrative; this section
@@ -1909,6 +1910,19 @@ consolidates their rows and adds the Phase 24 entries.
 | 47 | `test_snapshot_codec.c` format-1 Color seeding | old latch from GRP when VDEL clear | old latch from the captured delayed byte unconditionally | The corrected VDEL rule never writes the old latch from a same-player write; the format-1 player record's delayed byte is the old latch captured at save time. The 561-byte wire, both format-4/5 goldens and continuation are unchanged. The public VDEL disposition, hardware-timing and native-API object-model prose still described the gated rule at this record's date; Phase 48 (TIA-DOC-01) corrected that prose. | `SNAPSHOT_DOMAINS_PASS` |
 | 48 | Beacon terminal-meter runs (`beacon_relay/route_model.h`) | 8 slots: player slots 50-90 and one missile run each at 96 and 104 (hardcoded `slot_shift = -2`) | 12 runs: 50,58,66,74,82,90 plus missile copies 96,104,112,120,128,136 | The corrected shared NUSIZ D2:D0 copy decode makes the missile objects repeat their player copy count. F4 writes NUSIZ=$23 (three copies, 16-clock spacing), RESP0 h105, RESP1 h120, RESM0 h153, RESM1 h168 and HMOVE h177 with HMP0=$80/HMP1=$F0/HMM0=$90/HMM1=0; the documented player 1x W+5 and missile W+4 latencies and the HMOVE deltas P0 -8, P1 -1, M0 -7, M1 0 place the first pixels at 50/58/96/104, so the three copies draw 50,66,82 / 58,74,90 / 96,112,128 / 104,120,136. F6 writes NUSIZ=$20 (one copy), RESP0 h123, RESP1 h132, RESM0 h141, RESM1 h150 and HMOVE h159 with HMP0=$A0/HMP1=$B0/HMM0=$D0/HMM1=$E0, drawing 66/74/80/88. The derivation is recorded in `route_model.h`; the model digest in `admission.cmake` was refreshed to `b9b8dfed9f057690209b5dad4c9fc15d883e1874cdf5878fdd8ce396922051e8`. | `beacon_relay_f4_route`, `beacon_relay_f6_route`, `beacon_relay_model` |
 | 48 | `src/tia.c` missile predicate and RESMP write | width-only and hide-only | shared NUSIZ D2:D0 copy decode with modes 5/7 unstretched and a 1-to-0 release at player-first-pixel +4/+6/+10 | phase = x - first_pixel so the release subtracts the offset; the rows were proven red against the uncorrected model | `TIA_OBJECT_MODEL_PASS`, `TIA_OBJECT_COMPOSITOR_PASS`, `MISSINGNO_SELFTEST_PASS`, `FULL_HOST_CHECK_PASSED` |
+| 52 | 2048 grid backdrop (`game2048_host_expectations.h`, `game2048_play.c`, `game2048_perf.c`, `source_pixels.c`, `game2048_video_expectations.h`, `docs/game2048-replay.md`) | raw 127, from the constant `$FF` unmodeled collision read | returned byte `$04`, COLUPF `$04`, palette index 2, RGB `0xff404040` | The two `lda GridColor` sites are zero-page `A5 04` (`2048.asm:438` StartNewGame, `:797` party-check restore) and `GridColor = $04` (`:242`). The operand fetch places `$04` on the bus, so the read decodes to CXM0FB, which drives no bits because no missile is enabled and CXCLR is never written: `(0 & $C0) \| (latch & $3F) = $04`. COLUPF stores `$04`; `twx_tia_color` shifts right by one to palette index 2, whose documented RGB is `0xff404040`. The fixture source is byte-identical to the admitted identity (`38c1653b…4119`) and the tile sentinel stays 127; a run is a cross-check only. | literal rows |
+| 52 | Reset trace (`tests/unit/test_cpu_2048.c`, `tests/unit/test_cpu_bus_oracle.c`) | first three reads `$0000/$0000/$0100` = `0xFF` | `0x3F` | The three reset reads fold to CXM0P (A0-A3 = 0). Under the `0xFF` seed and no collision the return is `(0 & 0xC0) \| (0xFF & 0x3F) = 0x3F`; reads 4-7 (RIOT RAM and cartridge) are unchanged. | literal rows |
+| 52 | `tests/unit/test_cpu_2048.c` TIA read literals | `0xFF`/`0x7F` constants | last-bus-byte low six bits | Each read is `(driven & mask) \| (latch & ~mask)` with the latch set by the immediately preceding bus access: STA `$02,X` dummy `0x02`; LDA `$FF,X` wrap `0x00` because the `$00FF` RIOT dummy read sets the latch to `0x00`; absolute-X and absolute-Y page-cross provisional and corrected reads `0x00/0x00`; STA absolute-Y provisional `0x00`; (zp),Y crossing `0x00/0x00`; BIT `$004C` `0x00`; INC `$02` read `0x02` with old/new writes `0x02`/`0x03`. | literal rows |
+| 52 | `tests/unit/test_cpu_2048.c` case results and the (zp),Y pointer-wrap trace | A `0xFF`, P `0xA4`; pointer-wrap final access cartridge `$1F00` `$EA` | A `0x00`, P `0x26`; final access TIA `$0000` `$00` | LDA of a `$00` TIA read sets N=0 and Z=1 (P `0x26`). In the pointer-wrap case the high pointer byte is read from TIA `$0000`, which now returns `$00` instead of the retired `$FF`, so the effective address is `$0000` and the data read is a second TIA read at `$0000`, not a cartridge read. BIT `$004C` of `$00` clears N and V and sets Z (P `0x26`); INC `$02` of `0x02` yields `0x03` and clears Z (P `0x24`). | literal rows |
+| 52 | `tests/unit/test_cpu_bus_oracle.c` absolute `$004F` read and predicate | `0xFF` | `$00` | Absolute `LDA $004F` fetches the high operand `$00` last, so the latch is `$00`; `$4F & 0x0F = $0F` is no register (mask `0x00`), so the read returns the latch `$00`. This is the absolute-versus-zero-page disambiguation: the zero-page `LDA $4F` fact (`$4F`) is covered separately by `tests/unit/test_open_bus.c`, not by this absolute lane. | literal rows |
+| 52 | `tests/unit/test_snapshot_codec.c` CX comparisons and format-4 expected golden | byte-equal CX reads; driven golden `{0xC0×6, 0x80, 0xC0}` | driven-bit `& 0xC0` (`& 0x80` for CXBLPF); golden all `0xFF` | Format 5 does not carry the latch, so a legacy restore seeds `0xFF` and source/restored residue differ; the comparison masks to driven bits. The format-4 golden is `(driven & mask) \| (0xFF & ~mask)`, all `0xFF` for the `0xFF` target latch; CXBLPF drives D7 only, so its cell is `0xFF`, not the research's `0xBF` (which assumed a `0xC0` mask). Full residue equality is a Phase 53 format-6 property. | `snapshot_wire`, `snapshot_domains` |
+| 52 | `tests/fixtures/tia_object_probe_expectations.h` 32 result cells | driven-only values `0x00`/`0x40`/`0x80` | driven bits OR the read-address residue | Each cell is a zero-page `LDA $30-$37` result: `(driven & 0xC0) \| (operand & 0x3F)`, e.g. CXM0P via `$30` is `$30`/`$70`, CXPPMM via `$37` is `$37`/`$B7`, CXP0FB via `$32`, CXP1FB via `$33`, CXM0FB via `$34`. CXBLPF drives D7 only, so its bit 6 is the 0 latch bit and the cell is `$36`/`$B6`. | `installed_object_probe` |
+| 52 | Object-probe cell count (REDRV-03 names 35) | requirement text "35 CX cells" | 32 result cells plus the `$A5` marker | The authored probe writes 32 CX result cells at RIOT RAM `$80-$9F` and the completion marker at `$A0`; `TWX_OBJECT_PROBE_RESULT_CELLS` is 32 and the `_Static_assert` enforces 32 plus the marker. No 35th cell exists and none is fabricated; the requirement's 35 is reconciled down to the header's 32. | `installed_object_probe` |
+| 52 | Authored INPT4 sites (`beacon_relay.asm`, `f8game.asm`, `2048.asm`) | BIT INPT4 set V from bit 6 of the `$FF` constant | V from bit 6 of the read value (the latch bit, 0) | The two `BIT INPT4` sites and the `LDA INPT4` site branch only on N (bit 7), which is unchanged; no site branches on V and the fixtures contain no BVS/BVC. The Beacon Relay F4/F6 and F8 lanes are re-run as the cross-check. | `beacon_relay_f4_route`, `beacon_relay_f6_route`, `f8game` |
+
+The Phase 52 rows above were derived from the decode rule and the pinned
+source; no Phase 52 ledger value came from emulator output, and the canonical
+runs were cross-checks only.
 
 Phase 22's six rows all record `APPLIED_LITERALS_MATCH`: the independent review
 re-derived each group and then compared each applied literal with the reviewed

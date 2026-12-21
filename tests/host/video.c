@@ -61,7 +61,7 @@ static int readback(twx_video *v,unsigned populated)
         }
         if(populated==2) {
             const unsigned points[][2]={{65,62},{44,62},{0,0}};
-            const uint32_t values[]={0xffb09040,0xfff0ffa0,0xff000000};
+            const uint32_t values[]={0xffb09040,0xff404040,0xff000000};
             for(unsigned i=0;i<3;++i) {
                 int x=(int)(area.x+area.w*(points[i][0]+0.5f)/160);
                 int y=(int)(area.y+area.h*(points[i][1]+0.5f)/192);

@@ -185,12 +185,14 @@ exercise every bit of all six digits and multiple normal/copy tile positions.
 
 GridPF0/1/2 are `$00/$01/$99`; reflection selects playfield at h[112,120),
 [128,136),[144,152),[160,168),[176,184). **The source's `lda GridColor` is
-zero-page `A5 04`, without an immediate marker.** It reads TIA `$04`; the
-qualified unmodeled collision-read policy returns `$FF`, then COLUPF gets
-`$FF` (raw127). Zero player bits therefore expose that playfield or black
-background; set bits win with raw tile colors0/12/20. This bright grid is a
-consequence of the selected read policy, not established hardware color or
-the intended immediate GridColor value. The cartridge remains unchanged.
+zero-page `A5 04`, without an immediate marker.** It reads TIA `$04`, where
+CXM0FB drives no bits (no missile is enabled and CXCLR is never written), so
+the shared last-driven-bus latch supplies the returned byte `$04`; COLUPF
+stores `$04`, and the documented `twx_tia_color` right shift gives palette
+index 2 (RGB64/64/64). Zero player bits therefore expose that playfield or
+black background; set bits win with raw tile colors0/12/20. The returned byte
+and palette index are derived from the decode rule and the pinned source; an
+emulator run is only a cross-check. The cartridge remains unchanged.
 
 For audio, TurnNoiseSetup's Right path takes817CPU cycles from the SWCHA
 read to AUDC0: prefix89 + outer checks240 + advances321 + push149 + noise18.

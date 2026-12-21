@@ -39,9 +39,9 @@ static int image(const twx_presentation *p,unsigned frame,bool terminal,const ch
             uint32_t got=p->pixels[(y+(control&&!strcmp(control,"crop")?1:0))*160+x];
             if(got!=want) return mismatch("tile",x,y,got,want,report);
         }
-    /* Outside player glyphs: source PF1/2 leaves raw127 on the grid. */
+    /* Outside player glyphs: source PF1/2 leaves the grid backdrop color. */
     if(p->pixels[62*160+44]!=TWX_HOST_BACKDROP)
-        return mismatch("raw127",44,62,p->pixels[62*160+44],TWX_HOST_BACKDROP,report);
+        return mismatch("backdrop",44,62,p->pixels[62*160+44],TWX_HOST_BACKDROP,report);
     return 0;
 }
 static bool until(twx_host *h,uint64_t end)

@@ -27,6 +27,6 @@ static const unsigned TWX_HOST_TILE_X[4]={49,65,81,97};
 static const uint32_t TWX_HOST_BLACK=UINT32_C(0xff000000);
 static const uint32_t TWX_HOST_TILE2=UINT32_C(0xffb09040);
 static const uint32_t TWX_HOST_TILE4=UINT32_C(0xffc07848);
-static const uint32_t TWX_HOST_BACKDROP=UINT32_C(0xfff0ffa0);
+static const uint32_t TWX_HOST_BACKDROP=UINT32_C(0xff404040);
 static const uint32_t TWX_HOST_INACTIVE=UINT32_C(0xff404040);
 #endif

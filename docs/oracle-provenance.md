@@ -143,7 +143,7 @@ is this project's and is not legal advice.
 
 A target-directory `.asm` is a screenshot test if and only if a same-stem
 `_<region>.png` exists in the pinned tree; otherwise it is a RAM self-test. Only
-RAM-verdict self-tests are selected. The committed set holds 17 selected
+RAM-verdict self-tests are selected. The committed set holds 19 selected
 self-tests and 5 shared includes; the 26 screenshot-only files and every
 `_pal_capture.png` real-console capture are never committed, never used as an
 oracle and never read by the verifier. Screenshots are never used.

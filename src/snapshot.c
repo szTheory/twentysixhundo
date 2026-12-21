@@ -1155,6 +1155,12 @@ static void apply_candidate(twx_machine *machine,
     machine->cart_state.bank = candidate->active_bank;
     machine->cart_state.bank_offset =
         (uint16_t)((size_t)candidate->active_bank * TWX_ROM_SIZE);
+
+    /* Formats 1-5 carry no bus latch, so a restore seeds the deterministic
+     * reset value. Without this a decoded legacy record would inherit the
+     * calloc zero and an unmodeled read would return 0x00. Phase 53 adds the
+     * latch to the wire as byte 561. */
+    machine->bus_latch = 0xffu;
 }
 
 twx_snapshot_result twx_snapshot_decode(twx_machine *machine,

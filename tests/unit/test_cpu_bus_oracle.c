@@ -143,9 +143,12 @@ static bool test_reset_and_cartridge_decode(void)
          result.consumed_color_clocks == 21u &&
          twx_test_trace_count(machine) == 7u;
     for (i = 0u; ok && i < 7u; i++) {
+        /* $0000/$0100 fold to CXM0P (A0-A3 = 0); the 0xFF seed leaves the
+         * undriven low six bits set and no collision drives D7/D6, so the
+         * read is (0 & 0xC0) | (0xFF & 0x3F) = 0x3F. */
         const uint8_t value = i == 5u ? 0x00u :
                               (i == 6u ? 0xf0u :
-                               (i >= 3u ? 0x00u : 0xffu));
+                               (i >= 3u ? 0x00u : 0x3fu));
         const twx_bus_device device = i >= 5u ? TWX_BUS_CARTRIDGE :
                                       (i >= 3u ? TWX_BUS_RIOT_RAM : TWX_BUS_TIA);
         ok = get_trace(machine,
@@ -282,7 +285,7 @@ static bool test_rmw_and_device_aliases(void)
         0x26u, 0x80u,                   /* ROL $80: read, old write, new write */
         0xadu, 0x80u, 0x01u, 0x85u, 0x81u, /* RIOT RAM mirror $0180 */
         0xa9u, 0x3eu, 0x8du, 0x49u, 0x00u, /* TIA COLUBK alias $0049 */
-        0xadu, 0x4fu, 0x00u, 0x85u, 0x82u, /* TIA read alias policy */
+        0xadu, 0x4fu, 0x00u, 0x85u, 0x82u, /* LDA $004F abs: high operand $00 */
         0x4cu, 0x15u, 0xf0u
     };
     uint8_t image[ROM_SIZE];
@@ -326,7 +329,7 @@ static bool test_rmw_and_device_aliases(void)
             saw_tia_alias_write = true;
         }
         if (!record.write && record.address == 0x004fu &&
-            record.device == TWX_BUS_TIA && record.value == 0xffu) {
+            record.device == TWX_BUS_TIA && record.value == 0x00u) {
             saw_tia_read = true;
         }
     }
@@ -341,7 +344,7 @@ static bool test_rmw_and_device_aliases(void)
          get_trace(machine, 9u, 17u, 0x0080u, 0x24u,
                    TWX_BUS_RIOT_RAM, true) &&
          observed[0] == 0x24u &&
-         observed[1] == 0x24u && observed[2] == 0xffu &&
+         observed[1] == 0x24u && observed[2] == 0x00u &&
          saw_ram_mirror_read && saw_tia_alias_write && saw_tia_read &&
          samples[200].color_code == 0x1fu;
     twx_machine_destroy(machine);

@@ -23,14 +23,14 @@ cmake -DTWX_DASM_ARCHIVE=build/inputs/dasm-v2.20.18.tar.gz \
   -DTWX_ENABLE_SDL3_HOST=ON -P scripts/qualify.cmake
 ```
 
-Full mode requires installed SDL3 CONFIG discovery and all 220 required core lanes
+Full mode requires installed SDL3 CONFIG discovery and all 225 required core lanes
 plus 136 installed consumer and host lanes: 102 installed consumer lanes and
 34 SDL3 host lanes. That inventory is 172 pre-Phase-26 core lanes plus 10 Phase 26
 core lanes plus 4 Phase 30 core lanes plus 4 Phase 38 core lanes
 (`tia_audio_model_freeze`, `tia_audio_model`, `tia_audio_model_controls`,
 `tia_audio_model_independence`) plus 8 Phase 39 core lanes plus 3 Phase 41 core
 lanes plus 4 Phase 42 doc-gate core lanes plus 12 Phase 43 core lanes plus 1
-Phase 45 core lane plus 2 Phase 50 core lanes, 102
+Phase 45 core lane plus 2 Phase 50 core lanes plus 5 Phase 52 core lanes, 102
 installed consumer lanes unchanged, and 28 pre-Phase-26 SDL3 host lanes plus one
 Phase 26 host lane plus four Phase 42 host lanes plus one Phase 43 host lane.
 The canonical check's Phase 45 sweep stage is core check evidence only: it builds
@@ -46,7 +46,7 @@ runs and retains both transcripts under
 pinned tool provision, one admitted baseline/scenario set, one core build and
 one relocated external consumer build. It never installs or downloads SDL.
 
-Omitting the flag, or explicitly passing `OFF`, retains the SDL-free 220 core
+Omitting the flag, or explicitly passing `OFF`, retains the SDL-free 225 core
 and 102 consumer headless check and its `CHECK PASSED` marker. `ON` and `OFF` are the only
 accepted spellings. Full mode rejects focused, documentation, control and
 performance-handoff selectors; paired qualification owns both sanitizer modes.
@@ -111,7 +111,7 @@ computer. Queue bytes describe stream input, never device latency.
 
 ## Current paired qualification
 
-The current required inventory is 220 required core lanes, 136 installed
+The current required inventory is 225 required core lanes, 136 installed
 consumer and host lanes (102 installed consumer lanes and 34 SDL3 host lanes)
 and 112 required libretro lanes. The table below records the latest completed
 run at its own observed counts.
@@ -169,7 +169,7 @@ consumer and host lanes: 201 required core lanes and
 Those counts remain that run's observation. Phase 42 adds four core lanes,
 four host lanes and three libretro lanes; the savestate PCM-vacuity control is
 a later required lane, and Phase 43 adds twelve core lanes, one host lane and
-three libretro lanes. The current required inventory is 220 required core
+three libretro lanes. The current required inventory is 225 required core
 lanes, 136 installed consumer and host lanes and 112 required libretro lanes.
 
 The `7c193be5a23e98e5a4170f90` pair of 2026-12-16 remains historical: it
@@ -199,7 +199,7 @@ lanes) and the nine Phase 24 installed lanes; its 149/120 counts remain that
 run's observation. The 2026-12-10 pair predates the Phase 25 owner-launch host
 lane and the Phase 26 diagnostics lanes; its 172/129 counts remain that run's
 observation (102 consumer and 27 SDL3 host). The exact current
-inventory is 220 required core lanes and 136 installed consumer and host lanes
+inventory is 225 required core lanes and 136 installed consumer and host lanes
 (102 consumer and 34 SDL3 host), with 112 required libretro lanes. The eight
 Phase 39 core lanes are the six stage/accessor lanes and the two spectral
 acceptance lanes; the two Phase 39 libretro lanes are the combined parity lane

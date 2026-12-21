@@ -23,7 +23,7 @@ RAM-verdict self-tests are selected. Screenshot PNGs are never committed, never
 used as an oracle and never read by the verifier. The same rule excludes every
 `_pal_capture.png` real-console capture.
 
-Selected RAM-verdict self-tests (17):
+Selected RAM-verdict self-tests (19):
 
 - `roms/tia-render/`: `missile-copies`, `missile-reset-lock`, `player-reflect`,
   `playfield-reflect`, `players`, `positioning`, `vertical-delay`
@@ -31,6 +31,7 @@ Selected RAM-verdict self-tests (17):
   `wsync`, `wsync-line-end`
 - `roms/collision/`: `all-pairs`, `latches`, `per-pixel`, `onset-sweep`,
   `hmove-edge`
+- `roms/cpu/`: `floating-bus`, `open-bus`
 
 Selected shared includes (5): `include/result.h`, `include/region.h`,
 `include/frame.asm`, `include/result_screen.asm`, `include/hexfont.asm`.
@@ -59,9 +60,8 @@ the frozen model, compositor and authored-route lanes.
 
 ## RAM self-tests not selected
 
-The remaining RAM self-tests in the three directories are excluded for named
-model limits, not for test defects. Phase 24 adds no
-emulator behavior.
+The remaining RAM self-tests in the four target directories are excluded for
+named model limits, not for test defects. Phase 24 adds no emulator behavior.
 
 | Upstream test(s) | Reason |
 |---|---|
@@ -72,6 +72,7 @@ emulator behavior.
 | `tia-timing/hmove-reset-merge` | Reset/HMOVE merge behavior is not modeled. |
 | `collision/merge-delivery`, `collision/merge-delivery-replant`, `collision/merge-delivery-stretch`, `collision/merge-delivery-train`, `collision/resbl-kill`, `collision/stuck-drift` | Serialiser merge and visible-line HMOVE distortion are not modeled. |
 | `tia-timing/rsync` | RSYNC is not implemented. |
+| `cpu/partial-drive` | Expects the VBLANK D7 input dump, which this project does not model. Deferred, not admitted. |
 
 ## Verdict convention
 
@@ -115,10 +116,10 @@ branch and preserves the clear-all semantics.
 
 `-DTIA_BASE_READ_ADDRESS=$30` is required. DASM's `vcs.h` defaults the read
 registers to `TIA_BASE_ADDRESS` (`$00`), which would make `CXM1P` resolve to a
-write register. The selected model selects a TIA register by A5-A0, so the
+write register. The selected model decodes a TIA read register by A3-A0, so the
 collision reads must use the documented read addresses `$30-$3D`; otherwise
-every collision read returns the documented unmodeled-read `$FF` and no
-collision test can exercise the latches. This is a build correction, not a
+every collision read returns the last-driven bus latch in its undriven bits and
+no collision test can exercise the latches. This is a build correction, not a
 change to any test expectation.
 
 Each selected test must assemble twice in separate work directories to
@@ -155,7 +156,7 @@ network access. The failure codes are `MISSINGNO_MANIFEST_INVALID`,
 `MISSINGNO_MANIFEST_EXTRA`, `MISSINGNO_LICENSE_ALTERED`,
 `MISSINGNO_NOTICE_MISSING`, `MISSINGNO_NOTICE_PRIVATE` and
 `MISSINGNO_SCREENSHOT_REJECTED`. A clean tree
-prints `MISSINGNO_VERIFY_SUBSET_OK files=22`.
+prints `MISSINGNO_VERIFY_SUBSET_OK files=24`.
 
 ## Update burden
 

@@ -15,9 +15,11 @@
  * at h123 intentionally excludes first cell's last two pixels (source warning).
  * GridPF0/1/2=$00/$01/$99 with reflected right half selects playfield at
  * h[112,120),[128,136),[144,152),[160,168),[176,184). StartNewGame's `lda
- * GridColor` is A5 04 (not immediate): qualified unmodeled TIA collision read
- * returns$FF, hence COLUPF raw127. Zero glyph bits expose that playfield or
- * zero background; set player bits override it even for an empty black tile.
+ * GridColor` is A5 04 (not immediate): it reads TIA `$04`, so CXM0FB drives
+ * no bits and the shared latch returns `$04`; COLUPF stores `$04`, whose
+ * twx_tia_color right shift gives palette index 2 (RGB64/64/64). Zero glyph
+ * bits expose that playfield or zero background; set player bits override it
+ * even for an empty black tile.
  */
 static const uint8_t TWX_GAME2048_TILE_ROWS[3][11] = {
     {0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff},

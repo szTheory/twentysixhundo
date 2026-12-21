@@ -264,6 +264,14 @@ static void park_image(uint8_t image[TWX_ROM_SIZE])
     image[0x0ffdu] = 0x10u;
 }
 
+/* Driven CX bits only. The low bits are the shared bus latch, which the wire
+ * does not carry until format 6. CXBLPF (index 6) drives D7 only; every other
+ * CX register drives D7/D6. */
+static uint8_t cx_driven_bits(uint8_t value, size_t index)
+{
+    return (uint8_t)(value & (index == 6u ? 0x80u : 0xc0u));
+}
+
 static int case_wire(void)
 {
     uint8_t image[TWX_ROM_SIZE] = {0};
@@ -461,7 +469,10 @@ static int case_wire(void)
                 goto done;
             }
         }
-        if (twx_tia_read(color, 0x30u) == 0u) {
+        /* The latch is not on the wire until format 6, so compare the driven
+         * collision bits only; the low-six residue is the bus latch and full
+         * residue equality is a Phase 53 (format 6) property. */
+        if ((twx_tia_read(color, 0x30u) & 0xc0u) == 0u) {
             fail("wire", "authored P0-M0 collision did not latch");
             goto done;
         }
@@ -481,12 +492,13 @@ static int case_wire(void)
             goto done;
         }
         for (ci = 0u; ci < 8u; ++ci) {
-            if (twx_tia_read(restored, (uint8_t)(0x30u + ci)) != source_cx[ci]) {
+            if (cx_driven_bits(twx_tia_read(restored, (uint8_t)(0x30u + ci)),
+                               ci) != cx_driven_bits(source_cx[ci], ci)) {
                 fail("wire", "decoded collision latches did not match the source");
                 goto done;
             }
         }
-        if (source_cx[0] == 0u) {
+        if ((source_cx[0] & 0xc0u) == 0u) {
             fail("wire", "format-4 CXM0P read was unexpectedly clear");
             goto done;
         }
@@ -1745,8 +1757,11 @@ static int case_format4_full_golden(void)
     uint8_t image[TWX_ROM_SIZE] = {0};
     uint8_t reencoded[TWX_SNAPSHOT_V5_SIZE];
     twx_machine *target = NULL;
+    /* The decoded machine's latch is the 0xFF legacy seed, so every CX read
+     * returns its driven bits ORed with the matching latch bits. The CXBLPF
+     * mask is 0x80, so its D6 follows the latch and the cell is also 0xFF. */
     static const uint8_t expected_cx[8] = {
-        0xc0u, 0xc0u, 0xc0u, 0xc0u, 0xc0u, 0xc0u, 0x80u, 0xc0u
+        0xffu, 0xffu, 0xffu, 0xffu, 0xffu, 0xffu, 0xffu, 0xffu
     };
     size_t i;
     int ok = 0;
@@ -1903,7 +1918,7 @@ static int case_stale_latch_control(void)
             goto done;
         }
     }
-    if (twx_tia_read(target, 0x30u) == 0u) {
+    if ((twx_tia_read(target, 0x30u) & 0xc0u) == 0u) {
         fail("stale latch", "authored P0-M0 collision did not latch");
         goto done;
     }
@@ -1929,7 +1944,8 @@ static int case_stale_latch_control(void)
         goto done;
     }
     for (i = 0u; i < 8u; ++i) {
-        if (twx_tia_read(target, (uint8_t)(0x30u + i)) != 0u) {
+        if (cx_driven_bits(twx_tia_read(target, (uint8_t)(0x30u + i)), i) !=
+            0u) {
             fail("stale latch", "a v3 restore left stale collision latches");
             goto done;
         }
@@ -2038,8 +2054,10 @@ static int case_format5_continuation(void)
         goto done;
     }
     for (i = 0u; i < 8u; ++i) {
-        if (twx_tia_read(restored, (uint8_t)(0x30u + i)) !=
-            twx_tia_read(source, (uint8_t)(0x30u + i))) {
+        /* Driven bits only: the source and restored latches differ until the
+         * latch is serialized in format 6. */
+        if (cx_driven_bits(twx_tia_read(restored, (uint8_t)(0x30u + i)), i) !=
+            cx_driven_bits(twx_tia_read(source, (uint8_t)(0x30u + i)), i)) {
             fail("format5 continuation", "mid-latch CX reads diverged");
             goto done;
         }

@@ -299,6 +299,12 @@ struct twx_machine {
     uint16_t tia_collisions;
     uint8_t tia_audio_reference_phase;
     twx_input input_snapshot;
+    /* Last value driven on the guest bus. One field, updated only in
+     * twx_bus_read and twx_bus_write; the TIA and RIOT read it and never write
+     * it. start_session seeds 0xFF and a legacy restore seeds 0xFF so an
+     * unmodeled read is idempotent. It is intentionally not on the format-5
+     * wire; Phase 53 adds it as continuation state. */
+    uint8_t bus_latch;
     uint8_t cartridge[TWX_MAX_CARTRIDGE_ROM];
     bool cartridge_loaded;
     twx_profile_id profile_id;

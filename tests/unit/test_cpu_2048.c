@@ -219,9 +219,13 @@ static bool reset_trace_is_exact_at(twx_machine *machine, uint16_t reset_pc)
     }
     for (i = 0u; i < 7u; i++) {
         twx_bus_trace_record actual;
+        /* The first three reset reads fold to CXM0P (A0-A3 = 0). The
+         * 0xFF seed leaves the undriven low six bits set, and the driven
+         * collision bits are clear, so each read returns (0 & 0xC0) |
+         * (0xFF & 0x3F) = 0x3F. Reads 4-7 are RIOT RAM and cartridge. */
         const uint8_t value = i == 5u ? (uint8_t)reset_pc :
                               (i == 6u ? (uint8_t)(reset_pc >> 8) :
-                               (i >= 3u ? 0x00u : 0xffu));
+                               (i >= 3u ? 0x00u : 0x3fu));
         const twx_bus_device device = i >= 5u ? TWX_BUS_CARTRIDGE :
                                       (i >= 3u ? TWX_BUS_RIOT_RAM :
                                                 TWX_BUS_TIA);
@@ -660,7 +664,7 @@ static bool run_indexed_wsync_store(void)
         CART(0u, 0xa9u), CART(1u, 0x5au),
         CART(2u, 0xa2u), CART(3u, 0x00u),
         CART(4u, 0x95u), CART(5u, 0x02u),
-        TIA(0x0002u, 0xffu), WRITE_TIA(0x0002u, 0x5au)
+        TIA(0x0002u, 0x02u), WRITE_TIA(0x0002u, 0x5au)
     };
     uint8_t image[ROM_SIZE];
     twx_machine *machine = NULL;
@@ -935,12 +939,12 @@ static bool run_indexed_cases(void)
     static const expected_access lda_zp_x_wrap_accesses[] = {
         CART(0u, 0xa2u), CART(1u, 0x01u),
         CART(2u, 0xb5u), CART(3u, 0xffu),
-        RIOT(0x00ffu, 0x00u), TIA(0x0000u, 0xffu)
+        RIOT(0x00ffu, 0x00u), TIA(0x0000u, 0x00u)
     };
     static const cpu_expectation lda_zp_x_wrap_case = {
         "LDA zero-page-X wraps through zero", lda_zp_x_wrap_program,
-        sizeof(lda_zp_x_wrap_program), 6u, 0xffu, 0x01u, 0u, 0xfdu,
-        0xa4u, CPU_FLAGS, -1, 0u, lda_zp_x_wrap_accesses,
+        sizeof(lda_zp_x_wrap_program), 6u, 0x00u, 0x01u, 0u, 0xfdu,
+        0x26u, CPU_FLAGS, -1, 0u, lda_zp_x_wrap_accesses,
         sizeof(lda_zp_x_wrap_accesses) /
             sizeof(lda_zp_x_wrap_accesses[0])
     };
@@ -970,12 +974,12 @@ static bool run_indexed_cases(void)
     static const expected_access lda_abs_x_cross_accesses[] = {
         CART(0u, 0xa2u), CART(1u, 0x01u),
         CART(2u, 0xbdu), CART(3u, 0xffu), CART(4u, 0x00u),
-        TIA(0x0000u, 0xffu), TIA(0x0100u, 0xffu)
+        TIA(0x0000u, 0x00u), TIA(0x0100u, 0x00u)
     };
     static const cpu_expectation lda_abs_x_cross_case = {
         "LDA absolute-X crosses through provisional page",
         lda_abs_x_cross_program, sizeof(lda_abs_x_cross_program), 7u,
-        0xffu, 0x01u, 0u, 0xfdu, 0xa4u, CPU_FLAGS, -1, 0u,
+        0x00u, 0x01u, 0u, 0xfdu, 0x26u, CPU_FLAGS, -1, 0u,
         lda_abs_x_cross_accesses,
         sizeof(lda_abs_x_cross_accesses) /
             sizeof(lda_abs_x_cross_accesses[0])
@@ -1006,12 +1010,12 @@ static bool run_indexed_cases(void)
     static const expected_access lda_abs_y_cross_accesses[] = {
         CART(0u, 0xa0u), CART(1u, 0x01u),
         CART(2u, 0xb9u), CART(3u, 0xffu), CART(4u, 0x00u),
-        TIA(0x0000u, 0xffu), TIA(0x0100u, 0xffu)
+        TIA(0x0000u, 0x00u), TIA(0x0100u, 0x00u)
     };
     static const cpu_expectation lda_abs_y_cross_case = {
         "LDA absolute-Y crosses through provisional page",
         lda_abs_y_cross_program, sizeof(lda_abs_y_cross_program), 7u,
-        0xffu, 0u, 0x01u, 0xfdu, 0xa4u, CPU_FLAGS, -1, 0u,
+        0x00u, 0u, 0x01u, 0xfdu, 0x26u, CPU_FLAGS, -1, 0u,
         lda_abs_y_cross_accesses,
         sizeof(lda_abs_y_cross_accesses) /
             sizeof(lda_abs_y_cross_accesses[0])
@@ -1057,7 +1061,7 @@ static bool run_indexed_cases(void)
         CART(0u, 0xa0u), CART(1u, 0x01u),
         CART(2u, 0xa9u), CART(3u, 0x5au),
         CART(4u, 0x99u), CART(5u, 0xffu), CART(6u, 0x00u),
-        TIA(0x0000u, 0xffu), WRITE_TIA(0x0100u, 0x5au)
+        TIA(0x0000u, 0x00u), WRITE_TIA(0x0100u, 0x5au)
     };
     static const cpu_expectation sta_abs_y_case = {
         "STA absolute-Y uses fixed provisional-read cycle",
@@ -1106,12 +1110,12 @@ static bool run_indexed_cases(void)
         CART(8u, 0xa0u), CART(9u, 0x01u),
         CART(10u, 0xb1u), CART(11u, 0xb0u),
         RIOT(0x00b0u, 0xffu), RIOT(0x00b1u, 0x00u),
-        TIA(0x0000u, 0xffu), TIA(0x0100u, 0xffu)
+        TIA(0x0000u, 0x00u), TIA(0x0100u, 0x00u)
     };
     static const cpu_expectation lda_indirect_y_cross_case = {
         "LDA indirect-Y crossing performs provisional and corrected reads",
         lda_indirect_y_cross_program, sizeof(lda_indirect_y_cross_program),
-        18u, 0xffu, 0u, 0x01u, 0xfdu, 0xa4u, CPU_FLAGS, -1, 0u,
+        18u, 0x00u, 0u, 0x01u, 0xfdu, 0x26u, CPU_FLAGS, -1, 0u,
         lda_indirect_y_cross_accesses,
         sizeof(lda_indirect_y_cross_accesses) /
             sizeof(lda_indirect_y_cross_accesses[0])
@@ -1123,13 +1127,13 @@ static bool run_indexed_cases(void)
     static const expected_access pointer_wrap_accesses[] = {
         CART(0u, 0xa0u), CART(1u, 0x00u),
         CART(2u, 0xb1u), CART(3u, 0xffu),
-        RIOT(0x00ffu, 0x00u), TIA(0x0000u, 0xffu),
-        CART(0x0f00u, 0xeau)
+        RIOT(0x00ffu, 0x00u), TIA(0x0000u, 0x00u),
+        TIA(0x0000u, 0x00u)
     };
     static const cpu_expectation pointer_wrap_case = {
         "indirect-Y pointer high byte wraps FF to zero",
         pointer_wrap_program, sizeof(pointer_wrap_program), 7u,
-        0xeau, 0u, 0u, 0xfdu, 0xa4u, CPU_FLAGS, -1, 0u,
+        0x00u, 0u, 0u, 0xfdu, 0x26u, CPU_FLAGS, -1, 0u,
         pointer_wrap_accesses,
         sizeof(pointer_wrap_accesses) / sizeof(pointer_wrap_accesses[0])
     };
@@ -1393,7 +1397,7 @@ static bool run_tia_input_alias_case(void)
     static const uint8_t program[] = {0xa9u, 0x00u, 0x2cu, 0x4cu, 0x00u};
     static const expected_access accesses[] = {
         CART(0u, 0xa9u), CART(1u, 0x00u), CART(2u, 0x2cu),
-        CART(3u, 0x4cu), CART(4u, 0x00u), TIA(0x004cu, 0x7fu)
+        CART(3u, 0x4cu), CART(4u, 0x00u), TIA(0x004cu, 0x00u)
     };
     uint8_t image[ROM_SIZE];
     const twx_input input = {.joystick_fire = true};
@@ -1415,7 +1419,7 @@ static bool run_tia_input_alias_case(void)
                  TWX_OK &&
              result.stop_reason == TWX_STOP_BUDGET_EXHAUSTED &&
              result.consumed_color_clocks == 18u &&
-             machine->status == 0x66u &&
+             machine->status == 0x26u &&
              machine->program_counter == 0xf005u &&
              twx_test_trace_count(machine) ==
                  sizeof(accesses) / sizeof(accesses[0]) &&
@@ -2007,8 +2011,8 @@ static bool run_rmw_wsync_case(void)
 {
     static const uint8_t program[] = {0xe6u, 0x02u};
     static const expected_access accesses[] = {
-        CART(0u, 0xe6u), CART(1u, 0x02u), TIA(0x0002u, 0xffu),
-        WRITE_TIA(0x0002u, 0xffu), WRITE_TIA(0x0002u, 0x00u)
+        CART(0u, 0xe6u), CART(1u, 0x02u), TIA(0x0002u, 0x02u),
+        WRITE_TIA(0x0002u, 0x02u), WRITE_TIA(0x0002u, 0x03u)
     };
     uint8_t image[ROM_SIZE];
     twx_machine *machine = NULL;
@@ -2041,8 +2045,8 @@ static bool run_rmw_wsync_case(void)
              result.consumed_color_clocks == 3u &&
              machine->cpu_stage == TWX_CPU_FETCH &&
              machine->program_counter == 0xf002u &&
-             machine->riot_ram[2u] == 0u && machine->status == 0x26u &&
-             machine->tia_registers[2u] == 0x00u &&
+             machine->riot_ram[2u] == 0u && machine->status == 0x24u &&
+             machine->tia_registers[2u] == 0x03u &&
              twx_test_trace_count(machine) ==
                  sizeof(accesses) / sizeof(accesses[0]);
     }

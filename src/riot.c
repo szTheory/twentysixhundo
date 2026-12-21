@@ -101,13 +101,20 @@ uint8_t twx_riot_read(twx_machine *machine, uint16_t address)
 {
     uint8_t external;
     uint8_t driven;
-    uint8_t port;
+    uint8_t value = 0u;
 
     if ((address & 0x0200u) == 0u) {
         return machine->riot_ram[address & 0x007fu];
     }
 
-    switch (address & 0x000fu) {
+    /* Reads decode A0-A2, so every 3-bit value is a register: 0-3 the ports,
+     * 4/6 INTIM and 5/7 TIMINT. No read fallback branch exists. Writes keep
+     * the wider A0-A3 decode (a locked decision), so a write at $0288-$028F
+     * or $0298-$029F decodes to an A3-set default and is dropped rather than
+     * aliasing the low register. The $0294-$0297 timer loads are unaffected
+     * because they map to the same cases under either mask. See the named
+     * decode limit in docs/hardware-timing.md. */
+    switch (address & 0x0007u) {
     case 0x00u:
         external = 0xffu;
         if (machine->input_snapshot.joystick_up) {
@@ -123,11 +130,12 @@ uint8_t twx_riot_read(twx_machine *machine, uint16_t address)
             external = (uint8_t)(external & (uint8_t)~0x80u);
         }
         driven = machine->riot_port_a_ddr;
-        port = (uint8_t)((machine->riot_port_a_latch & driven) |
-                         (external & (uint8_t)~driven));
-        return port;
+        value = (uint8_t)((machine->riot_port_a_latch & driven) |
+                          (external & (uint8_t)~driven));
+        break;
     case 0x01u:
-        return machine->riot_port_a_ddr;
+        value = machine->riot_port_a_ddr;
+        break;
     case 0x02u:
         /* The 2600 board uses Port B as console-switch input. Reset and Select
          * are active-low; other switch lines are not modeled and are held
@@ -143,18 +151,23 @@ uint8_t twx_riot_read(twx_machine *machine, uint16_t address)
         /* R6532 output-directed Port B pins read from their data register;
          * input-directed pins continue to expose their external pin level. */
         driven = machine->riot_port_b_ddr;
-        return (uint8_t)((machine->riot_port_b_latch & driven) |
-                         (external & (uint8_t)~driven));
+        value = (uint8_t)((machine->riot_port_b_latch & driven) |
+                          (external & (uint8_t)~driven));
+        break;
     case 0x03u:
-        return machine->riot_port_b_ddr;
+        value = machine->riot_port_b_ddr;
+        break;
     case 0x04u:
+    case 0x06u:
         if (!machine->riot_timer_underflow_this_tick) {
             machine->riot_timer_interrupt_flag = false;
         }
-        return machine->riot_timer_value;
+        value = machine->riot_timer_value;
+        break;
     case 0x05u:
-        return machine->riot_timer_interrupt_flag ? 0x80u : 0u;
-    default:
-        return 0xffu;
+    case 0x07u:
+        value = machine->riot_timer_interrupt_flag ? 0x80u : 0u;
+        break;
     }
+    return value;
 }

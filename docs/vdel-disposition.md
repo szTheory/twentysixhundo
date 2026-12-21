@@ -50,7 +50,7 @@ rule in [`tia.c`](../src/tia.c).
 ## Discriminating case
 
 The pinned `tia-render/vertical-delay` case is admitted and passing in the
-17-test selected set. It exercises a same-player write followed by a VDEL flip,
+19-test selected set. It exercises a same-player write followed by a VDEL flip,
 so it discriminates the pixel-time select from the superseded target. The
 reviewed selection is recorded in the
 [missingno notice](../tests/fixtures/missingno/NOTICE.md).
@@ -65,7 +65,7 @@ reviewed selection is recorded in the
 | Route expectations | `tests/fixtures/beacon_relay/route_model.h` title/start/complete rows and any object-probe or SDL picture expectation that reads a player latch | The Phase 20 ledger row and the authored object-probe and picture literals are downstream of the model. |
 | Snapshot seeding | `src/snapshot.c` legacy format 1-3 seeding; `tests/unit/test_snapshot_codec.c`; `docs/snapshot-format-v4.md` and the format 1-3 documents | Format 1 seeds the new latch from GRP and the old latch from the captured delayed byte unconditionally (Phase 47); formats 2-4 use the stored latch. The format-4 wire stays 393 bytes, but latch values and goldens may move. |
 | Continuation lanes | `tests/consumer/snapshot_continue.c`; `tests/host/*` snapshot lanes; `snapshot_domains`, `snapshot_wire`, `snapshot_contract` | The snapshot goldens and continuation comparisons are downstream of the seeding rule. |
-| Missingno re-admission | `tests/fixtures/missingno/manifest.cmake`, `NOTICE.md`, `PROVENANCE.md` | The pinned `tia-render/vertical-delay` case is admitted; the selected set is 17 tests and 22 files, with source, file and image digests and counts. |
+| Missingno re-admission | `tests/fixtures/missingno/manifest.cmake`, `NOTICE.md`, `PROVENANCE.md` | The pinned `tia-render/vertical-delay` case is admitted; the selected set is 19 tests and 24 files, with source, file and image digests and counts. |
 | Paired qualification | `scripts/qualify.cmake` regular and ASan/UBSan | The corrected tree needs fresh evidence; the old run becomes historical. |
 | Public docs | `docs/hardware-timing.md` Players row and model limits; `docs/native-api.md` if it describes VDEL; `docs/game2048-replay.md` if affected | The model description and limits must match the corrected behavior. |
 

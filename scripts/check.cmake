@@ -111,10 +111,10 @@ function(twx_assert_required_counts)
   list(LENGTH TWX_REQUIRED_HOST_TESTS TWX_COUNT_HOST)
   list(LENGTH TWX_REQUIRED_LIBRETRO_TESTS TWX_COUNT_LIBRETRO)
   if(UNIX)
-    set(TWX_COUNT_EXPECTED_CORE 220)
+    set(TWX_COUNT_EXPECTED_CORE 225)
     set(TWX_COUNT_EXPECTED_HOST 34)
   else()
-    set(TWX_COUNT_EXPECTED_CORE 214)
+    set(TWX_COUNT_EXPECTED_CORE 219)
     set(TWX_COUNT_EXPECTED_HOST 31)
   endif()
   set(TWX_COUNT_EXPECTED_CONSUMER 102)
@@ -650,7 +650,7 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "102 installed consumer lanes"
     "29 SDL3 host lanes"
     "131 installed consumer and host lanes"
-    "220 required core lanes"
+    "225 required core lanes"
     "136 installed consumer and host lanes"
     "34 SDL3 host lanes"
     "112 required libretro lanes"
@@ -711,7 +711,7 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "201/201 core and 131/131"
     "101 required libretro lanes"
     "101/101 libretro"
-    "220 required core lanes"
+    "225 required core lanes"
     "136 installed consumer and host lanes"
     "34 SDL3 host lanes"
     "112 required libretro lanes")
@@ -1933,7 +1933,7 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
   # section can satisfy them. Every lane must be backticked there and registered
   # in one of the three fail-closed inventories: the core/consumer list, the host
   # list or the Linux-only libretro list. The section must also state the current
-  # 220/136/112 required inventory, so a stale count fails closed here.
+  # 225/136/112 required inventory, so a stale count fails closed here.
   set(TWX_PHASE42_MATRIX_LANES
     palette_doc_check
     palette_doc_drift_entry
@@ -1990,7 +1990,7 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
       "INVENTORY_MATRIX_MISSING: Phase 42 lane list has ${TWX_PHASE42_LANE_COUNT}, expected 11")
   endif()
   foreach(TWX_PHASE42_FIELD IN ITEMS
-      "220 required core lanes"
+      "225 required core lanes"
       "136 installed consumer and host lanes"
       "112 required libretro lanes")
     string(FIND "${TWX_PHASE42_MATRIX_SECTION}" "${TWX_PHASE42_FIELD}"
@@ -2004,7 +2004,7 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
   # Phase 43 determinism, work and pacing lanes have their own matrix section so
   # no other section can satisfy them. Every lane must be backticked there and
   # registered in exactly one of the three fail-closed inventories. The section
-  # must also state the current 220/136/112 required inventory, so a stale count
+  # must also state the current 225/136/112 required inventory, so a stale count
   # fails closed here.
   set(TWX_PHASE43_MATRIX_LANES
     determinism_lint
@@ -2073,7 +2073,7 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
       "INVENTORY_MATRIX_MISSING: Phase 43 lane list has ${TWX_PHASE43_LANE_COUNT}, expected 16")
   endif()
   foreach(TWX_PHASE43_FIELD IN ITEMS
-      "220 required core lanes"
+      "225 required core lanes"
       "136 installed consumer and host lanes"
       "112 required libretro lanes")
     string(FIND "${TWX_PHASE43_MATRIX_SECTION}" "${TWX_PHASE43_FIELD}"
@@ -2087,7 +2087,7 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
   # Phase 45 compatibility sweep lanes have their own matrix section so no other
   # section can satisfy them. The classifier lane must be backticked there and
   # registered in the core fail-closed inventory. The section must also state
-  # the current 220/136/112 required inventory, so a stale count fails closed
+  # the current 225/136/112 required inventory, so a stale count fails closed
   # here.
   set(TWX_PHASE45_MATRIX_LANES
     title_sweep_classifier)
@@ -2133,7 +2133,7 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
       "INVENTORY_MATRIX_MISSING: Phase 45 lane list has ${TWX_PHASE45_LANE_COUNT}, expected 1")
   endif()
   foreach(TWX_PHASE45_FIELD IN ITEMS
-      "220 required core lanes"
+      "225 required core lanes"
       "136 installed consumer and host lanes"
       "112 required libretro lanes"
       "SWEEP_CONTROLS_PASSED"

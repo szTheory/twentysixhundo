@@ -105,7 +105,7 @@ static int raw(uint64_t start,size_t count,const twx_game2048_source_state *s)
             uint8_t tile=s->cells[twx_game2048_cell_offset(row,col)];
             uint8_t bits=TWX_GAME2048_TILE_ROWS[tile][top+10-line];
             bool pf=(h>=112&&h<120)||(h>=128&&h<136)||(h>=144&&h<152)||(h>=160&&h<168)||(h>=176&&h<184);
-            uint8_t want=(bits&(128>>(h-x)))?(tile?(uint8_t)((tile*16+8)>>1):0):(pf?127:0);
+            uint8_t want=(bits&(128>>(h-x)))?(tile?(uint8_t)((tile*16+8)>>1):0):(pf?2:0);
             if(selected("wrong-pixel") && !pixel_checks)want^=1;
             if(v->color_code!=want)return fail("PIXEL_MISMATCH","source tile glyph");
             ++pixel_checks;

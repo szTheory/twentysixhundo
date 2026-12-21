@@ -110,6 +110,9 @@ uint8_t twx_bus_read(twx_machine *machine, uint16_t address)
         value = 0xffu;
         break;
     }
+    /* The latch takes the value this access places on the bus, so a later
+     * unmodeled read returns it unchanged. This is the only read-side update. */
+    machine->bus_latch = value;
     trace_bus(machine, physical_address, value, device, false);
 #ifdef TWX_TEST_TRACE
     /* Unconditional test-only work counter: unlike the trace ring it counts
@@ -141,6 +144,9 @@ void twx_bus_write(twx_machine *machine, uint16_t address, uint8_t value)
     default:
         break;
     }
+    /* A write drives its own value onto the bus. This is the only write-side
+     * update; no per-device copy exists. */
+    machine->bus_latch = value;
     trace_bus(machine, physical_address, value, device, true);
 #ifdef TWX_TEST_TRACE
     /* Every guest write is a bus access; the counter is never bounded. */

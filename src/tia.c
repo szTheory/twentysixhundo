@@ -455,8 +455,18 @@ static void tia_latch_collisions(twx_machine *machine)
     machine->tia_collisions |= mask;
 }
 
-/* Present the latches through the documented CXM0P..CXPPMM bits; unused bits
- * read zero. A read never clears the latches. */
+/* Which bits each decoded read register drives. Reads decode A0-A3 only, so
+ * index is address & 0x0F: $00-$07 are the CX registers, $08-$0D the input
+ * ports and $0E/$0F are no register. Collision registers drive D7/D6 except
+ * CXBLPF, whose D6 is undriven (policy); input registers drive D7 only. The
+ * remaining bits follow the shared bus latch. */
+static const uint8_t tia_driven_mask[16] = {
+    0xc0u, 0xc0u, 0xc0u, 0xc0u, 0xc0u, 0xc0u, 0x80u, 0xc0u,
+    0x80u, 0x80u, 0x80u, 0x80u, 0x80u, 0x80u, 0x00u, 0x00u
+};
+
+/* The helper drives only the documented collision bits; twx_tia_read fills the
+ * rest from the bus latch. A read never clears the latches. */
 static uint8_t tia_collision_read(const twx_machine *machine, uint8_t index)
 {
     const uint16_t c = machine->tia_collisions;
@@ -936,21 +946,31 @@ void twx_tia_write(twx_machine *machine, uint8_t address, uint8_t value)
 
 uint8_t twx_tia_read(twx_machine *machine, uint8_t address)
 {
-    const uint8_t index = (uint8_t)(address & 0x3fu);
+    const uint8_t reg = (uint8_t)(address & 0x0fu);
+    const uint8_t mask = tia_driven_mask[reg];
+    uint8_t driven = 0u;
 
-    if (index >= 0x30u && index <= 0x37u) {
-        return tia_collision_read(machine, index);
+    if (reg <= 0x07u) {
+        driven = tia_collision_read(machine, (uint8_t)(reg | 0x30u));
+    } else if (reg <= 0x0du) {
+        if (reg == 0x0cu) {
+            if ((machine->tia_registers[0x01u] & 0x40u) != 0u) {
+                /* VBLANK D6 input latching is enabled. The latched input is
+                 * unmodeled, so keep the documented high-D7 limit and let the
+                 * low seven bits follow the latch. */
+                driven = 0x80u;
+            } else {
+                /* INPT4 bit 7 is live fire (0 pressed, 1 released). */
+                driven = machine->input_snapshot.joystick_fire ? 0x00u : 0x80u;
+            }
+        } else {
+            /* INPT0-INPT3 and INPT5 have no connected paddle or P1 source in
+             * this profile; a high D7 is deterministic profile policy. */
+            driven = 0x80u;
+        }
     }
-    if (index == 0x0cu &&
-        (machine->tia_registers[0x01u] & 0x40u) == 0u) {
-        /* INPT4 bit 7 is live when VBLANK D6 input latching is disabled.
-         * Other undriven bits follow the profile's high-level policy. */
-        return machine->input_snapshot.joystick_fire ? 0x7fu : 0xffu;
-    }
-    /* CX collision reads ($30-$37) are modeled above: they return the latched
-     * mask, which is $00 when nothing has latched. That includes the
-     * Diagnostic profile, which never latches - the old $FF fallback no longer
-     * applies to CX reads. INPT5/P1 remains disconnected, and other unmodeled
-     * TIA input reads keep the profile's bounded high-level policy. */
-    return 0xffu;
+    /* Only the driven bits come from the register; every undriven bit is the
+     * last value the guest bus drove. The cast guards integer promotion. */
+    return (uint8_t)((driven & mask) |
+                     (machine->bus_latch & (uint8_t)~mask));
 }

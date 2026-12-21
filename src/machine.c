@@ -10,6 +10,10 @@ static void start_session(twx_machine *machine)
     twx_tia_restart(machine);
     twx_cpu_restart(machine);
     machine->input_snapshot = (twx_input){0};
+    /* Deterministic reset seed for the shared bus latch. Only start_session
+     * writes it; the chip restarts deliberately leave it alone so a machine
+     * allocated with calloc and restarted per chip keeps a zero latch. */
+    machine->bus_latch = 0xffu;
     machine->guest_color_clock = 0u;
     machine->cpu_divider_phase = 0u;
 #ifdef TWX_TEST_TRACE

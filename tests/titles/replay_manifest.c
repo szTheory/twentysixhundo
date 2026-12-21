@@ -316,10 +316,11 @@ twx_status twx_title_manifest_parse(const uint8_t *bytes, size_t size,
             return TWX_INVALID_ARGUMENT;
         }
         /* A CR is admitted only as the first half of a CRLF line ending: the
-         * next byte must exist and be LF. A lone CR (including one at the end
-         * of the buffer) and a CR before any other byte stay refused. */
-        if (bytes[i] == '\r' &&
-            (i + 1u >= size || bytes[i + 1u] != '\n')) {
+         * next byte must be LF. The final-byte LF check above guarantees a
+         * next byte exists inside the buffer, so no separate size bound is
+         * needed here. A lone CR (including one at the end of the buffer) and
+         * a CR before any other byte stay refused. */
+        if (bytes[i] == '\r' && bytes[i + 1u] != '\n') {
             return TWX_INVALID_ARGUMENT;
         }
     }

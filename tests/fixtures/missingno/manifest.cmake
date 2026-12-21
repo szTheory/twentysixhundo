@@ -37,7 +37,7 @@ set(TWX_MISSINGNO_DASM_MACRO_HEADER_SHA256 "5b7a37c225a97e57075d4b4e8e88c2299680
 set(TWX_MISSINGNO_BUILD_FLAGS "-f3 -DNO_ILLEGAL_OPCODES -DTIA_BASE_READ_ADDRESS=$30")
 set(TWX_MISSINGNO_BUILD_NOTE "NTSC only; extract machines/atari2600 headers from the pinned DASM archive; assemble with the documented TIA read-register base $30; assemble twice and require byte-identical 4096-byte output")
 
-# Exact selected file set: 5 shared includes and 17 RAM-verdict self-tests.
+# Exact selected file set: 5 shared includes and 19 RAM-verdict self-tests.
 set(TWX_MISSINGNO_SELECTED
   "include/frame.asm"
   "include/hexfont.asm"
@@ -49,6 +49,8 @@ set(TWX_MISSINGNO_SELECTED
   "roms/collision/latches.asm"
   "roms/collision/onset-sweep.asm"
   "roms/collision/per-pixel.asm"
+  "roms/cpu/floating-bus.asm"
+  "roms/cpu/open-bus.asm"
   "roms/tia-render/missile-copies.asm"
   "roms/tia-render/missile-reset-lock.asm"
   "roms/tia-render/player-reflect.asm"
@@ -85,6 +87,11 @@ set(TWX_MISSINGNO_SHA256_roms_collision_onset_sweep_asm "63323b335fb5a844e102973
 set(TWX_MISSINGNO_SIZE_roms_collision_per_pixel_asm 5480)
 set(TWX_MISSINGNO_SHA256_roms_collision_per_pixel_asm "8857f8ab7ee486467bb5541b8b0000f2a9fc1efd70e27aedba618c9097662074")
 
+set(TWX_MISSINGNO_SIZE_roms_cpu_floating_bus_asm 3157)
+set(TWX_MISSINGNO_SHA256_roms_cpu_floating_bus_asm "db8f8a70aec6b89a5ea46825e643c5bc6e5979fbf6dba87c487c8ce0dac8e253")
+set(TWX_MISSINGNO_SIZE_roms_cpu_open_bus_asm 5352)
+set(TWX_MISSINGNO_SHA256_roms_cpu_open_bus_asm "e132b17b3db8bc567c9ca6eafd9ad44f3c5389281eb2cb8b52243225f67119f9")
+
 set(TWX_MISSINGNO_SIZE_roms_tia_render_missile_copies_asm 9254)
 set(TWX_MISSINGNO_SHA256_roms_tia_render_missile_copies_asm "3ff8e739a6c7fe893908281102dacf5803e0d55b719c54b7febbcd49dd12c7df")
 set(TWX_MISSINGNO_SIZE_roms_tia_render_missile_reset_lock_asm 6132)
@@ -120,6 +127,8 @@ set(TWX_MISSINGNO_IMAGE_SHA256_roms_collision_hmove_edge_asm "5c60041769b6165372
 set(TWX_MISSINGNO_IMAGE_SHA256_roms_collision_latches_asm "87e56df75af2341a410e47ede3bf22b02d7612f110033532de49369c5a1b2bc4")
 set(TWX_MISSINGNO_IMAGE_SHA256_roms_collision_onset_sweep_asm "3ab9afb32b7c8c7cd1d098bc11d62020a1f8fe9a2470504c18fb67dcc7a983fd")
 set(TWX_MISSINGNO_IMAGE_SHA256_roms_collision_per_pixel_asm "c1abf726c11eee8abe87079ac16cafe7ac1073b29f0ec3a86f9fa8672267edab")
+set(TWX_MISSINGNO_IMAGE_SHA256_roms_cpu_floating_bus_asm "5820a7ef0ffca188a6413c020def688075ad97234165fe60ee861d2087c0aed3")
+set(TWX_MISSINGNO_IMAGE_SHA256_roms_cpu_open_bus_asm "9cf0a08500cea2970ebebe73ef49ba4b2b47a50bc2639f870b0e7c16aab09840")
 set(TWX_MISSINGNO_IMAGE_SHA256_roms_tia_render_missile_copies_asm "a9c5feb5830572c9e6c58b5dad6f5199e14a7a003784956ad0344226f2e48256")
 set(TWX_MISSINGNO_IMAGE_SHA256_roms_tia_render_missile_reset_lock_asm "1318b81d7bf14ef4802a5d578e10f52b7ed5592f376d62e6efb3eb9f275a1b95")
 set(TWX_MISSINGNO_IMAGE_SHA256_roms_tia_render_player_reflect_asm "8aef0cda53f717a5efa329a435db151ca4fba6d4b91241849db17aa3a5e0c6c9")

@@ -182,6 +182,45 @@ set_tests_properties(cpu_bus_oracle_wrong_cycle PROPERTIES
   PASS_REGULAR_EXPRESSION "ORACLE_MISMATCH"
 )
 
+# Phase 52 OPEN-01..05: the shared bus latch and the corrected TIA/RIOT read
+# decodes. The positive lane carries every model case; each control plants one
+# wrong model and must print ORACLE_MISMATCH and exit non-zero.
+add_executable(open_bus unit/test_open_bus.c)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/unit/test_open_bus.c"
+)
+file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/unit/test_open_bus.c"
+  TWX_OPEN_BUS_SOURCE_SHA256
+)
+set_target_properties(open_bus PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO
+)
+target_compile_definitions(open_bus PRIVATE
+  TWX_TEST_TRACE=1
+  TWX_OPEN_BUS_SOURCE_SHA256="${TWX_OPEN_BUS_SOURCE_SHA256}"
+)
+target_link_libraries(open_bus PRIVATE twx_test_core)
+twx_enable_test_sanitizers(open_bus)
+add_test(NAME open_bus COMMAND open_bus)
+set_tests_properties(open_bus PROPERTIES TIMEOUT 10)
+add_test(NAME open_bus_wrong_expectation COMMAND open_bus --wrong-expectation)
+add_test(NAME open_bus_constant_fallback COMMAND open_bus --constant-fallback)
+add_test(NAME open_bus_wrong_seed COMMAND open_bus --wrong-seed)
+add_test(NAME open_bus_wrong_legacy_seed
+  COMMAND open_bus --wrong-legacy-seed
+)
+set_tests_properties(
+  open_bus_wrong_expectation
+  open_bus_constant_fallback
+  open_bus_wrong_seed
+  open_bus_wrong_legacy_seed
+  PROPERTIES
+  TIMEOUT 10
+  PASS_REGULAR_EXPRESSION "ORACLE_MISMATCH"
+)
+
 add_executable(cpu_edge_vectors unit/test_cpu_edge_vectors.c)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   "${CMAKE_CURRENT_SOURCE_DIR}/unit/test_cpu_edge_vectors.c"
@@ -1461,14 +1500,14 @@ add_test(NAME missingno_admission
 set_tests_properties(missingno_admission PROPERTIES
   TIMEOUT 180
   FIXTURES_SETUP twx_missingno_admitted
-  PASS_REGULAR_EXPRESSION "MISSINGNO_ADMISSION_OK tests=17 selected=17([^0-9]|$)")
+  PASS_REGULAR_EXPRESSION "MISSINGNO_ADMISSION_OK tests=19 selected=19([^0-9]|$)")
 
 add_test(NAME missingno_selftest COMMAND missingno_selftest)
 set_tests_properties(missingno_selftest PROPERTIES
   TIMEOUT 180
   FIXTURES_REQUIRED twx_missingno_admitted
   ENVIRONMENT "TWX_MISSINGNO_MANIFEST=${TWX_MISSINGNO_RUNTIME_MANIFEST}"
-  PASS_REGULAR_EXPRESSION "MISSINGNO_SELFTEST_PASS tests=17 selected=17([^0-9]|$)")
+  PASS_REGULAR_EXPRESSION "MISSINGNO_SELFTEST_PASS tests=19 selected=19([^0-9]|$)")
 
 add_test(NAME missingno_manifest_verify
   COMMAND "${CMAKE_COMMAND}"
@@ -1479,7 +1518,7 @@ add_test(NAME missingno_manifest_verify
 set_tests_properties(missingno_manifest_verify PROPERTIES
   TIMEOUT 60
   FIXTURES_SETUP twx_missingno_manifest_verified
-  PASS_REGULAR_EXPRESSION "MISSINGNO_VERIFY_SUBSET_OK files=22([^0-9]|$)")
+  PASS_REGULAR_EXPRESSION "MISSINGNO_VERIFY_SUBSET_OK files=24([^0-9]|$)")
 
 set(TWX_MISSINGNO_CONTROL_ROOT
   "${CMAKE_CURRENT_BINARY_DIR}/missingno-controls")

@@ -284,8 +284,11 @@ the captured delayed byte unconditionally (Phase 47); formats 2-4 use the stored
 latch. The new latch state is not serialized until format 4 in Phase 23.
 The numeric RESP latency, early HBLANK reset phase, motion stepping,
 the score-mode ball-versus-playfield order and the all-clear power-on collision
-state are model policies. The collision-read `$FF` fallback is likewise a
-policy for unmodeled registers. The late-HMOVE staircase
+state are model policies. The open-bus read model is likewise deterministic
+policy: a TIA read returns `(driven & mask) | (latch & ~mask)` from one shared
+last-driven-bus latch seeded `$FF` at reset, so an undriven bit is the last
+value the guest bus drove, not a measurement of silicon or of a particular
+console or board. The late-HMOVE staircase
 and the comb set/clear clocks are labeled policy, not hardware, and
 visible-line HMOVE distortion is outside this model. HMOVE border behavior and
 silicon propagation or serial-restrobe quirks are likewise unmodeled.
@@ -420,9 +423,18 @@ Each CPU address is first masked to 13 physical bits. The selected decode is:
 | Physical predicate | Device and behavior |
 |---|---|
 | A12 = 1 | Linear 4 KiB cartridge at physical address `& 0x0FFF`; reset-vector reads `$1FFC/$1FFD` select image offsets `$FFC/$FFD`. |
-| A12 = 0, A7 = 0 | TIA; A0–A5 select the register, while A6 aliases. TIA writes update the selected register. INPT4 `$000C` returns `$FF` released or `$7F` pressed when VBLANK D6 is low; INPT5 and unmodeled reads return `$FF`. |
+| A12 = 0, A7 = 0 | TIA; reads decode A0–A3 and writes decode A0–A5, while A6 aliases. A read returns `(driven & mask) | (latch & ~mask)`: the collision registers `$00–$07` drive D7/D6 (CXBLPF drives D7 only), the input registers `$08–$0D` drive D7, and `$0E/$0F` drive nothing, so every undriven bit follows the shared last-driven-bus latch. INPT4 `$000C` D7 is live fire (`0` pressed, `1` released) while VBLANK D6 input latching is disabled; with latching enabled the unmodeled latched value keeps a high D7 and the low seven bits follow the latch. INPT0–INPT3 and INPT5 D7 = 1 is profile policy, not a paddle or P1 measurement. |
 | A12 = 0, A7 = 1, A9 = 0 | RIOT RAM; A0–A6 select one of 128 bytes. Other address bits in this selected region mirror RAM. |
-| A12 = 0, A7 = 1, A9 = 1 | RIOT I/O; low register nibble 0–3 selects SWCHA, SWACNT, SWCHB, and SWBCNT. Nibbles 4–7 select INTIM/TIMINT reads and the four timer writes. SWCHA reads Port A pin levels; this model uses external levels for inputs and the latch for output-configured, unconnected P1 bits, with no contention claim. SWCHB input-configured bits read the modeled pins, while output-configured Port B bits read the R6532 output register. Direction-register reads return DDR. SWCHA exposes active-low P0 right/left/down/up on D7-D4 and the unconnected P1 nibble high. SWCHB D0/D1 expose active-low guest Reset/Select; other switch lines are high under the profile policy. Other unmodeled reads return `$FF`. |
+| A12 = 0, A7 = 1, A9 = 1 | RIOT I/O; reads decode A0–A2 (`address & 0x07`): cases 0–3 are SWCHA, SWACNT, SWCHB and SWBCNT, and cases 4/6 read INTIM while 5/7 read TIMINT, so every 3-bit read value is a register and no read fallback exists. Writes keep the wider A0–A3 decode: cases 0–3 are the port and direction registers, 4/6 load INTIM and 5/7 load TIMINT at divide-by-1/8/64/1024, and 8–15 remain the unmodeled write default. SWCHA reads Port A pin levels; this model uses external levels for inputs and the latch for output-configured, unconnected P1 bits, with no contention claim. SWCHB input-configured bits read the modeled pins, while output-configured Port B bits read the R6532 output register. Direction-register reads return DDR. SWCHA exposes active-low P0 right/left/down/up on D7-D4 and the unconnected P1 nibble high. SWCHB D0/D1 expose active-low guest Reset/Select; other switch lines are high under the profile policy. |
+
+The RIOT write path keeps the wider A0–A3 decode, so a write at `$0288–$028F`
+or `$0298–$029F` — and at their A8/A10/A11 aliases, which the decoder ignores —
+decodes to an A3-set default and is dropped; it does not alias
+the low register. This is a named decode limit: the read path selects registers
+by A0–A2 and the write path is expected to as well, but the current tree keeps
+the wider write decode pending a readable R6532 write-select source. The
+`$0294–$0297` timer loads are unaffected because they map to the same cases
+under either mask. No test covers a write in the dropped range.
 
 The RAM alias pair `$0080+i` / `$0880+i` changes A11 while preserving A12=0,
 A7=1, A9=0 and A0-A6=`i`; Table 4-1 and the selected motherboard schematic
@@ -433,8 +445,10 @@ readback through the public RAM-copy API.
 The CPU oracle checks a TIA write through `$0049` as the `$09` register alias
 (A6 differs), a separate TIA read at `$004F`, RIOT RAM `$0080/$0180` mirrors,
 and reset-vector cartridge reads from `$FFFC/$FFFD` after 13-bit masking. The
-address predicates are documented chip-select connections; `$FF` on
-unmodeled reads is an emulator policy, not a claim about all open-bus bits.
+address predicates are documented chip-select connections; the undriven read
+bits come from the deterministic last-driven-bus latch, which is an emulator
+policy, not a claim about all open-bus bits and not a measurement of console or
+board variance.
 
 The first test-owned instruction manifest exercises these forms; the full
 executed set is listed in the opcode coverage section below:
@@ -504,7 +518,8 @@ observes the RIOT timer flag without clearing it; the later `$0284` `INTIM`
 read clears it. The test holds that side-effecting read for three CPU ticks,
 proves the flag and trace remain unchanged, then releases one exact `$0284`
 read. The `$004C` TIA access is the documented A6 mirror of `INPT4` `$000C`;
-a pressed fire input returns `$7F`. The RIOT RAM mirror probe reads `$0880`
+pressed fire drives D7 low and the low seven bits follow the bus latch (here
+`$00`). The RIOT RAM mirror probe reads `$0880`
 after writing `$0080`, changing A11 while leaving the other decoded lines
 fixed.
 
@@ -532,21 +547,53 @@ exercises all six source-used branch conditions. BVC and BVS remain supported
 by the same relative-branch family, but are not among the admitted image's 57
 pairs.
 
-### Unmodeled TIA reads: evidenced limit and next-milestone candidate
+### Open-bus read model: deterministic last-driven policy and named limits
 
-The model returns `$FF` for unmodeled TIA reads. The real 2600 data bus is open
-or floating at such a read, so the value is undefined and depends on prior bus
-activity; there is no single hardware-correct constant to return. A test-only
-probe that returned `$00` changed one private program's outcome from a
-presentation refusal after frame boundaries were observed to the call cap. That
-`$00` result is not hardware-faithful, and adopting it would be a title-specific
-tune, so the policy stays `$FF` in v0.10.
+The model implements one shared last-driven-bus latch, seeded `$FF` at reset
+and on every legacy (format 1–5) restore. Each guest read stores the value the
+access places on the bus and each guest write stores the written value, so an
+unmodeled read is idempotent. A TIA read decodes A0–A3 and returns
+`(driven & mask) | (latch & ~mask)` from a static 16-entry driven-mask table;
+the collision registers drive D7/D6, the input registers drive D7, and
+`$0E/$0F` drive nothing. This is deterministic policy, not measured silicon:
+the real 2600 data bus is open or floating at an undriven bit, so the value
+depends on prior bus activity and on console and board variance. The `$FF`
+seed and the per-register masks are the model's chosen values, not a claim
+about any particular machine.
 
-The next-milestone candidate is a documented open-bus model: the returned value
-as a function of the last driven bus value, with its own authored controls. No
-board or profile gap exists: no member of the diagnosed group requires a new cartridge board or television profile.
-The unmodeled read policy is an evidenced limit, not a board or profile gap.
-This record carries counts and classes only.
+CXBLPF (`$06`) drives D7 only, so its D6 is undriven and follows the latch.
+The non-vacuous control is `LDA $46`: with D6 undriven the read returns `$46`,
+whereas a D6-driven-zero model would return `$06`. The INPT registers drive D7
+only; Stella and Gopher2600 drive D7 and D6 for the input registers, and this
+D7-only choice is a labeled disagreement with those implementations. INPT0–INPT3
+and INPT5 D7 = 1 is profile policy, not a paddle or P1 measurement. With VBLANK
+D6 input latching enabled, the latched input value is unmodeled and the read
+keeps a high D7 with the low seven bits following the latch.
+
+Three authored input sites read INPT4. `beacon_relay.asm` and `f8game.asm` use
+`BIT INPT4` and branch only on N (bit 7); `2048.asm` uses `LDA INPT4` and
+branches only on N. `BIT` sets V from bit 6 of the read value, which under this
+model is the latch's bit 6 (the `$0C` operand's bit 6 is 0), so V clears where
+the retired `$FF` constant set it. No authored site branches on V, and the
+fixtures contain no BVS or BVC, so the flag change is inert for these guests;
+the Beacon Relay F4/F6 and F8 lanes are re-run as the cross-check.
+
+Three related limits are named, not silently modeled:
+
+- The RIOT A3 interrupt-flag qualifier side effect is not modeled. On real
+  hardware the timer-flag read depends on address bit A3; this model decodes
+  reads by A0–A2 only and does not apply that qualifier, so `$0286/$0287` read
+  INTIM/TIMINT without it.
+- WSYNC-halted cycles that skip repeated reads are outside the latch model, so
+  a snapshot cut taken mid-hold does not capture a skipped access. The split-call
+  equality lane covers non-halted cycles only.
+- TIA analog behavior, capacitance, per-bit timing, paddle input and seeded
+  random undriven bits remain outside this model.
+
+No board or profile gap exists: no member of the diagnosed group requires a new
+cartridge board or television profile. The read model is an evidenced fidelity
+improvement, not a board or profile gap. This record carries counts and classes
+only.
 
 ## Banked cartridge hotspot access semantics
 

@@ -127,6 +127,7 @@ set(MISSINGNO_ALLOWED_DIRS
   "include"
   "roms"
   "roms/collision"
+  "roms/cpu"
   "roms/tia-render"
   "roms/tia-timing")
 missingno_scan_tree("${TWX_MISSINGNO_FIXTURE_DIR}" "")

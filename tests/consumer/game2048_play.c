@@ -201,7 +201,7 @@ static int check_samples(uint64_t start, size_t count)
                 const uint8_t backdrop =
                     ((h >= 112 && h < 120) || (h >= 128 && h < 136) ||
                      (h >= 144 && h < 152) || (h >= 160 && h < 168) ||
-                     (h >= 176 && h < 184)) ? 127 : 0;
+                     (h >= 176 && h < 184)) ? 2 : 0;
                 uint8_t color = (bits & (0x80 >> (h - x))) ?
                     (tile == 0 ? 0 : (uint8_t)((tile * 16 + 8) >> 1)) : backdrop;
                 if (selected("wrong-pixel") && g == 0 && row == 0 && col == 1 && line == top && h == x)
@@ -411,7 +411,7 @@ static int scenario_samples(int attained, uint64_t start, size_t count)
                 const unsigned tile=attained?11:1+(row+col)%2;
                 const uint8_t bits=attained?SC_TILE_2048[top+10-line]:TWX_GAME2048_TILE_ROWS[tile][top+10-line];
                 const int pf=(h>=112&&h<120)||(h>=128&&h<136)||(h>=144&&h<152)||(h>=160&&h<168)||(h>=176&&h<184);
-                const uint8_t color=(bits&(128>>(h-x)))?(uint8_t)((tile*16+8)>>1):(pf?(attained?0:127):bg);
+                const uint8_t color=(bits&(128>>(h-x)))?(uint8_t)((tile*16+8)>>1):(pf?(attained?0:2):bg);
                 if(s->color_code!=color) return fail("SCENARIO_PIXEL","source tile/FX backdrop");
             }
         }

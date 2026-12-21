@@ -18,9 +18,9 @@
 #
 # The `-DTIA_BASE_READ_ADDRESS=$30` define is required. DASM's `vcs.h` defaults
 # the read registers to `TIA_BASE_ADDRESS` (`$00`), which would make `CXM1P`
-# resolve to a write register. The selected model selects a TIA register by
-# A5-A0, so the collision reads must use the documented read addresses
-# `$30-$3D`. The canonical check never reads a system DASM header path: the
+# resolve to a write register. The selected model decodes a TIA read register by
+# A0-A3 (A4-A6 alias), so the collision reads must use the documented read
+# addresses `$30-$3D`. The canonical check never reads a system DASM header path: the
 # two headers are extracted from the SHA-256-verified archive.
 cmake_minimum_required(VERSION 3.21)
 
@@ -157,6 +157,7 @@ set(ALLOWED_DIRS
   "include"
   "roms"
   "roms/collision"
+  "roms/cpu"
   "roms/tia-render"
   "roms/tia-timing")
 missingno_admission_scan("${TWX_MISSINGNO_FIXTURE_DIR}" ""

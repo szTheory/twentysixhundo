@@ -136,66 +136,79 @@ typedef struct twx_object_probe_av_anchor {
 #define TWX_OBJECT_PROBE_MAYBE_UNUSED
 #endif
 
-/* Literal RIOT RAM result block $80-$9F (offsets 0x00-0x1F). */
+/* Literal RIOT RAM result block $80-$9F (offsets 0x00-0x1F).
+ *
+ * Every cell is the value the guest stored after a zero-page `LDA $30-$37`
+ * of a collision register. Under the last-driven-bus read model the return is
+ * (driven & mask) | (latch & ~mask), and the latch at that read is the LDA
+ * operand `$30-$37`. So the high driven bits below are the old collision
+ * value and the low six bits are the read-address residue (operand & 0x3F).
+ * CXBLPF drives D7 only (mask 0x80), so its bit 6 is the latch bit and is 0
+ * for the `$36` operand; the cell is $36 (clear) or $B6 (set). This residue
+ * is a deterministic model value, not a measured open-bus reading. */
 static const twx_object_probe_cell
     twx_object_probe_cells[] TWX_OBJECT_PROBE_MAYBE_UNUSED = {
     /* NUSIZ sweep: missile M0 at x=18 width 2 vs player copies.
      * Mode 000/010/100/110 have no copy at x=18-19 -> no P0-M0 latch;
      * 001/011 have the +16 copy at x=19; 101 (double width) spans x=3-18;
-     * 111 (quad width) spans x=3-34. */
-    {0x00u, 0x00u}, /* NUSIZ=000 one copy; CXM0P D6 clear */
-    {0x01u, 0x40u}, /* NUSIZ=001 two close at +16; CXM0P D6 set */
-    {0x02u, 0x00u}, /* NUSIZ=010 two medium at +32; CXM0P D6 clear */
-    {0x03u, 0x40u}, /* NUSIZ=011 three close at +16/+32; CXM0P D6 set */
-    {0x04u, 0x00u}, /* NUSIZ=100 two wide at +64; CXM0P D6 clear */
-    {0x05u, 0x40u}, /* NUSIZ=101 double width spans to x=18; D6 set */
-    {0x06u, 0x00u}, /* NUSIZ=110 three medium at +32/+64; D6 clear */
-    {0x07u, 0x40u}, /* NUSIZ=111 quad width spans to x=34; D6 set */
+     * 111 (quad width) spans x=3-34. Read via `LDA $30` (CXM0P). */
+    {0x00u, 0x30u}, /* NUSIZ=000 one copy; CXM0P D6 clear, residue $30 */
+    {0x01u, 0x70u}, /* NUSIZ=001 two close at +16; CXM0P D6 set, residue $30 */
+    {0x02u, 0x30u}, /* NUSIZ=010 two medium at +32; CXM0P D6 clear */
+    {0x03u, 0x70u}, /* NUSIZ=011 three close at +16/+32; CXM0P D6 set */
+    {0x04u, 0x30u}, /* NUSIZ=100 two wide at +64; CXM0P D6 clear */
+    {0x05u, 0x70u}, /* NUSIZ=101 double width spans to x=18; D6 set */
+    {0x06u, 0x30u}, /* NUSIZ=110 three medium at +32/+64; D6 clear */
+    {0x07u, 0x70u}, /* NUSIZ=111 quad width spans to x=34; D6 set */
     /* REFP D3: GRP0=$80 lights x=3 when clear (P0-P1 latch set) and x=10
-     * when set (no overlap with the P1 x=3 pixel). */
-    {0x08u, 0x80u}, /* REFP0 clear: CXPPMM D7 P0-P1 set */
-    {0x09u, 0x00u}, /* REFP0 D3 set: CXPPMM D7 clear */
+     * when set (no overlap with the P1 x=3 pixel). Read via `LDA $37`. */
+    {0x08u, 0xb7u}, /* REFP0 clear: CXPPMM D7 P0-P1 set, residue $37 */
+    {0x09u, 0x37u}, /* REFP0 D3 set: CXPPMM D7 clear, residue $37 */
     /* VDEL cross-loads, observed through the ball at x=0 width 8 (the guest
      * never writes RESBL before these lines, so the ball stays at its reset
-     * position). A GRP0 write unconditionally copies P1 new to P1 old. */
-    {0x0au, 0x40u}, /* op_v0 GRP0 cross-loads stale P1 new $80; D6 set */
-    {0x0bu, 0x40u}, /* op_v4 GRP0 cross-loads P1 new $FF; D6 set */
-    /* A GRP1 write unconditionally copies P0 new to P0 old. */
-    {0x0cu, 0x00u}, /* before GRP1 trigger: P0 old clear, CX P0FB D6 clear */
-    {0x0du, 0x40u}, /* after GRP1 trigger: P0 old $FF, CX P0FB D6 set */
+     * position). A GRP0 write unconditionally copies P1 new to P1 old.
+     * Read via `LDA $33` (CXP1FB). */
+    {0x0au, 0x73u}, /* op_v0 GRP0 cross-loads stale P1 new $80; D6 set */
+    {0x0bu, 0x73u}, /* op_v4 GRP0 cross-loads P1 new $FF; D6 set */
+    /* A GRP1 write unconditionally copies P0 new to P0 old. `LDA $32`. */
+    {0x0cu, 0x32u}, /* before GRP1 trigger: P0 old clear, CX P0FB D6 clear */
+    {0x0du, 0x72u}, /* after GRP1 trigger: P0 old $FF, CX P0FB D6 set */
     /* A GRP1 write unconditionally copies the ball new enable to the old. */
-    {0x0eu, 0x00u}, /* before GRP1 trigger: ball old hidden, P0FB D6 clear */
-    {0x0fu, 0x40u}, /* after GRP1 trigger: ball old enabled, P0FB D6 set */
+    {0x0eu, 0x32u}, /* before GRP1 trigger: ball old hidden, P0FB D6 clear */
+    {0x0fu, 0x72u}, /* after GRP1 trigger: ball old enabled, P0FB D6 set */
     /* Missile widths 1/2/4/8 vs playfield cell 5 (x=20-23), M0 at x=18:
-     * widths 1 and 2 stop before x=20; widths 4 and 8 reach it. */
-    {0x10u, 0x00u}, /* NUSIZ0 D5:D4=00 width 1; CXM0FB D7 clear */
-    {0x11u, 0x00u}, /* NUSIZ0 D5:D4=01 width 2; CXM0FB D7 clear */
-    {0x12u, 0x80u}, /* NUSIZ0 D5:D4=10 width 4; CXM0FB D7 set */
-    {0x13u, 0x80u}, /* NUSIZ0 D5:D4=11 width 8; CXM0FB D7 set */
+     * widths 1 and 2 stop before x=20; widths 4 and 8 reach it.
+     * Read via `LDA $34` (CXM0FB). */
+    {0x10u, 0x34u}, /* NUSIZ0 D5:D4=00 width 1; CXM0FB D7 clear */
+    {0x11u, 0x34u}, /* NUSIZ0 D5:D4=01 width 2; CXM0FB D7 clear */
+    {0x12u, 0xb4u}, /* NUSIZ0 D5:D4=10 width 4; CXM0FB D7 set */
+    {0x13u, 0xb4u}, /* NUSIZ0 D5:D4=11 width 8; CXM0FB D7 set */
     /* Ball widths 1/2/4/8 vs playfield cell 1 (x=4-7), ball at x=2:
-     * widths 1 and 2 stop before x=4; widths 4 and 8 reach it. */
-    {0x14u, 0x00u}, /* CTRLPF D5:D4=00 width 1; CXBLPF D7 clear */
-    {0x15u, 0x00u}, /* CTRLPF D5:D4=01 width 2; CXBLPF D7 clear */
-    {0x16u, 0x80u}, /* CTRLPF D5:D4=10 width 4; CXBLPF D7 set */
-    {0x17u, 0x80u}, /* CTRLPF D5:D4=11 width 8; CXBLPF D7 set */
+     * widths 1 and 2 stop before x=4; widths 4 and 8 reach it.
+     * Read via `LDA $36` (CXBLPF, D7 only, so bit 6 is the 0 latch bit). */
+    {0x14u, 0x36u}, /* CTRLPF D5:D4=00 width 1; CXBLPF D7 clear */
+    {0x15u, 0x36u}, /* CTRLPF D5:D4=01 width 2; CXBLPF D7 clear */
+    {0x16u, 0xb6u}, /* CTRLPF D5:D4=10 width 4; CXBLPF D7 set */
+    {0x17u, 0xb6u}, /* CTRLPF D5:D4=11 width 8; CXBLPF D7 set */
     /* Legal mid-line GRP0 write at H=75 (x=7): the turn-on line lights
      * x=7-10 into playfield cell 2, and the turn-off line keeps x=3-6 lit
-     * into playfield cell 1; both latch P0-PF (CXP0FB D7). */
-    {0x18u, 0x80u}, /* turn-on write; CXP0FB D7 set */
-    {0x19u, 0x80u}, /* turn-off write; CXP0FB D7 set */
+     * into playfield cell 1; both latch P0-PF (CXP0FB D7). `LDA $32`. */
+    {0x18u, 0xb2u}, /* turn-on write; CXP0FB D7 set */
+    {0x19u, 0xb2u}, /* turn-off write; CXP0FB D7 set */
     /* HMCLR then early HMOVE: the zeroed HMM0 leaves M0 at x=18, so the
      * NUSIZ=001 second copy at x=19-26 does not reach it (CXM0P D6 clear).
-     * Without HMCLR the HMM0=$80 would move M0 to x=26 and latch. */
-    {0x1au, 0x00u}, /* HMCLR zeroed motion; CXM0P D6 clear */
+     * Without HMCLR the HMM0=$80 would move M0 to x=26 and latch.
+     * Read via `LDA $30`. */
+    {0x1au, 0x30u}, /* HMCLR zeroed motion; CXM0P D6 clear */
     /* Collision pairs: P0/P1 at x=3 both $FF (CXPPMM D7); M0/M1 both at x=2
-     * width 1 (CXPPMM D6); RESMP0 D1 hides M0 so M0-M1 clears. */
-    {0x1bu, 0x80u}, /* CXPPMM D7 P0-P1 set */
-    {0x1cu, 0x40u}, /* CXPPMM D6 M0-M1 set */
-    {0x1du, 0x00u}, /* RESMP0-hidden M0: CXPPMM D6 clear */
+     * width 1 (CXPPMM D6); RESMP0 D1 hides M0 so M0-M1 clears. `LDA $37`. */
+    {0x1bu, 0xb7u}, /* CXPPMM D7 P0-P1 set */
+    {0x1cu, 0x77u}, /* CXPPMM D6 M0-M1 set */
+    {0x1du, 0x37u}, /* RESMP0-hidden M0: CXPPMM D6 clear */
     /* CXCLR clears the persisted latch; a dark follow-up line latches
-     * nothing, and a final CXCLR leaves CXM0P clear. */
-    {0x1eu, 0x00u}, /* after CXCLR and a dark line; CXPPMM clear */
-    {0x1fu, 0x00u}, /* final CXCLR; CXM0P clear */
+     * nothing, and a final CXCLR leaves CXM0P clear. `LDA $37` / `$30`. */
+    {0x1eu, 0x37u}, /* after CXCLR and a dark line; CXPPMM clear */
+    {0x1fu, 0x30u}, /* final CXCLR; CXM0P clear */
     {0x20u, 0xa5u}  /* $A0 completion marker */
 };
 
