@@ -205,15 +205,18 @@ endif()
 
 # --- authored roster --------------------------------------------------------
 # The caller pre-creates the fixture directory. In authored mode with a recipe
-# and an empty directory, the six-fixture roster is authored with manifests;
-# an input-probe and latency-probe carry a schedule. A non-empty directory is
+# and an empty directory, the authored roster is written with manifests; an
+# input-probe and latency-probe carry a schedule. A non-empty directory is
 # never rewritten.
 if(TWX_SWEEP_MODE STREQUAL "authored" AND
    DEFINED TWX_SWEEP_RECIPE AND NOT "${TWX_SWEEP_RECIPE}" STREQUAL "")
   file(GLOB TWX_SWEEP_FIXTURE_ENTRIES "${TWX_SWEEP_FIXTURE_DIR}/*")
   if(NOT TWX_SWEEP_FIXTURE_ENTRIES)
     set(TWX_SWEEP_AUTHORED_GUESTS
-      frame-probe frame-stall audio-probe input-probe latency-probe console)
+      frame-probe frame-stall audio-probe input-probe latency-probe
+      openbus-frame openbus-input openbus-rmw-frame openbus-audio
+      openbus-read-mask openbus-alias openbus-riot-decode
+      openbus-cart-chain console)
     foreach(TWX_SWEEP_GUEST IN LISTS TWX_SWEEP_AUTHORED_GUESTS)
       execute_process(
         COMMAND "${TWX_SWEEP_RECIPE}" "${TWX_SWEEP_FIXTURE_DIR}/${TWX_SWEEP_GUEST}.a26"
@@ -239,7 +242,8 @@ if(TWX_SWEEP_MODE STREQUAL "authored" AND
       string(APPEND TWX_SWEEP_MANIFEST "chunk=228\n")
       string(APPEND TWX_SWEEP_MANIFEST "call_cap=400\n")
       if(TWX_SWEEP_GUEST STREQUAL "input-probe" OR
-         TWX_SWEEP_GUEST STREQUAL "latency-probe")
+         TWX_SWEEP_GUEST STREQUAL "latency-probe" OR
+         TWX_SWEEP_GUEST STREQUAL "openbus-input")
         string(APPEND TWX_SWEEP_MANIFEST "input=1 fire\n" "input=4 none\n")
       endif()
       file(WRITE "${TWX_SWEEP_FIXTURE_DIR}/${TWX_SWEEP_GUEST}.manifest"
@@ -257,7 +261,7 @@ endif()
 # stage.
 if(DEFINED TWX_SWEEP_CONTROL AND NOT "${TWX_SWEEP_CONTROL}" STREQUAL "")
   if(NOT TWX_SWEEP_CONTROL MATCHES
-     "^(planted|zero|drop|expected|ratchet_drop|rise|refused_authored|timeout|sentinel|nonzero_exit|invalid_receipt)$")
+     "^(planted|planted_rows|zero|drop|expected|ratchet_drop|rise|refused_authored|timeout|sentinel|nonzero_exit|invalid_receipt|no_row|keyed_pass|keyed_drop|keyed_rise|keyed_absent|baseline_emit|keyed_roundtrip)$")
     message(FATAL_ERROR "SWEEP_FAILURE: unknown sweep control")
   endif()
   if(NOT DEFINED TWX_SWEEP_CONTROL_DEPTH OR
@@ -267,9 +271,67 @@ if(DEFINED TWX_SWEEP_CONTROL AND NOT "${TWX_SWEEP_CONTROL}" STREQUAL "")
   if(TWX_SWEEP_CONTROL_DEPTH EQUAL 0)
     set(TWX_SWEEP_CONTROLS_DIR "${TWX_SWEEP_WORK}/controls")
     file(MAKE_DIRECTORY "${TWX_SWEEP_CONTROLS_DIR}")
+    # The keyed controls (keyed_pass, keyed_drop, keyed_rise, keyed_absent,
+    # baseline_emit and keyed_roundtrip) prove the keyed comparison and the
+    # baseline emitter without private content. The counter guards the marker:
+    # SWEEP_KEYED_CONTROLS_PASSED is printed only after all six have run.
+    set(TWX_SWEEP_KEYED_CONTROLS_RUN 0)
     foreach(TWX_SWEEP_CONTROL_NAME IN ITEMS
-        zero drop planted expected ratchet_drop rise refused_authored timeout
-        sentinel nonzero_exit invalid_receipt)
+        zero drop planted planted_rows expected ratchet_drop rise
+        refused_authored timeout sentinel nonzero_exit invalid_receipt no_row
+        keyed_pass keyed_drop keyed_rise keyed_absent baseline_emit
+        keyed_roundtrip)
+      if(TWX_SWEEP_CONTROL_NAME STREQUAL "planted_rows")
+        # The planted_rows control is a per-guest sweep: each entry names a
+        # roster guest and its source-derived class. For each entry the child
+        # writes a receipt carrying that class as the actual value and the next
+        # rank up as the expected value, so a frozen row mutated one rank up
+        # must fail as a drop or an equal-rank mismatch. The parent requires
+        # every entry to fail, so one surviving row fails the stage.
+        set(TWX_SWEEP_PLANTED_ROWS
+          openbus-frame:non-uniform
+          openbus-input:non-uniform
+          openbus-rmw-frame:non-uniform
+          openbus-audio:audio
+          openbus-read-mask:non-uniform
+          openbus-alias:non-uniform
+          openbus-riot-decode:non-uniform
+          openbus-cart-chain:non-uniform)
+        set(TWX_SWEEP_PLANTED_ROWS_OK TRUE)
+        foreach(TWX_SWEEP_PLANTED_ROW IN LISTS TWX_SWEEP_PLANTED_ROWS)
+          string(REPLACE ":" "-" TWX_SWEEP_PLANTED_ROW_KEY
+            "${TWX_SWEEP_PLANTED_ROW}")
+          execute_process(
+            COMMAND "${CMAKE_COMMAND}"
+              "-DTWX_SWEEP_EXE=${TWX_SWEEP_EXE}"
+              "-DTWX_SWEEP_FIXTURE_DIR=${TWX_SWEEP_FIXTURE_DIR}"
+              "-DTWX_SWEEP_WORK=${TWX_SWEEP_CONTROLS_DIR}/planted-rows-work-${TWX_SWEEP_PLANTED_ROW_KEY}"
+              "-DTWX_SWEEP_REPORT=${TWX_SWEEP_CONTROLS_DIR}/planted-rows-report-${TWX_SWEEP_PLANTED_ROW_KEY}.txt"
+              -DTWX_SWEEP_MODE=authored
+              -DTWX_SWEEP_EXPECTED=strict
+              -DTWX_SWEEP_CONTROL=planted_rows
+              -DTWX_SWEEP_CONTROL_DEPTH=1
+              "-DTWX_SWEEP_PLANTED_ROW=${TWX_SWEEP_PLANTED_ROW}"
+              -P "${CMAKE_CURRENT_LIST_FILE}"
+            TIMEOUT 120
+            RESULT_VARIABLE TWX_SWEEP_PLANTED_RESULT
+            OUTPUT_VARIABLE TWX_SWEEP_PLANTED_OUTPUT
+            ERROR_VARIABLE TWX_SWEEP_PLANTED_ERROR)
+          set(TWX_SWEEP_PLANTED_COMBINED
+            "${TWX_SWEEP_PLANTED_OUTPUT}${TWX_SWEEP_PLANTED_ERROR}")
+          if("${TWX_SWEEP_PLANTED_RESULT}" STREQUAL "0" OR
+             NOT TWX_SWEEP_PLANTED_COMBINED MATCHES
+               "SWEEP_(RATCHET_DROP|EXPECTED_MISMATCH)")
+            set(TWX_SWEEP_PLANTED_ROWS_OK FALSE)
+          endif()
+        endforeach()
+        if(NOT TWX_SWEEP_PLANTED_ROWS_OK)
+          message(FATAL_ERROR
+            "SWEEP_CONTROLS_FAILED: a planted row did not fail as required")
+        endif()
+        message(STATUS "SWEEP_PLANTED_ROWS_PASS")
+        continue()
+      endif()
       if(TWX_SWEEP_CONTROL_NAME STREQUAL "zero")
         set(TWX_SWEEP_CONTROL_FIXTURES "${TWX_SWEEP_ZERO_FIXTURE_DIR}")
       elseif(TWX_SWEEP_CONTROL_NAME STREQUAL "drop")
@@ -295,6 +357,10 @@ if(DEFINED TWX_SWEEP_CONTROL AND NOT "${TWX_SWEEP_CONTROL}" STREQUAL "")
         # executable below, and the invalid-receipt child rewrites the receipt
         # after the real driver writes it.
         set(TWX_SWEEP_CONTROL_FIXTURES "${TWX_SWEEP_DROP_FIXTURE_DIR}")
+      elseif(TWX_SWEEP_CONTROL_NAME STREQUAL "keyed_roundtrip")
+        # The round trip emits a keyed baseline from the authored fixtures and
+        # immediately re-runs the keyed comparison against the emitted table.
+        set(TWX_SWEEP_CONTROL_FIXTURES "${TWX_SWEEP_FIXTURE_DIR}")
       else()
         set(TWX_SWEEP_CONTROL_FIXTURES
           "${TWX_SWEEP_CONTROLS_DIR}/expected-fixtures")
@@ -404,6 +470,16 @@ if(DEFINED TWX_SWEEP_CONTROL AND NOT "${TWX_SWEEP_CONTROL}" STREQUAL "")
           message(FATAL_ERROR
             "SWEEP_CONTROLS_FAILED: the invalid-receipt control did not fail")
         endif()
+      elseif(TWX_SWEEP_CONTROL_NAME STREQUAL "no_row")
+        # The no_row control writes a receipt carrying expected=none for a
+        # roster guest whose frozen row is absent; authored strict mode must
+        # fail it with SWEEP_EXPECTED_ABSENT rather than skip the fixture.
+        if("${TWX_SWEEP_CONTROL_RESULT}" STREQUAL "0" OR
+           NOT TWX_SWEEP_CONTROL_COMBINED MATCHES "SWEEP_EXPECTED_ABSENT")
+          message(FATAL_ERROR
+            "SWEEP_CONTROLS_FAILED: the no-row control did not fail")
+        endif()
+        message(STATUS "SWEEP_NO_ROW_PASS")
       elseif(TWX_SWEEP_CONTROL_NAME STREQUAL "refused_authored")
         if("${TWX_SWEEP_CONTROL_RESULT}" STREQUAL "0" OR
            NOT TWX_SWEEP_CONTROL_COMBINED MATCHES
@@ -421,8 +497,68 @@ if(DEFINED TWX_SWEEP_CONTROL AND NOT "${TWX_SWEEP_CONTROL}" STREQUAL "")
             "SWEEP_CONTROLS_FAILED: the sentinel control did not pass")
         endif()
         message(STATUS "${TWX_SWEEP_CONTROL_COMBINED}")
+      elseif(TWX_SWEEP_CONTROL_NAME STREQUAL "keyed_pass")
+        if(NOT "${TWX_SWEEP_CONTROL_RESULT}" STREQUAL "0" OR
+           NOT TWX_SWEEP_CONTROL_COMBINED MATCHES "SWEEP_KEYED_PASS")
+          message(FATAL_ERROR
+            "SWEEP_CONTROLS_FAILED: the keyed-pass control did not pass")
+        endif()
+        math(EXPR TWX_SWEEP_KEYED_CONTROLS_RUN
+          "${TWX_SWEEP_KEYED_CONTROLS_RUN} + 1")
+      elseif(TWX_SWEEP_CONTROL_NAME STREQUAL "keyed_drop")
+        if("${TWX_SWEEP_CONTROL_RESULT}" STREQUAL "0" OR
+           NOT TWX_SWEEP_CONTROL_COMBINED MATCHES "SWEEP_RATCHET_DROP")
+          message(FATAL_ERROR
+            "SWEEP_CONTROLS_FAILED: the keyed-drop control did not fail")
+        endif()
+        math(EXPR TWX_SWEEP_KEYED_CONTROLS_RUN
+          "${TWX_SWEEP_KEYED_CONTROLS_RUN} + 1")
+      elseif(TWX_SWEEP_CONTROL_NAME STREQUAL "keyed_rise")
+        if(NOT "${TWX_SWEEP_CONTROL_RESULT}" STREQUAL "0" OR
+           NOT TWX_SWEEP_CONTROL_COMBINED MATCHES "SWEEP_RATCHET_RISE")
+          message(FATAL_ERROR
+            "SWEEP_CONTROLS_FAILED: the keyed-rise control did not pass")
+        endif()
+        math(EXPR TWX_SWEEP_KEYED_CONTROLS_RUN
+          "${TWX_SWEEP_KEYED_CONTROLS_RUN} + 1")
+      elseif(TWX_SWEEP_CONTROL_NAME STREQUAL "keyed_absent")
+        if("${TWX_SWEEP_CONTROL_RESULT}" STREQUAL "0" OR
+           NOT TWX_SWEEP_CONTROL_COMBINED MATCHES "SWEEP_EXPECTED_ABSENT")
+          message(FATAL_ERROR
+            "SWEEP_CONTROLS_FAILED: the keyed-absent control did not fail")
+        endif()
+        math(EXPR TWX_SWEEP_KEYED_CONTROLS_RUN
+          "${TWX_SWEEP_KEYED_CONTROLS_RUN} + 1")
+      elseif(TWX_SWEEP_CONTROL_NAME STREQUAL "baseline_emit")
+        if(NOT "${TWX_SWEEP_CONTROL_RESULT}" STREQUAL "0" OR
+           NOT TWX_SWEEP_CONTROL_COMBINED MATCHES
+             "SWEEP_BASELINE_EMIT_PASS")
+          message(FATAL_ERROR
+            "SWEEP_CONTROLS_FAILED: the baseline-emit control did not pass")
+        endif()
+        # Re-emit the fixed marker so the canonical log records the emit proof.
+        message(STATUS "SWEEP_BASELINE_EMIT_PASS")
+        math(EXPR TWX_SWEEP_KEYED_CONTROLS_RUN
+          "${TWX_SWEEP_KEYED_CONTROLS_RUN} + 1")
+      elseif(TWX_SWEEP_CONTROL_NAME STREQUAL "keyed_roundtrip")
+        if(NOT "${TWX_SWEEP_CONTROL_RESULT}" STREQUAL "0" OR
+           NOT TWX_SWEEP_CONTROL_COMBINED MATCHES
+             "SWEEP_KEYED_ROUNDTRIP_PASS")
+          message(FATAL_ERROR
+            "SWEEP_CONTROLS_FAILED: the keyed-roundtrip control did not pass")
+        endif()
+        # Re-emit the fixed marker so the canonical log records the round trip.
+        message(STATUS "SWEEP_KEYED_ROUNDTRIP_PASS")
+        math(EXPR TWX_SWEEP_KEYED_CONTROLS_RUN
+          "${TWX_SWEEP_KEYED_CONTROLS_RUN} + 1")
       endif()
     endforeach()
+    # The marker is printed only after every keyed control has run and passed.
+    if(NOT TWX_SWEEP_KEYED_CONTROLS_RUN EQUAL 6)
+      message(FATAL_ERROR
+        "SWEEP_CONTROLS_FAILED: a keyed control did not run")
+    endif()
+    message(STATUS "SWEEP_KEYED_CONTROLS_PASSED")
     message(STATUS "SWEEP_CONTROLS_PASSED")
     message(STATUS "SWEEP_PLANTED_GROUP: presentation_refused:vsync_writes_0")
     message(STATUS "SWEEP_SENTINEL_CONTROL_PASS")
@@ -577,6 +713,14 @@ function(twx_sweep_check_expected RECEIPT)
     message(FATAL_ERROR "SWEEP_FAILURE: harness_failure:invalid_receipt")
   endif()
   if(TWX_CHECK_EXPECTED STREQUAL "none")
+    # Authored strict mode may not silently skip a fixture. A roster guest with
+    # no frozen row is a SWEEP_EXPECTED_ABSENT failure, never a pass. The private
+    # mode keeps its expected=none path for the keyed table.
+    if(TWX_SWEEP_MODE STREQUAL "authored" AND
+       TWX_SWEEP_EXPECTED STREQUAL "strict")
+      message(FATAL_ERROR
+        "SWEEP_EXPECTED_ABSENT: the authored fixture has no frozen expected row")
+    endif()
     return()
   endif()
   twx_sweep_class_rank("${TWX_CHECK_CLASS}" TWX_CHECK_ACTUAL_RANK)
@@ -606,6 +750,148 @@ function(twx_sweep_check_expected RECEIPT)
     endif()
     message(STATUS
       "SWEEP_EXPECTED_OBSERVE: class=${TWX_CHECK_CLASS} expected_class=${TWX_CHECK_EXPECTED_CLASS} fault=${TWX_CHECK_FAULT} expected_fault=${TWX_CHECK_EXPECTED_FAULT}")
+  endif()
+endfunction()
+
+# --- keyed private baseline -------------------------------------------------
+# The private expected table is keyed by the 1-based sorted enumeration index
+# computed by the sweep loop (file(GLOB) then list(SORT)); it is never keyed by
+# a title, path or digest. The file starts with a "# programs=<N>" header and
+# then one "<index> <class> <fault>" line per program. The writer refuses a
+# class or fault that is not a fixed sweep token, so a path separator, a 64-hex
+# digest or a receipt cannot enter the table. The index is the sorted
+# enumeration order, so the private directory must be unchanged between the
+# baseline capture and the re-run; the reader rejects a program-count mismatch,
+# an out-of-range index and a duplicate index before comparing any row, so a
+# program removed from the middle of the sorted set fails loudly instead of
+# shifting every later comparison onto the wrong row.
+
+function(twx_sweep_write_synthetic_receipt RECEIPT CLASS FAULT)
+  # The keyed comparison reads only class and fault, but the receipt reader
+  # requires the full SWEEP_EVIDENCE field set, so the expected fields carry the
+  # actual values.
+  file(WRITE "${RECEIPT}"
+    "SWEEP_EVIDENCE: class=${CLASS} fault=${FAULT} expected=present expected_class=${CLASS} expected_fault=${FAULT}\n")
+endfunction()
+
+function(twx_sweep_write_baseline BASELINE_PATH PROGRAM_COUNT)
+  if(IS_DIRECTORY "${BASELINE_PATH}" OR IS_SYMLINK "${BASELINE_PATH}")
+    message(FATAL_ERROR
+      "SWEEP_FAILURE: the baseline path is a directory or a symlink")
+  endif()
+  if(NOT "${PROGRAM_COUNT}" MATCHES "^[0-9]+$")
+    message(FATAL_ERROR
+      "SWEEP_FAILURE: the baseline program count is malformed")
+  endif()
+  if(PROGRAM_COUNT LESS 1)
+    message(FATAL_ERROR
+      "SWEEP_FAILURE: the baseline program count is empty")
+  endif()
+  foreach(TWX_BASELINE_ROW IN LISTS ARGN)
+    if(NOT TWX_BASELINE_ROW MATCHES "^([0-9]+) ([^ ]+) ([^ ]+)$")
+      message(FATAL_ERROR "SWEEP_FAILURE: a baseline row is malformed")
+    endif()
+    set(TWX_BASELINE_ROW_INDEX "${CMAKE_MATCH_1}")
+    set(TWX_BASELINE_ROW_CLASS "${CMAKE_MATCH_2}")
+    set(TWX_BASELINE_ROW_FAULT "${CMAKE_MATCH_3}")
+    if(TWX_BASELINE_ROW_INDEX LESS 1 OR
+       TWX_BASELINE_ROW_INDEX GREATER PROGRAM_COUNT)
+      message(FATAL_ERROR
+        "SWEEP_FAILURE: a baseline row index is outside the program count")
+    endif()
+    if(NOT TWX_BASELINE_ROW_CLASS MATCHES "${TWX_SWEEP_CLASS_REGEX}" OR
+       NOT TWX_BASELINE_ROW_FAULT MATCHES "${TWX_SWEEP_FAULT_REGEX}")
+      message(FATAL_ERROR
+        "SWEEP_FAILURE: a baseline class or fault is not a fixed sweep token")
+    endif()
+  endforeach()
+  string(JOIN "\n" TWX_BASELINE_TEXT ${ARGN})
+  file(WRITE "${BASELINE_PATH}"
+    "# programs=${PROGRAM_COUNT}\n${TWX_BASELINE_TEXT}\n")
+endfunction()
+
+function(twx_sweep_check_keyed EXPECTED_TOTAL INDEX RECEIPT)
+  if(NOT DEFINED TWX_SWEEP_BASELINE OR "${TWX_SWEEP_BASELINE}" STREQUAL "" OR
+     NOT EXISTS "${TWX_SWEEP_BASELINE}")
+    message(FATAL_ERROR "SWEEP_EXPECTED_ABSENT: the keyed baseline is absent")
+  endif()
+  twx_sweep_read_receipt("${RECEIPT}" TWX_KEYED_VALID TWX_KEYED_CLASS
+    TWX_KEYED_FAULT TWX_KEYED_EXPECTED TWX_KEYED_EXPECTED_CLASS
+    TWX_KEYED_EXPECTED_FAULT)
+  if(NOT TWX_KEYED_VALID)
+    message(FATAL_ERROR "SWEEP_FAILURE: harness_failure:invalid_receipt")
+  endif()
+  file(STRINGS "${TWX_SWEEP_BASELINE}" TWX_KEYED_ROWS)
+  list(FILTER TWX_KEYED_ROWS EXCLUDE REGEX "^[ \t]*$")
+  list(LENGTH TWX_KEYED_ROWS TWX_KEYED_ROW_COUNT)
+  if(TWX_KEYED_ROW_COUNT LESS 1)
+    message(FATAL_ERROR "SWEEP_FAILURE: the keyed baseline is empty")
+  endif()
+  list(GET TWX_KEYED_ROWS 0 TWX_KEYED_HEADER)
+  if(NOT TWX_KEYED_HEADER MATCHES "^# programs=([0-9]+)$")
+    message(FATAL_ERROR
+      "SWEEP_FAILURE: the keyed baseline has no program-count header")
+  endif()
+  set(TWX_KEYED_PROGRAM_COUNT "${CMAKE_MATCH_1}")
+  if(NOT TWX_KEYED_PROGRAM_COUNT EQUAL EXPECTED_TOTAL)
+    message(FATAL_ERROR
+      "SWEEP_EXPECTED_ABSENT: the baseline program count ${TWX_KEYED_PROGRAM_COUNT} does not match the current program count ${EXPECTED_TOTAL}")
+  endif()
+  set(TWX_KEYED_FOUND FALSE)
+  set(TWX_KEYED_BASELINE_CLASS "")
+  set(TWX_KEYED_BASELINE_FAULT "")
+  set(TWX_KEYED_SEEN_INDICES)
+  foreach(TWX_KEYED_ROW IN LISTS TWX_KEYED_ROWS)
+    if(TWX_KEYED_ROW MATCHES "^# programs=")
+      continue()
+    endif()
+    if(NOT TWX_KEYED_ROW MATCHES "^([0-9]+) ([^ ]+) ([^ ]+)$")
+      message(FATAL_ERROR "SWEEP_FAILURE: a baseline row is malformed")
+    endif()
+    set(TWX_KEYED_ROW_INDEX "${CMAKE_MATCH_1}")
+    set(TWX_KEYED_ROW_CLASS "${CMAKE_MATCH_2}")
+    set(TWX_KEYED_ROW_FAULT "${CMAKE_MATCH_3}")
+    if(TWX_KEYED_ROW_INDEX LESS 1 OR
+       TWX_KEYED_ROW_INDEX GREATER TWX_KEYED_PROGRAM_COUNT)
+      message(FATAL_ERROR
+        "SWEEP_FAILURE: a baseline row index is outside the program count")
+    endif()
+    list(FIND TWX_KEYED_SEEN_INDICES "${TWX_KEYED_ROW_INDEX}"
+      TWX_KEYED_SEEN_AT)
+    if(NOT TWX_KEYED_SEEN_AT EQUAL -1)
+      message(FATAL_ERROR
+        "SWEEP_FAILURE: the keyed baseline has a duplicate index")
+    endif()
+    list(APPEND TWX_KEYED_SEEN_INDICES "${TWX_KEYED_ROW_INDEX}")
+    if(TWX_KEYED_ROW_INDEX STREQUAL "${INDEX}")
+      set(TWX_KEYED_FOUND TRUE)
+      set(TWX_KEYED_BASELINE_CLASS "${TWX_KEYED_ROW_CLASS}")
+      set(TWX_KEYED_BASELINE_FAULT "${TWX_KEYED_ROW_FAULT}")
+    endif()
+  endforeach()
+  if(NOT TWX_KEYED_FOUND)
+    # The absent-key failure names only the integer index; no title, path or
+    # digest may appear here.
+    message(FATAL_ERROR
+      "SWEEP_EXPECTED_ABSENT: no baseline row for index ${INDEX}")
+  endif()
+  twx_sweep_class_rank("${TWX_KEYED_CLASS}" TWX_KEYED_ACTUAL_RANK)
+  twx_sweep_class_rank("${TWX_KEYED_BASELINE_CLASS}" TWX_KEYED_EXPECTED_RANK)
+  if(TWX_KEYED_ACTUAL_RANK LESS 0 OR TWX_KEYED_EXPECTED_RANK LESS 0)
+    message(FATAL_ERROR "SWEEP_FAILURE: harness_failure:invalid_receipt")
+  endif()
+  if(TWX_KEYED_ACTUAL_RANK LESS TWX_KEYED_EXPECTED_RANK)
+    message(FATAL_ERROR
+      "SWEEP_RATCHET_DROP: index=${INDEX} class=${TWX_KEYED_CLASS} expected_class=${TWX_KEYED_BASELINE_CLASS} fault=${TWX_KEYED_FAULT} expected_fault=${TWX_KEYED_BASELINE_FAULT}")
+  elseif(TWX_KEYED_ACTUAL_RANK GREATER TWX_KEYED_EXPECTED_RANK)
+    # A rise necessarily changes the stop reason, so the fault token is not
+    # compared: the rank comparison is the no-lost-pass gate.
+    message(STATUS
+      "SWEEP_RATCHET_RISE: index=${INDEX} class=${TWX_KEYED_CLASS} expected_class=${TWX_KEYED_BASELINE_CLASS} fault=${TWX_KEYED_FAULT} expected_fault=${TWX_KEYED_BASELINE_FAULT}")
+  elseif(NOT TWX_KEYED_CLASS STREQUAL TWX_KEYED_BASELINE_CLASS OR
+         NOT TWX_KEYED_FAULT STREQUAL TWX_KEYED_BASELINE_FAULT)
+    message(FATAL_ERROR
+      "SWEEP_EXPECTED_MISMATCH: index=${INDEX} class=${TWX_KEYED_CLASS} expected_class=${TWX_KEYED_BASELINE_CLASS} fault=${TWX_KEYED_FAULT} expected_fault=${TWX_KEYED_BASELINE_FAULT}")
   endif()
 endfunction()
 
@@ -643,6 +929,158 @@ if(DEFINED TWX_SWEEP_CONTROL AND TWX_SWEEP_CONTROL STREQUAL "rise")
   return()
 endif()
 
+# The planted_rows child writes one receipt for the named guest:class entry.
+# The receipt carries the entry's source-derived class as the actual value and
+# the next rank up as the expected value, so the frozen row mutated one rank up
+# must fail the strict comparison as a drop or an equal-rank mismatch. The
+# parent runs one child per entry and requires every one to fail.
+if(DEFINED TWX_SWEEP_CONTROL AND TWX_SWEEP_CONTROL STREQUAL "planted_rows")
+  if(NOT DEFINED TWX_SWEEP_PLANTED_ROW OR
+     "${TWX_SWEEP_PLANTED_ROW}" STREQUAL "" OR
+     NOT TWX_SWEEP_PLANTED_ROW MATCHES "^[a-z0-9-]+:[a-z-]+$")
+    message(FATAL_ERROR
+      "SWEEP_FAILURE: the planted_rows control needs a guest:class entry")
+  endif()
+  string(REPLACE ":" ";" TWX_SWEEP_PLANTED_PARTS "${TWX_SWEEP_PLANTED_ROW}")
+  list(GET TWX_SWEEP_PLANTED_PARTS 0 TWX_SWEEP_PLANTED_GUEST)
+  list(GET TWX_SWEEP_PLANTED_PARTS 1 TWX_SWEEP_PLANTED_CLASS)
+  twx_sweep_class_rank("${TWX_SWEEP_PLANTED_CLASS}" TWX_SWEEP_PLANTED_RANK)
+  math(EXPR TWX_SWEEP_PLANTED_UP "${TWX_SWEEP_PLANTED_RANK} + 1")
+  list(LENGTH TWX_SWEEP_CLASS_RANKS TWX_SWEEP_PLANTED_RANK_COUNT)
+  if(TWX_SWEEP_PLANTED_RANK LESS 0 OR
+     NOT TWX_SWEEP_PLANTED_UP LESS TWX_SWEEP_PLANTED_RANK_COUNT)
+    message(FATAL_ERROR
+      "SWEEP_FAILURE: the planted_rows class has no higher rank to plant")
+  endif()
+  list(GET TWX_SWEEP_CLASS_RANKS ${TWX_SWEEP_PLANTED_UP}
+    TWX_SWEEP_PLANTED_EXPECTED_CLASS)
+  file(MAKE_DIRECTORY "${TWX_SWEEP_WORK}")
+  set(TWX_SWEEP_SYNTHETIC "${TWX_SWEEP_WORK}/planted_rows.receipt")
+  file(WRITE "${TWX_SWEEP_SYNTHETIC}"
+    "SWEEP_EVIDENCE: class=${TWX_SWEEP_PLANTED_CLASS} fault=call_cap expected=present expected_class=${TWX_SWEEP_PLANTED_EXPECTED_CLASS} expected_fault=call_cap\n")
+  twx_sweep_check_expected("${TWX_SWEEP_SYNTHETIC}")
+  message(FATAL_ERROR
+    "SWEEP_FAILURE: the planted row did not fail as required")
+endif()
+
+# The no_row child writes a receipt for a roster guest whose frozen row is
+# absent. Authored strict mode must fail it with SWEEP_EXPECTED_ABSENT.
+if(DEFINED TWX_SWEEP_CONTROL AND TWX_SWEEP_CONTROL STREQUAL "no_row")
+  file(MAKE_DIRECTORY "${TWX_SWEEP_WORK}")
+  set(TWX_SWEEP_SYNTHETIC "${TWX_SWEEP_WORK}/no_row.receipt")
+  file(WRITE "${TWX_SWEEP_SYNTHETIC}"
+    "SWEEP_EVIDENCE: class=non-uniform fault=call_cap expected=none expected_class=none expected_fault=none\n")
+  twx_sweep_check_expected("${TWX_SWEEP_SYNTHETIC}")
+  message(FATAL_ERROR
+    "SWEEP_FAILURE: the no-row receipt did not fail as required")
+endif()
+
+# The keyed controls write a synthetic receipt and a synthetic keyed baseline
+# under the work root and assert the keyed verdict. They need no private content
+# and no driver: keyed_pass passes at equal rank, keyed_drop fails as a rank
+# drop, keyed_rise passes as a rank rise, and keyed_absent fails because the
+# baseline has no row for the receipt's index.
+if(DEFINED TWX_SWEEP_CONTROL AND
+   TWX_SWEEP_CONTROL MATCHES "^(keyed_pass|keyed_drop|keyed_rise|keyed_absent)$")
+  file(MAKE_DIRECTORY "${TWX_SWEEP_WORK}")
+  set(TWX_KEYED_RECEIPT "${TWX_SWEEP_WORK}/keyed.receipt")
+  set(TWX_KEYED_BASELINE "${TWX_SWEEP_WORK}/keyed.baseline")
+  if(TWX_SWEEP_CONTROL STREQUAL "keyed_drop")
+    # The receipt's rank is below the baseline's rank.
+    twx_sweep_write_synthetic_receipt("${TWX_KEYED_RECEIPT}" video call_cap)
+    twx_sweep_write_baseline("${TWX_KEYED_BASELINE}" 1 "1 playable call_cap")
+  elseif(TWX_SWEEP_CONTROL STREQUAL "keyed_rise")
+    # The receipt's rank is above the baseline's rank.
+    twx_sweep_write_synthetic_receipt("${TWX_KEYED_RECEIPT}" playable call_cap)
+    twx_sweep_write_baseline("${TWX_KEYED_BASELINE}" 1 "1 video call_cap")
+  elseif(TWX_SWEEP_CONTROL STREQUAL "keyed_absent")
+    # The baseline has a row for index 2 but none for the receipt's index 1.
+    twx_sweep_write_synthetic_receipt("${TWX_KEYED_RECEIPT}" video call_cap)
+    twx_sweep_write_baseline("${TWX_KEYED_BASELINE}" 2 "2 video call_cap")
+  else()
+    twx_sweep_write_synthetic_receipt("${TWX_KEYED_RECEIPT}" video call_cap)
+    twx_sweep_write_baseline("${TWX_KEYED_BASELINE}" 1 "1 video call_cap")
+  endif()
+  if(TWX_SWEEP_CONTROL STREQUAL "keyed_absent")
+    set(TWX_KEYED_TOTAL 2)
+  else()
+    set(TWX_KEYED_TOTAL 1)
+  endif()
+  set(TWX_SWEEP_BASELINE "${TWX_KEYED_BASELINE}")
+  twx_sweep_check_keyed("${TWX_KEYED_TOTAL}" "1" "${TWX_KEYED_RECEIPT}")
+  if(TWX_SWEEP_CONTROL STREQUAL "keyed_pass")
+    message(STATUS "SWEEP_KEYED_PASS")
+    return()
+  elseif(TWX_SWEEP_CONTROL STREQUAL "keyed_rise")
+    return()
+  endif()
+  message(FATAL_ERROR
+    "SWEEP_FAILURE: the keyed control did not fail as required")
+endif()
+
+# The baseline_emit control writes two synthetic receipts, emits a keyed
+# baseline from them through the same writer the run uses, reads it back and
+# requires exactly two well-formed lines with no path separator and no 64-hex
+# digest. It proves the emitter carries counts and classes only.
+if(DEFINED TWX_SWEEP_CONTROL AND TWX_SWEEP_CONTROL STREQUAL "baseline_emit")
+  file(MAKE_DIRECTORY "${TWX_SWEEP_WORK}")
+  set(TWX_EMIT_ONE "${TWX_SWEEP_WORK}/emit-one.receipt")
+  set(TWX_EMIT_TWO "${TWX_SWEEP_WORK}/emit-two.receipt")
+  twx_sweep_write_synthetic_receipt("${TWX_EMIT_ONE}" video call_cap)
+  twx_sweep_write_synthetic_receipt("${TWX_EMIT_TWO}" non-uniform call_cap)
+  twx_sweep_read_receipt("${TWX_EMIT_ONE}" TWX_EMIT_V1 TWX_EMIT_C1
+    TWX_EMIT_F1 TWX_EMIT_E1 TWX_EMIT_EC1 TWX_EMIT_EF1)
+  twx_sweep_read_receipt("${TWX_EMIT_TWO}" TWX_EMIT_V2 TWX_EMIT_C2
+    TWX_EMIT_F2 TWX_EMIT_E2 TWX_EMIT_EC2 TWX_EMIT_EF2)
+  if(NOT TWX_EMIT_V1 OR NOT TWX_EMIT_V2)
+    message(FATAL_ERROR "SWEEP_FAILURE: a synthetic emit receipt is invalid")
+  endif()
+  set(TWX_EMIT_BASELINE "${TWX_SWEEP_WORK}/emit.baseline")
+  twx_sweep_write_baseline("${TWX_EMIT_BASELINE}" 2
+    "1 ${TWX_EMIT_C1} ${TWX_EMIT_F1}" "2 ${TWX_EMIT_C2} ${TWX_EMIT_F2}")
+  file(STRINGS "${TWX_EMIT_BASELINE}" TWX_EMIT_ROWS)
+  list(LENGTH TWX_EMIT_ROWS TWX_EMIT_ROW_COUNT)
+  if(NOT TWX_EMIT_ROW_COUNT EQUAL 3)
+    message(FATAL_ERROR
+      "SWEEP_FAILURE: the emitted baseline does not have a header and two rows")
+  endif()
+  list(GET TWX_EMIT_ROWS 0 TWX_EMIT_HEADER)
+  if(NOT TWX_EMIT_HEADER STREQUAL "# programs=2")
+    message(FATAL_ERROR
+      "SWEEP_FAILURE: the emitted baseline header does not record the program count")
+  endif()
+  foreach(TWX_EMIT_ROW IN LISTS TWX_EMIT_ROWS)
+    if(TWX_EMIT_ROW MATCHES "^# programs=")
+      continue()
+    endif()
+    if(NOT TWX_EMIT_ROW MATCHES
+       "^[0-9]+ (refused(:[a-z_]+)?|admitted|video|non-uniform|audio|responds|playable) [a-z0-9_:.-]+$")
+      message(FATAL_ERROR
+        "SWEEP_FAILURE: an emitted baseline row is malformed")
+    endif()
+  endforeach()
+  file(READ "${TWX_EMIT_BASELINE}" TWX_EMIT_TEXT)
+  string(FIND "${TWX_EMIT_TEXT}" "/" TWX_EMIT_SLASH)
+  string(FIND "${TWX_EMIT_TEXT}" "\\" TWX_EMIT_BACKSLASH)
+  if(NOT TWX_EMIT_SLASH EQUAL -1 OR NOT TWX_EMIT_BACKSLASH EQUAL -1)
+    message(FATAL_ERROR
+      "SWEEP_FAILURE: the emitted baseline carries a path separator")
+  endif()
+  if(TWX_EMIT_TEXT MATCHES "${TWX_SWEEP_HEX64}")
+    message(FATAL_ERROR
+      "SWEEP_FAILURE: the emitted baseline carries a 64-hex digest")
+  endif()
+  message(STATUS "SWEEP_BASELINE_EMIT_PASS")
+  return()
+endif()
+
+# The keyed_roundtrip child runs the authored fixtures, emits a keyed baseline
+# from the real receipts and re-runs the keyed comparison against it. The run
+# below writes the baseline; the re-check sits after the run loop.
+if(DEFINED TWX_SWEEP_CONTROL AND TWX_SWEEP_CONTROL STREQUAL "keyed_roundtrip")
+  set(TWX_SWEEP_EMIT_BASELINE "${TWX_SWEEP_WORK}/roundtrip.baseline")
+endif()
+
 # --- enumerate programs -----------------------------------------------------
 # Regular non-symlink files only; manifests, receipts and dotfiles are not
 # programs.
@@ -667,6 +1105,7 @@ endif()
 
 # --- run one child per program ----------------------------------------------
 set(TWX_SWEEP_RAN 0)
+set(TWX_SWEEP_PRESENT_ROWS 0)
 set(TWX_SWEEP_FAILED FALSE)
 set(TWX_SWEEP_MISSING_RECEIPT FALSE)
 set(TWX_SWEEP_FAILURE_TOKEN "")
@@ -746,8 +1185,18 @@ foreach(TWX_SWEEP_IMAGE IN LISTS TWX_SWEEP_IMAGES)
       set(TWX_SWEEP_FAILED TRUE)
     else()
       twx_sweep_check_expected("${TWX_SWEEP_RECEIPT}")
+      # A supplied keyed baseline turns the run into a per-index ratchet: the
+      # receipt's class rank must not drop below its baseline row.
+      if(DEFINED TWX_SWEEP_BASELINE AND
+         NOT "${TWX_SWEEP_BASELINE}" STREQUAL "")
+        twx_sweep_check_keyed("${TWX_SWEEP_TOTAL}" "${TWX_SWEEP_INDEX}"
+          "${TWX_SWEEP_RECEIPT}")
+      endif()
       set(TWX_SWEEP_ROW_FAULT "${TWX_SWEEP_FAULT}")
       math(EXPR TWX_SWEEP_RAN "${TWX_SWEEP_RAN} + 1")
+      if(TWX_SWEEP_RECEIPT_EXPECTED STREQUAL "present")
+        math(EXPR TWX_SWEEP_PRESENT_ROWS "${TWX_SWEEP_PRESENT_ROWS} + 1")
+      endif()
       set(TWX_SWEEP_RUNG_VALUE "${TWX_SWEEP_CLASS}")
       if(TWX_SWEEP_RUNG_VALUE MATCHES "^refused")
         set(TWX_SWEEP_RUNG_VALUE "refused")
@@ -755,6 +1204,11 @@ foreach(TWX_SWEEP_IMAGE IN LISTS TWX_SWEEP_IMAGES)
       string(REPLACE "-" "_" TWX_SWEEP_RUNG_KEY "${TWX_SWEEP_RUNG_VALUE}")
       math(EXPR TWX_SWEEP_RUNG_${TWX_SWEEP_RUNG_KEY}
         "${TWX_SWEEP_RUNG_${TWX_SWEEP_RUNG_KEY}} + 1")
+      if(DEFINED TWX_SWEEP_EMIT_BASELINE AND
+         NOT "${TWX_SWEEP_EMIT_BASELINE}" STREQUAL "")
+        list(APPEND TWX_SWEEP_BASELINE_ROWS
+          "${TWX_SWEEP_INDEX} ${TWX_SWEEP_CLASS} ${TWX_SWEEP_FAULT}")
+      endif()
     endif()
   endif()
 
@@ -778,6 +1232,51 @@ foreach(TWX_SWEEP_IMAGE IN LISTS TWX_SWEEP_IMAGES)
     endif()
   endif()
 endforeach()
+
+# --- keyed baseline emit ----------------------------------------------------
+# After a run, TWX_SWEEP_EMIT_BASELINE writes a "# programs=<N>" header and one
+# keyed line per program in the form "<index> <class> <fault>". The writer
+# refuses a class or fault that is not a fixed sweep token, so the table
+# carries no title, path, digest or receipt text. The index is the sorted
+# enumeration order, so the private directory must be unchanged between the
+# capture and the re-run; the recorded program count makes a shifted directory
+# visible on the next comparison.
+if(DEFINED TWX_SWEEP_EMIT_BASELINE AND
+   NOT "${TWX_SWEEP_EMIT_BASELINE}" STREQUAL "")
+  get_filename_component(TWX_SWEEP_EMIT_BASELINE
+    "${TWX_SWEEP_EMIT_BASELINE}" ABSOLUTE)
+  list(LENGTH TWX_SWEEP_BASELINE_ROWS TWX_SWEEP_EMITTED_COUNT)
+  if(TWX_SWEEP_EMITTED_COUNT LESS 1)
+    message(FATAL_ERROR "SWEEP_FAILURE: the emitted baseline has no rows")
+  endif()
+  twx_sweep_write_baseline("${TWX_SWEEP_EMIT_BASELINE}"
+    "${TWX_SWEEP_TOTAL}" ${TWX_SWEEP_BASELINE_ROWS})
+  message(STATUS
+    "SWEEP_BASELINE_EMITTED: programs=${TWX_SWEEP_EMITTED_COUNT}")
+endif()
+
+# The keyed_roundtrip control re-runs the keyed comparison against the baseline
+# it just emitted from the authored fixtures. Every receipt must pass at equal
+# rank (or rise); a drop fails the control.
+if(DEFINED TWX_SWEEP_CONTROL AND TWX_SWEEP_CONTROL STREQUAL "keyed_roundtrip")
+  if(TWX_SWEEP_FAILED)
+    # A harness failure in the roundtrip run must fail the control rather than
+    # let a partial baseline look like a pass.
+    message(FATAL_ERROR
+      "SWEEP_FAILURE: the keyed roundtrip run had a harness failure")
+  endif()
+  set(TWX_SWEEP_BASELINE "${TWX_SWEEP_EMIT_BASELINE}")
+  foreach(TWX_ROUNDTRIP_INDEX RANGE 1 ${TWX_SWEEP_TOTAL})
+    set(TWX_ROUNDTRIP_RECEIPT
+      "${TWX_SWEEP_WORK}/programs/${TWX_ROUNDTRIP_INDEX}/receipt.txt")
+    if(EXISTS "${TWX_ROUNDTRIP_RECEIPT}")
+      twx_sweep_check_keyed("${TWX_SWEEP_TOTAL}"
+        "${TWX_ROUNDTRIP_INDEX}" "${TWX_ROUNDTRIP_RECEIPT}")
+    endif()
+  endforeach()
+  message(STATUS "SWEEP_KEYED_ROUNDTRIP_PASS")
+  return()
+endif()
 
 # --- counts-only report -----------------------------------------------------
 set(TWX_SWEEP_REPORT_TEXT
@@ -853,6 +1352,19 @@ if(TWX_SWEEP_FAILED)
     message(FATAL_ERROR "SWEEP_FAILURE: harness_failure:nonzero_exit")
   else()
     message(FATAL_ERROR "SWEEP_FAILURE: harness_failure:invalid_receipt")
+  endif()
+endif()
+
+# Authored strict mode requires every fixture to match a frozen row. A receipt
+# with expected=present is the matched row; the count must equal the fixture
+# count exactly, so one missing row cannot hide behind the others. This runs
+# after the harness-failure block so an intentional control failure (timeout,
+# missing receipt) still reports its own fixed token first.
+if(TWX_SWEEP_MODE STREQUAL "authored" AND
+   TWX_SWEEP_EXPECTED STREQUAL "strict")
+  if(NOT TWX_SWEEP_PRESENT_ROWS EQUAL TWX_SWEEP_TOTAL)
+    message(FATAL_ERROR
+      "SWEEP_EXPECTED_ABSENT: matched rows ${TWX_SWEEP_PRESENT_ROWS} do not equal the fixture count ${TWX_SWEEP_TOTAL}")
   endif()
 endif()
 

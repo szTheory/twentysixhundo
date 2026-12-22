@@ -13,6 +13,10 @@
  *     seeded 0xFF by start_session and a legacy restore;
  *   - TIA reads decode A0-A3 and return (driven & mask) | (latch & ~mask);
  *   - RIOT reads decode A0-A2 with no fallback.
+ * This unit lane is the per-address authority for the exact values and for the
+ * write-latch and RMW order. The eight 4 KiB openbus guests in
+ * tests/fixtures/diagnostic_recipe.c are the sweep-class observations. The two
+ * levels are complementary and neither replaces the other.
  * Local test use follows project authorship; redistribution is reserved. The
  * exact recipe-source SHA-256 is printed in the TAP header. */
 
@@ -22,7 +26,8 @@ typedef enum open_bus_mode {
     OPEN_BUS_CONSTANT_FALLBACK,
     OPEN_BUS_WRONG_SEED,
     OPEN_BUS_WRONG_LEGACY_SEED,
-    OPEN_BUS_WRONG_SPLIT
+    OPEN_BUS_WRONG_SPLIT,
+    OPEN_BUS_LAST_OPERAND
 } open_bus_mode;
 
 static void image_begin(uint8_t image[ROM_SIZE], uint16_t entry)
@@ -474,7 +479,8 @@ static bool test_cartridge_board_invariant(open_bus_mode mode)
 /* Task 3: a page-cross dummy read returns the latch value from the last
  * operand fetch (the high byte $03), not the low operand ($FE). The RMW read
  * returns the latch (the operand $02), then the old write ($02) and the new
- * write ($03) appear in that order. */
+ * write ($03) appear in that order. Phase 54 LADDER-04: --last-operand plants
+ * the wrong model (the low operand $FE), so the dummy lane must fail closed. */
 static bool test_dummy_and_rmw_order(open_bus_mode mode)
 {
     static const uint8_t code[] = {
@@ -490,6 +496,8 @@ static bool test_dummy_and_rmw_order(open_bus_mode mode)
     size_t index;
     bool saw_dummy = false;
     bool saw_rmw = false;
+    const uint8_t expected_dummy =
+        mode == OPEN_BUS_LAST_OPERAND ? 0xfeu : 0x03u;
     bool ok;
 
     (void)mode;
@@ -511,7 +519,7 @@ static bool test_dummy_and_rmw_order(open_bus_mode mode)
             break;
         }
         if (!record.write && record.address == 0x0300u &&
-            record.value == 0x03u) {
+            record.value == expected_dummy) {
             saw_dummy = true;
         }
         if (!record.write && record.address == 0x0002u &&
@@ -608,6 +616,76 @@ static bool test_split_call_equality(open_bus_mode mode)
     return ok;
 }
 
+/* Task 3: the read-register masks are (driven & mask) | (latch & ~mask). CXM0P
+ * drives D7/D6, so $30 and $70 return the driven bits over their masked
+ * operand residue. A write-value model returns $30 and $70 unmasked and must
+ * fail. */
+static bool test_read_register_masks(open_bus_mode mode)
+{
+    uint8_t image[ROM_SIZE];
+    twx_machine *machine = NULL;
+    uint8_t read_30;
+    uint8_t read_70;
+    bool ok;
+
+    (void)mode;
+    image_begin(image, 0xf000u);
+    ok = machine_begin(&machine, image);
+    if (!ok) {
+        twx_machine_destroy(machine);
+        return false;
+    }
+    machine->tia_collisions = (uint16_t)((1u << 5u) | (1u << 1u));
+    twx_bus_write(machine, 0x0180u, 0x30u);
+    read_30 = twx_bus_read(machine, 0x0030u);
+    twx_bus_write(machine, 0x0180u, 0x70u);
+    read_70 = twx_bus_read(machine, 0x0070u);
+    ok = read_30 == (uint8_t)(0xc0u | (0x30u & 0x3fu)) &&
+         read_70 == (uint8_t)(0xc0u | (0x70u & 0x3fu)) &&
+         read_30 != 0x30u && read_70 != 0x70u;
+    twx_machine_destroy(machine);
+    return ok;
+}
+
+/* Task 3: the cartridge-to-TIA-to-RIOT chain. A page-cross indexed read whose
+ * discarded dummy address is the cartridge byte at $FF3C drives the latch, so
+ * the following INPT4 read at $003C takes that byte's low seven bits with
+ * INPT4's driven D7. A same-address dummy leaves the operand $3C in the latch
+ * and is rejected as vacuous. The known timer proves the RIOT register, not the
+ * latch, drove the final read. */
+static bool test_cartridge_chain_latch(open_bus_mode mode)
+{
+    uint8_t image[ROM_SIZE];
+    twx_machine *machine = NULL;
+    uint8_t cartridge;
+    uint8_t chained;
+    uint8_t vacuous;
+    uint8_t riot;
+    bool ok;
+
+    (void)mode;
+    image_begin(image, 0xf000u);
+    /* A 4 KiB board maps $FF3C to image offset $F3C. */
+    image[0xf3cu] = 0x5au;
+    ok = machine_begin(&machine, image);
+    if (!ok) {
+        twx_machine_destroy(machine);
+        return false;
+    }
+    cartridge = twx_bus_read(machine, 0xff3cu);
+    chained = twx_bus_read(machine, 0x003cu);
+    ok = ok && cartridge == 0x5au &&
+         chained == (uint8_t)(0x80u | (0x5au & 0x7fu));
+    twx_bus_write(machine, 0x0180u, 0x3cu);
+    vacuous = twx_bus_read(machine, 0x003cu);
+    ok = ok && vacuous == (uint8_t)(0x80u | 0x3cu) && vacuous != chained;
+    twx_riot_write(machine, 0x0294u, 0x42u);
+    riot = twx_bus_read(machine, 0x0284u);
+    ok = ok && riot == 0x42u && riot != chained;
+    twx_machine_destroy(machine);
+    return ok;
+}
+
 typedef bool (*open_bus_case_fn)(open_bus_mode mode);
 
 typedef struct open_bus_case {
@@ -629,7 +707,9 @@ static const open_bus_case cases[] = {
     {"cartridge_2k_a11_mirror", test_cartridge_2k_a11_mirror},
     {"cartridge_board_invariant", test_cartridge_board_invariant},
     {"dummy_and_rmw_order", test_dummy_and_rmw_order},
-    {"split_call_equality", test_split_call_equality}
+    {"split_call_equality", test_split_call_equality},
+    {"read_register_masks", test_read_register_masks},
+    {"cartridge_chain_latch", test_cartridge_chain_latch}
 };
 
 static const size_t case_count = sizeof(cases) / sizeof(cases[0]);
@@ -673,10 +753,15 @@ int main(int argc, char **argv)
             mode = OPEN_BUS_WRONG_SPLIT;
             start = 13u;
             end = 14u;
+        } else if (strcmp(argv[1], "--last-operand") == 0) {
+            mode = OPEN_BUS_LAST_OPERAND;
+            start = 12u;
+            end = 13u;
         } else {
             (void)fprintf(stderr,
                           "usage: %s [--wrong-expectation|--constant-fallback|"
-                          "--wrong-seed|--wrong-legacy-seed|--wrong-split]\n",
+                          "--wrong-seed|--wrong-legacy-seed|--wrong-split|"
+                          "--last-operand]\n",
                           argv[0]);
             return 2;
         }

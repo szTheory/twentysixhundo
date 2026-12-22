@@ -12,6 +12,10 @@ option(TWX_ENABLE_PC_TRACE
   "Build the core PC ring bus trace into the production library"
   OFF
 )
+option(TWX_ENABLE_IO_COUNTERS
+  "Build the opt-in unmodelled-I/O counter into the test cores"
+  OFF
+)
 option(TWX_BUILD_TITLE_REPLAY_HARNESS
   "Build the out-of-band private title replay harness"
   OFF
@@ -83,6 +87,10 @@ if(BUILD_TESTING)
     ${CMAKE_CURRENT_SOURCE_DIR}/src
   )
   target_compile_definitions(twx_test_core PRIVATE TWX_TEST_TRACE=1)
+  if(TWX_ENABLE_IO_COUNTERS)
+    target_compile_definitions(twx_test_core PRIVATE
+      TWX_ENABLE_IO_COUNTERS=1)
+  endif()
   if(TWX_ENABLE_SANITIZERS)
     target_compile_options(twx_test_core PRIVATE
       ${TWX_SANITIZER_COMPILE_OPTIONS})
@@ -102,6 +110,10 @@ if(BUILD_TESTING)
     ${CMAKE_CURRENT_SOURCE_DIR}/src
   )
   target_compile_definitions(twx_title_core PRIVATE TWX_ENABLE_PC_TRACE=1)
+  if(TWX_ENABLE_IO_COUNTERS)
+    target_compile_definitions(twx_title_core PRIVATE
+      TWX_ENABLE_IO_COUNTERS=1)
+  endif()
   if(TWX_ENABLE_SANITIZERS)
     target_compile_options(twx_title_core PRIVATE
       ${TWX_SANITIZER_COMPILE_OPTIONS})
@@ -131,6 +143,51 @@ if(BUILD_TESTING)
       C_EXTENSIONS NO
     )
   endif()
+
+  # Phase 54 INST-01: the counter-positive core always defines
+  # TWX_ENABLE_IO_COUNTERS, independent of the product option. The positive
+  # lane links this archive so its counting assertions hold under both
+  # -DTWX_ENABLE_IO_COUNTERS=ON and OFF; the option still selects the counters
+  # in the shared test cores, but the required lane no longer depends on it.
+  add_library(twx_counter_on_core STATIC ${TWX_CORE_SOURCES})
+  target_include_directories(twx_counter_on_core PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+  )
+  target_compile_definitions(twx_counter_on_core PRIVATE
+    TWX_TEST_TRACE=1
+    TWX_ENABLE_IO_COUNTERS=1
+  )
+  if(TWX_ENABLE_SANITIZERS)
+    target_compile_options(twx_counter_on_core PRIVATE
+      ${TWX_SANITIZER_COMPILE_OPTIONS})
+  endif()
+  set_target_properties(twx_counter_on_core PROPERTIES
+    C_STANDARD 17
+    C_STANDARD_REQUIRED YES
+    C_EXTENSIONS NO
+  )
+
+  # Phase 54 INST-01: the option-off counter core. It mirrors the test core's
+  # TWX_TEST_TRACE so the counter query resolves, but never defines
+  # TWX_ENABLE_IO_COUNTERS, so the option-off lane proves the counters report
+  # zero. It follows the twx_determinism_core second-archive pattern and stays
+  # platform independent because the lane runs on both hosts.
+  add_library(twx_counter_off_core STATIC ${TWX_CORE_SOURCES})
+  target_include_directories(twx_counter_off_core PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+  )
+  target_compile_definitions(twx_counter_off_core PRIVATE TWX_TEST_TRACE=1)
+  if(TWX_ENABLE_SANITIZERS)
+    target_compile_options(twx_counter_off_core PRIVATE
+      ${TWX_SANITIZER_COMPILE_OPTIONS})
+  endif()
+  set_target_properties(twx_counter_off_core PROPERTIES
+    C_STANDARD 17
+    C_STANDARD_REQUIRED YES
+    C_EXTENSIONS NO
+  )
 
   add_executable(diagnostic_recipe tests/fixtures/diagnostic_recipe.c)
   set_target_properties(diagnostic_recipe PROPERTIES

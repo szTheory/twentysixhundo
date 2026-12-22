@@ -15,7 +15,7 @@
 #include <string.h>
 
 #ifndef TWX_LIBRETRO_VERSION
-#define TWX_LIBRETRO_VERSION "0.10.0"
+#define TWX_LIBRETRO_VERSION "0.11.0"
 #endif
 
 /* The one non-static definition. */

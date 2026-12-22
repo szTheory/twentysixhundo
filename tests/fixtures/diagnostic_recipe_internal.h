@@ -95,4 +95,68 @@ size_t twx_fixture_build_input_probe(uint8_t *destination, size_t capacity);
  * twx_fixture_build_frame_probe. */
 size_t twx_fixture_build_latency_probe(uint8_t *destination, size_t capacity);
 
+/* Writes the authored 4 KiB "openbus-frame" guest and returns 4096 on success.
+ * The guest is the frame-probe playfield setup followed by a frame kernel that
+ * performs one unmodeled TIA read through the guest bus (`LDA $0E` returns the
+ * operand-fetch latch), records it at RIOT RAM $80, and then runs the same
+ * three-line VSYNC / VBLANK / 192-line visible / overscan schedule as
+ * frame-probe. The COLUPF $3E / COLUBK $00 / PF0 $10 playfield publishes at
+ * least two distinct codes, so the neutral pass is non-uniform and the loop
+ * reaches the call cap. Same refusal contract as twx_fixture_build_frame_probe;
+ * no assembler or emulator output contributes to the image. */
+size_t twx_fixture_build_openbus_frame(uint8_t *destination, size_t capacity);
+
+/* Writes the authored 4 KiB "openbus-input" guest and returns 4096 on success.
+ * The guest disables input latching, configures the console switches as inputs,
+ * re-samples SWCHA $0280 and INPT4 $000C once per frame, advances a frame
+ * counter and paints the fixed frame-probe playfield. The fixed picture keeps
+ * the distinct-code and non-background counters independent of the sampled
+ * value, so the neutral pass is non-uniform and the loop reaches the call cap.
+ * Same refusal contract as twx_fixture_build_frame_probe. */
+size_t twx_fixture_build_openbus_input(uint8_t *destination, size_t capacity);
+
+/* Writes the authored 4 KiB "openbus-rmw-frame" guest and returns 4096 on
+ * success. The guest runs a VSYNC frame loop whose body performs `INC $80`, a
+ * read-modify-write on a bus-visible RIOT RAM location, and paints the
+ * frame-probe playfield. The write-latch and RMW order are asserted in the
+ * open-bus unit lane, not from this snapshot. Same refusal contract as
+ * twx_fixture_build_frame_probe. */
+size_t twx_fixture_build_openbus_rmw_frame(uint8_t *destination,
+                                           size_t capacity);
+
+/* Writes the authored 4 KiB "openbus-audio" guest and returns 4096 on success.
+ * The guest prepends audible AUDC0/AUDF0/AUDV0 writes and one unmodeled TIA
+ * read to the frame-probe playfield frame, so the neutral pass reaches the audio
+ * rung at the call cap. Same refusal contract as
+ * twx_fixture_build_frame_probe. */
+size_t twx_fixture_build_openbus_audio(uint8_t *destination, size_t capacity);
+
+/* Writes the authored 4 KiB "openbus-read-mask" guest and returns 4096 on
+ * success. The guest reads $30 and $70 (never $00), stores both bytes at RIOT
+ * RAM $80/$81 and paints them over the playfield. Same refusal contract as
+ * twx_fixture_build_frame_probe. */
+size_t twx_fixture_build_openbus_read_mask(uint8_t *destination,
+                                           size_t capacity);
+
+/* Writes the authored 4 KiB "openbus-alias" guest and returns 4096 on success.
+ * The guest reads the TIA aliases $200E/$400E/$800E and the cartridge bytes
+ * $F00E/$F03C, stores them at $80..$84 and paints two of them over the
+ * playfield. Same refusal contract as twx_fixture_build_frame_probe. */
+size_t twx_fixture_build_openbus_alias(uint8_t *destination, size_t capacity);
+
+/* Writes the authored 4 KiB "openbus-riot-decode" guest and returns 4096 on
+ * success. The guest writes TIM1T $42 at $0294, reads $0284/$0286/$028C/$028E/
+ * $0294, stores them at $80..$84 and paints two of them over the playfield.
+ * Same refusal contract as twx_fixture_build_frame_probe. */
+size_t twx_fixture_build_openbus_riot_decode(uint8_t *destination,
+                                             size_t capacity);
+
+/* Writes the authored 4 KiB "openbus-cart-chain" guest and returns 4096 on
+ * success. The guest runs `LDX #$F0; LDA $FF4C,X` so the discarded page-cross
+ * dummy read is the cartridge byte at $FF3C, then reads INPT4 $000C and INTIM
+ * $0284, stores the three results at $80..$82 and paints two of them over the
+ * playfield. Same refusal contract as twx_fixture_build_frame_probe. */
+size_t twx_fixture_build_openbus_cart_chain(uint8_t *destination,
+                                            size_t capacity);
+
 #endif

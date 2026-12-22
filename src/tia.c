@@ -971,6 +971,14 @@ uint8_t twx_tia_read(twx_machine *machine, uint8_t address)
     }
     /* Only the driven bits come from the register; every undriven bit is the
      * last value the guest bus drove. The cast guards integer promotion. */
+#ifdef TWX_ENABLE_IO_COUNTERS
+    /* Phase 54 INST-01: a register with no driven bits ($0E/$0F) is the TIA
+     * no-register read fallback. Only that site is counted; a modeled read
+     * with any driven bit counts zero. */
+    if (mask == 0u) {
+        machine->tia_no_register_reads++;
+    }
+#endif
     return (uint8_t)((driven & mask) |
                      (machine->bus_latch & (uint8_t)~mask));
 }

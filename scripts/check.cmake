@@ -70,6 +70,18 @@ if(DEFINED TWX_ENABLE_SANITIZERS)
 else()
   set(TWX_ENABLE_SANITIZERS OFF)
 endif()
+# Phase 54 INST-01: the product option stays OFF, but the canonical check builds
+# its test cores counter-enabled by harness default so io_counter_positive runs
+# without a caller flag. A caller may pass ON or OFF explicitly.
+if(DEFINED TWX_ENABLE_IO_COUNTERS)
+  if(NOT "${TWX_ENABLE_IO_COUNTERS}" STREQUAL "ON" AND
+     NOT "${TWX_ENABLE_IO_COUNTERS}" STREQUAL "OFF")
+    message(FATAL_ERROR
+      "HARNESS_FAILURE: TWX_ENABLE_IO_COUNTERS must be ON or OFF")
+  endif()
+else()
+  set(TWX_ENABLE_IO_COUNTERS ON)
+endif()
 string(RANDOM LENGTH 24 ALPHABET 0123456789abcdef TWX_CHECK_TOKEN)
 set(TWX_CHECK_ROOT "${TWX_BUILD_ROOT}/check-${TWX_CHECK_TOKEN}")
 set(TWX_CORE_BUILD "${TWX_CHECK_ROOT}/core")
@@ -111,13 +123,13 @@ function(twx_assert_required_counts)
   list(LENGTH TWX_REQUIRED_HOST_TESTS TWX_COUNT_HOST)
   list(LENGTH TWX_REQUIRED_LIBRETRO_TESTS TWX_COUNT_LIBRETRO)
   if(UNIX)
-    set(TWX_COUNT_EXPECTED_CORE 225)
+    set(TWX_COUNT_EXPECTED_CORE 230)
     set(TWX_COUNT_EXPECTED_HOST 34)
   else()
-    set(TWX_COUNT_EXPECTED_CORE 219)
+    set(TWX_COUNT_EXPECTED_CORE 224)
     set(TWX_COUNT_EXPECTED_HOST 31)
   endif()
-  set(TWX_COUNT_EXPECTED_CONSUMER 102)
+  set(TWX_COUNT_EXPECTED_CONSUMER 103)
   set(TWX_COUNT_EXPECTED_LIBRETRO 114)
   foreach(TWX_COUNT_PAIR
       "core;${TWX_COUNT_CORE};${TWX_COUNT_EXPECTED_CORE}"
@@ -647,11 +659,11 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "Remote CI"
     "CMake 3.21"
     "186 required core lanes"
-    "102 installed consumer lanes"
+    "103 installed consumer lanes"
     "29 SDL3 host lanes"
     "131 installed consumer and host lanes"
-    "225 required core lanes"
-    "136 installed consumer and host lanes"
+    "230 required core lanes"
+    "137 installed consumer and host lanes"
     "34 SDL3 host lanes"
     "114 required libretro lanes"
     "## Phase 39 band-limited audio output stage matrix"
@@ -705,14 +717,14 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "SDL3_FIRST_FAULT_PASS"
     "131 core plus 82"
     "201 required core lanes"
-    "102 installed consumer lanes"
+    "103 installed consumer lanes"
     "29 SDL3 host lanes"
     "131 installed consumer and host lanes"
     "201/201 core and 131/131"
     "101 required libretro lanes"
     "101/101 libretro"
-    "225 required core lanes"
-    "136 installed consumer and host lanes"
+    "230 required core lanes"
+    "137 installed consumer and host lanes"
     "34 SDL3 host lanes"
     "114 required libretro lanes")
   twx_require_document_fields("${TWX_PROJECT_ROOT}/docs/libfuturo-extension-request.md"
@@ -1942,7 +1954,7 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
   # section can satisfy them. Every lane must be backticked there and registered
   # in one of the three fail-closed inventories: the core/consumer list, the host
   # list or the Linux-only libretro list. The section must also state the current
-  # 225/136/112 required inventory, so a stale count fails closed here.
+  # 229/136/112 required inventory, so a stale count fails closed here.
   set(TWX_PHASE42_MATRIX_LANES
     palette_doc_check
     palette_doc_drift_entry
@@ -1999,9 +2011,9 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
       "INVENTORY_MATRIX_MISSING: Phase 42 lane list has ${TWX_PHASE42_LANE_COUNT}, expected 11")
   endif()
   foreach(TWX_PHASE42_FIELD IN ITEMS
-      "225 required core lanes"
-      "136 installed consumer and host lanes"
-      "112 required libretro lanes")
+      "230 required core lanes"
+      "137 installed consumer and host lanes"
+      "114 required libretro lanes")
     string(FIND "${TWX_PHASE42_MATRIX_SECTION}" "${TWX_PHASE42_FIELD}"
       TWX_PHASE42_FIELD_POSITION)
     if(TWX_PHASE42_FIELD_POSITION EQUAL -1)
@@ -2013,7 +2025,7 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
   # Phase 43 determinism, work and pacing lanes have their own matrix section so
   # no other section can satisfy them. Every lane must be backticked there and
   # registered in exactly one of the three fail-closed inventories. The section
-  # must also state the current 225/136/112 required inventory, so a stale count
+  # must also state the current 230/137/114 required inventory, so a stale count
   # fails closed here.
   set(TWX_PHASE43_MATRIX_LANES
     determinism_lint
@@ -2082,9 +2094,9 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
       "INVENTORY_MATRIX_MISSING: Phase 43 lane list has ${TWX_PHASE43_LANE_COUNT}, expected 16")
   endif()
   foreach(TWX_PHASE43_FIELD IN ITEMS
-      "225 required core lanes"
-      "136 installed consumer and host lanes"
-      "112 required libretro lanes")
+      "230 required core lanes"
+      "137 installed consumer and host lanes"
+      "114 required libretro lanes")
     string(FIND "${TWX_PHASE43_MATRIX_SECTION}" "${TWX_PHASE43_FIELD}"
       TWX_PHASE43_FIELD_POSITION)
     if(TWX_PHASE43_FIELD_POSITION EQUAL -1)
@@ -2096,7 +2108,7 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
   # Phase 45 compatibility sweep lanes have their own matrix section so no other
   # section can satisfy them. The classifier lane must be backticked there and
   # registered in the core fail-closed inventory. The section must also state
-  # the current 225/136/112 required inventory, so a stale count fails closed
+  # the current 229/136/112 required inventory, so a stale count fails closed
   # here.
   set(TWX_PHASE45_MATRIX_LANES
     title_sweep_classifier)
@@ -2142,9 +2154,9 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
       "INVENTORY_MATRIX_MISSING: Phase 45 lane list has ${TWX_PHASE45_LANE_COUNT}, expected 1")
   endif()
   foreach(TWX_PHASE45_FIELD IN ITEMS
-      "225 required core lanes"
-      "136 installed consumer and host lanes"
-      "112 required libretro lanes"
+      "230 required core lanes"
+      "137 installed consumer and host lanes"
+      "114 required libretro lanes"
       "SWEEP_CONTROLS_PASSED"
       "SWEEP_PASSED")
     string(FIND "${TWX_PHASE45_MATRIX_SECTION}" "${TWX_PHASE45_FIELD}"
@@ -2999,6 +3011,7 @@ twx_run_timed_stage("core configure"
   -DCMAKE_BUILD_TYPE=Release
   -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
   "-DTWX_ENABLE_SANITIZERS=${TWX_ENABLE_SANITIZERS}"
+  "-DTWX_ENABLE_IO_COUNTERS=${TWX_ENABLE_IO_COUNTERS}"
   "-DTWX_DASM_ARCHIVE=${TWX_DASM_ARCHIVE}"
   "-DTWX_GAME2048_REPORT=${TWX_GAME2048_REPORT}"
   "-DTWX_SCENARIO_REPORT=${TWX_SCENARIO_REPORT}"
@@ -3121,6 +3134,8 @@ set(TWX_EXPECTED_PROBE_VARIANTS
   riot-ports riot-ports-variant riot-timer riot-timer-variant
   timed-wsync timed-wsync-variant audio audio-variant stack edge
   object-probe frame-probe audio-probe frame-stall input-probe latency-probe
+  openbus-frame openbus-input openbus-rmw-frame openbus-audio
+  openbus-read-mask openbus-alias openbus-riot-decode openbus-cart-chain
   f8-reset-any f8 f6-reset-any f6 f4-reset-any f4)
 if(NOT TWX_DISCOVERED_VARIANTS STREQUAL TWX_EXPECTED_PROBE_VARIANTS)
   message(FATAL_ERROR
@@ -3173,7 +3188,9 @@ set(TWX_EXPECTED_PROBE_FILES
   riot-timer-variant.bin timed-wsync.bin timed-wsync-variant.bin
   audio.bin audio-variant.bin stack.bin edge.bin object-probe.bin
   frame-probe.bin audio-probe.bin frame-stall.bin input-probe.bin
-  latency-probe.bin
+  latency-probe.bin openbus-frame.bin openbus-input.bin
+  openbus-rmw-frame.bin openbus-audio.bin openbus-read-mask.bin
+  openbus-alias.bin openbus-riot-decode.bin openbus-cart-chain.bin
   f8-reset-any.bin f8.bin
   f6-reset-any.bin f6.bin f4-reset-any.bin f4.bin)
 list(SORT TWX_EXPECTED_PROBE_FILES)
@@ -3208,7 +3225,8 @@ twx_run_timed_stage("dedicated title replay driver configure"
   "${CMAKE_COMMAND}" -S "${TWX_PROJECT_ROOT}" -B "${TWX_SWEEP_BUILD}"
   -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
   -DTWX_BUILD_TITLE_REPLAY_HARNESS=ON -DTWX_ENABLE_SDL3_HOST=OFF
-  "-DTWX_ENABLE_SANITIZERS=${TWX_ENABLE_SANITIZERS}")
+  "-DTWX_ENABLE_SANITIZERS=${TWX_ENABLE_SANITIZERS}"
+  "-DTWX_ENABLE_IO_COUNTERS=${TWX_ENABLE_IO_COUNTERS}")
 twx_run_timed_stage("dedicated title replay driver build"
   "${CMAKE_COMMAND}" --build "${TWX_SWEEP_BUILD}" --config Release
   --target twx_title_replay diagnostic_recipe --parallel)
@@ -3418,6 +3436,7 @@ twx_run_timed_stage("external consumer source copy"
   "${TWX_PROJECT_ROOT}/tests/consumer/f8game_play.c"
   "${TWX_PROJECT_ROOT}/tests/consumer/beacon_relay_play.c"
   "${TWX_PROJECT_ROOT}/tests/consumer/snapshot_continue.c"
+  "${TWX_PROJECT_ROOT}/tests/consumer/open_bus.c"
   "${TWX_PROJECT_ROOT}/tests/consumer/package_version.cmake"
   "${TWX_PROJECT_ROOT}/tests/consumer/game2048_play_controls.cmake"
   "${TWX_PROJECT_ROOT}/tests/consumer/game2048_controls.cmake"
@@ -3606,7 +3625,9 @@ file(GLOB_RECURSE TWX_CONSUMER_ARTIFACTS LIST_DIRECTORIES FALSE
   "${TWX_EXTERNAL_CONSUMER_BUILD}/twx_fseries_consumer${TWX_EXECUTABLE_SUFFIX}"
   "${TWX_EXTERNAL_CONSUMER_BUILD}/*/twx_fseries_consumer${TWX_EXECUTABLE_SUFFIX}"
   "${TWX_EXTERNAL_CONSUMER_BUILD}/twx_snapshot_continue${TWX_EXECUTABLE_SUFFIX}"
-  "${TWX_EXTERNAL_CONSUMER_BUILD}/*/twx_snapshot_continue${TWX_EXECUTABLE_SUFFIX}")
+  "${TWX_EXTERNAL_CONSUMER_BUILD}/*/twx_snapshot_continue${TWX_EXECUTABLE_SUFFIX}"
+  "${TWX_EXTERNAL_CONSUMER_BUILD}/twx_installed_open_bus${TWX_EXECUTABLE_SUFFIX}"
+  "${TWX_EXTERNAL_CONSUMER_BUILD}/*/twx_installed_open_bus${TWX_EXECUTABLE_SUFFIX}")
 file(GLOB_RECURSE TWX_BEACON_ROUTE_ARTIFACTS LIST_DIRECTORIES FALSE
   "${TWX_EXTERNAL_CONSUMER_BUILD}/twx_beacon_relay_play${TWX_EXECUTABLE_SUFFIX}"
   "${TWX_EXTERNAL_CONSUMER_BUILD}/*/twx_beacon_relay_play${TWX_EXECUTABLE_SUFFIX}")
@@ -3733,7 +3754,8 @@ if(EXISTS "${TWX_COMPILE_METADATA}")
       "cpu_edge.c|twx_cpu_edge_consumer"
       "object_probe.c|twx_object_probe_consumer"
       "fseries.c|twx_fseries_consumer"
-      "snapshot_continue.c|twx_snapshot_continue")
+      "snapshot_continue.c|twx_snapshot_continue"
+      "open_bus.c|twx_installed_open_bus")
   if(TWX_BUILD_HOST)
     foreach(TWX_HOST_TARGET IN LISTS TWX_HOST_TARGETS)
       list(APPEND TWX_AUDIT_TARGETS "all|${TWX_HOST_TARGET}")
@@ -3827,7 +3849,7 @@ else()
     "PACKAGE_METADATA_UNAVAILABLE: ${CMAKE_GENERATOR} did not emit required compile_commands.json")
 endif()
 
-set(TWX_LINK_TARGETS twx_installed_consumer twx_game2048_consumer twx_game2048_play twx_f8game_play twx_beacon_relay_play twx_cpu_stack_consumer twx_cpu_edge_consumer twx_object_probe_consumer twx_fseries_consumer twx_snapshot_continue)
+set(TWX_LINK_TARGETS twx_installed_consumer twx_game2048_consumer twx_game2048_play twx_f8game_play twx_beacon_relay_play twx_cpu_stack_consumer twx_cpu_edge_consumer twx_object_probe_consumer twx_fseries_consumer twx_snapshot_continue twx_installed_open_bus)
 if(TWX_BUILD_HOST)
   list(APPEND TWX_LINK_TARGETS ${TWX_HOST_TARGETS})
 endif()

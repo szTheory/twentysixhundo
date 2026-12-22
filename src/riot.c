@@ -93,6 +93,12 @@ void twx_riot_write(twx_machine *machine, uint16_t address, uint8_t value)
         load_timer(machine, value, 1024u);
         break;
     default:
+#ifdef TWX_ENABLE_IO_COUNTERS
+        /* Phase 54 INST-01: the RIOT write decode keeps the wider A0-A3 mask,
+         * so cases 8-15 ($0288-$028F and aliases) are the unmodeled write
+         * default. The RIOT RAM early return and cases 0-7 never reach here. */
+        machine->riot_unmodeled_writes++;
+#endif
         break;
     }
 }

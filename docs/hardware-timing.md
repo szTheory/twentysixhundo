@@ -591,6 +591,17 @@ Three related limits are named, not silently modeled:
 - TIA analog behavior, capacitance, per-bit timing, paddle input and seeded
   random undriven bits remain outside this model.
 
+The Phase 54 opt-in unmodelled-I/O counter is a test-only instrument, not a
+behavior change. It counts two reachable fallback sites: the TIA no-register
+read at `$E`/`$F` (a read whose driven mask is zero) as
+`tia_no_register_reads`, and the RIOT unmodeled write default at `$0288–$028F`
+and its aliases (the write decode keeps the wider A0–A3 mask) as
+`riot_unmodeled_writes`. The RIOT read path has no fallback because reads
+decode `address & 0x07` exhaustively, and the bus `default` is unreachable, so
+neither is a counter site. The counters are per-machine, compiled only into the
+test cores behind `TWX_ENABLE_IO_COUNTERS`, never serialized, and they change no
+A/V sample, snapshot byte or work-ratchet value.
+
 No board or profile gap exists: no member of the diagnosed group requires a new
 cartridge board or television profile. The read model is an evidenced fidelity
 improvement, not a board or profile gap. This record carries counts and classes

@@ -26,7 +26,7 @@ target_compile_options(twx_libretro PRIVATE -fvisibility=hidden)
 target_link_options(twx_libretro PRIVATE
   -Wl,--no-undefined
   -Wl,--exclude-libs,ALL)
-target_compile_definitions(twx_libretro PRIVATE TWX_LIBRETRO_VERSION="0.10.0")
+target_compile_definitions(twx_libretro PRIVATE TWX_LIBRETRO_VERSION="0.11.0")
 if(TWX_ENABLE_SANITIZERS)
   target_compile_options(twx_libretro PRIVATE ${TWX_SANITIZER_COMPILE_OPTIONS})
   target_link_options(twx_libretro PRIVATE ${TWX_SANITIZER_LINK_OPTIONS})
@@ -1319,7 +1319,7 @@ if(BUILD_TESTING)
             --abi $<TARGET_FILE:twx_libretro_dlopen_lifecycle>
             --license "${PROJECT_SOURCE_DIR}/LICENSE"
             --notice "${PROJECT_SOURCE_DIR}/NOTICE"
-            --version v0.10.0-preview.1)
+            --version v0.11.0-preview.1)
   set_tests_properties(libretro_packaging_contract PROPERTIES
     TIMEOUT 120
     PASS_REGULAR_EXPRESSION "LIBRETRO_PACKAGING_PASS"
@@ -1353,7 +1353,7 @@ if(BUILD_TESTING)
               --abi $<TARGET_FILE:twx_libretro_dlopen_lifecycle>
               --license "${PROJECT_SOURCE_DIR}/LICENSE"
               --notice "${PROJECT_SOURCE_DIR}/NOTICE"
-              --version v0.10.0-preview.1
+              --version v0.11.0-preview.1
               --control "${CONTROL}")
     set_tests_properties(libretro_packaging_contract_${CONTROL} PROPERTIES
       TIMEOUT 120

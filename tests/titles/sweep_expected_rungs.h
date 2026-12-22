@@ -28,6 +28,22 @@
  *                  single distinct code and the highest neutral rung is video.
  *   console        writes one COLUBK marker and polls the switches without
  *                  VSYNC, so the presentation refuses it with no VSYNC write.
+ *   openbus-frame  performs one unmodeled TIA read (`LDA $0E`) through the
+ *                  guest bus and then paints the frame-probe playfield, so it
+ *                  publishes two codes and reaches non-uniform at the cap.
+ *   openbus-input  re-samples SWCHA and INPT4 every frame and paints the fixed
+ *                  playfield, so its neutral pass is non-uniform at the cap.
+ *   openbus-rmw-frame runs an `INC $80` read-modify-write in the frame loop
+ *                  over the playfield, so it is non-uniform at the cap.
+ *   openbus-audio  prepends audible AUDC0/AUDF0/AUDV0 writes to the playfield,
+ *                  so it reaches audio at the cap.
+ *   openbus-read-mask reads $30/$70 over the playfield, so it is non-uniform.
+ *   openbus-alias  reads the TIA aliases and the cartridge fold, so it is
+ *                  non-uniform at the cap.
+ *   openbus-riot-decode writes a known timer then reads the RIOT aliases, so
+ *                  it is non-uniform at the cap.
+ *   openbus-cart-chain runs a page-cross dummy cartridge read before the TIA
+ *                  and RIOT reads, so it is non-uniform at the cap.
  *
  * Corrected before the first strict run: latency-probe was authored as
  * non-uniform, but its source paints a single COLUBK code for all 192 visible
@@ -48,13 +64,21 @@ static const twx_sweep_expected_rung twx_sweep_expected_rungs[] = {
     {"audio-probe", TWX_SWEEP_CLASS_AUDIO, "call_cap"},
     {"input-probe", TWX_SWEEP_CLASS_NON_UNIFORM, "call_cap"},
     {"latency-probe", TWX_SWEEP_CLASS_VIDEO, "call_cap"},
+    {"openbus-frame", TWX_SWEEP_CLASS_NON_UNIFORM, "call_cap"},
+    {"openbus-input", TWX_SWEEP_CLASS_NON_UNIFORM, "call_cap"},
+    {"openbus-rmw-frame", TWX_SWEEP_CLASS_NON_UNIFORM, "call_cap"},
+    {"openbus-audio", TWX_SWEEP_CLASS_AUDIO, "call_cap"},
+    {"openbus-read-mask", TWX_SWEEP_CLASS_NON_UNIFORM, "call_cap"},
+    {"openbus-alias", TWX_SWEEP_CLASS_NON_UNIFORM, "call_cap"},
+    {"openbus-riot-decode", TWX_SWEEP_CLASS_NON_UNIFORM, "call_cap"},
+    {"openbus-cart-chain", TWX_SWEEP_CLASS_NON_UNIFORM, "call_cap"},
     {"console", TWX_SWEEP_CLASS_ADMITTED, "presentation_refused:vsync_writes_0"}
 };
 
 #define TWX_SWEEP_EXPECTED_RUNG_COUNT \
     (sizeof twx_sweep_expected_rungs / sizeof twx_sweep_expected_rungs[0])
 
-_Static_assert(TWX_SWEEP_EXPECTED_RUNG_COUNT == 6u,
-               "the frozen authored rung table must have six rows");
+_Static_assert(TWX_SWEEP_EXPECTED_RUNG_COUNT == 14u,
+               "the frozen authored rung table must have fourteen rows");
 
 #endif

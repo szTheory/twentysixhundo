@@ -180,6 +180,13 @@ set_target_properties(twx_snapshot_continue PROPERTIES
 target_link_libraries(twx_snapshot_continue PRIVATE twentysixhundo::core)
 target_compile_definitions(twx_snapshot_continue PRIVATE
   "TWX_CONSUMER_PATHS_RELOCATED=${TWX_CONSUMER_PATHS_RELOCATED}")
+# Phase 54 LADDER-04: the Release-build lane that observes an unmodeled read
+# through the public API. It links the production package only and never
+# defines TWX_TEST_TRACE, so a test-only latch cannot satisfy it.
+add_executable(twx_installed_open_bus open_bus.c)
+set_target_properties(twx_installed_open_bus PROPERTIES
+  C_STANDARD 17 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
+target_link_libraries(twx_installed_open_bus PRIVATE twentysixhundo::core)
 if(TWX_ENABLE_SANITIZERS)
   if(NOT CMAKE_C_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
     message(FATAL_ERROR
@@ -214,6 +221,10 @@ if(TWX_ENABLE_SANITIZERS)
   target_compile_options(twx_snapshot_continue PRIVATE
     -fsanitize=address,undefined -fno-omit-frame-pointer)
   target_link_options(twx_snapshot_continue PRIVATE
+    -fsanitize=address,undefined)
+  target_compile_options(twx_installed_open_bus PRIVATE
+    -fsanitize=address,undefined -fno-omit-frame-pointer)
+  target_link_options(twx_installed_open_bus PRIVATE
     -fsanitize=address,undefined)
   target_compile_options(twx_cpu_stack_consumer PRIVATE
     -fsanitize=address,undefined -fno-omit-frame-pointer)
@@ -545,6 +556,12 @@ add_test(NAME installed_snapshot_continue_skip_restore
 set_tests_properties(installed_snapshot_continue_skip_restore PROPERTIES
   TIMEOUT 10
   LABELS consumer)
+add_test(NAME installed_open_bus_read COMMAND twx_installed_open_bus)
+set_tests_properties(installed_open_bus_read PROPERTIES
+  TIMEOUT 10
+  LABELS consumer
+  PASS_REGULAR_EXPRESSION "INSTALLED_OPEN_BUS_READ_PASS"
+  FAIL_REGULAR_EXPRESSION "INSTALLED_OPEN_BUS_READ_FAIL")
 add_test(NAME installed_game2048_controls
   COMMAND "${CMAKE_COMMAND}"
     "-DTWX_GAME2048_CONTROL_CONSUMER=$<TARGET_FILE:twx_game2048_consumer>"

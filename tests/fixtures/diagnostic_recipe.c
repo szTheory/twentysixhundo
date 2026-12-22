@@ -1477,6 +1477,439 @@ size_t twx_fixture_build_latency_probe(uint8_t *destination, size_t capacity)
                              latency_probe_reset_vector);
 }
 
+/* The "openbus-frame" guest is the authored observation for the TIA
+ * no-register read. It is the frame-probe playfield setup followed by a frame
+ * kernel that performs one unmodeled TIA read through the guest bus (`LDA $0E`:
+ * the operand fetch leaves $0E in the shared latch and the read returns it),
+ * records it at RIOT RAM $80, and then runs the same three-line VSYNC / VBLANK /
+ * 192-line visible / overscan schedule as frame-probe. The playfield writes
+ * COLUPF $3E, COLUBK $00, CTRLPF $00 and PF0 $10, so every visible row carries
+ * the playfield color and the background: the neutral pass publishes at least
+ * two distinct codes and the loop reaches the call cap. The expected rung is
+ * derived from that instruction schedule, never from a run. */
+static const uint8_t openbus_frame_kernel[] = {
+    0xa9u, 0x02u, 0x85u, 0x00u, /* LDA #$02; STA VSYNC */
+    0xa2u, 0x03u,              /* LDX #$03 */
+    0x85u, 0x02u, 0xcau, 0xd0u, 0xfbu, /* STA WSYNC; DEX; BNE */
+    0xa9u, 0x00u, 0x85u, 0x00u, /* LDA #$00; STA VSYNC */
+    0xa5u, 0x0eu,              /* LDA $0E (unmodeled TIA read: full latch) */
+    0x85u, 0x80u,              /* STA $80 (record the read) */
+    0xa9u, 0x02u, 0x85u, 0x01u, /* LDA #$02; STA VBLANK */
+    0xa2u, 0x26u,              /* LDX #$26 (38) */
+    0x85u, 0x02u, 0xcau, 0xd0u, 0xfbu,
+    0xa9u, 0x00u, 0x85u, 0x01u, /* LDA #$00; STA VBLANK */
+    0xa2u, 0xc0u,              /* LDX #$C0 (192) */
+    0x85u, 0x02u, 0xcau, 0xd0u, 0xfbu,
+    0xa9u, 0x02u, 0x85u, 0x01u, /* LDA #$02; STA VBLANK */
+    0xa2u, 0x1du,              /* LDX #$1D (29) */
+    0x85u, 0x02u, 0xcau, 0xd0u, 0xfbu
+};
+
+/* Emit a setup span, a kernel span and a JMP back to the kernel head. The
+ * kernel head is the first byte after the setup, so the frame loops. */
+static int make_openbus_program(uint8_t *program,
+                                size_t capacity,
+                                size_t *length,
+                                const uint8_t *setup,
+                                size_t setup_length,
+                                const uint8_t *kernel,
+                                size_t kernel_length)
+{
+    uint8_t jump[3];
+    size_t kernel_offset;
+    uint16_t target;
+
+    if (!emit_bytes(program, capacity, length, setup, setup_length)) {
+        return 0;
+    }
+    kernel_offset = *length;
+    if (!emit_bytes(program, capacity, length, kernel, kernel_length)) {
+        return 0;
+    }
+    if (kernel_offset > 0xffffu - 0xf000u) {
+        return 0;
+    }
+    target = (uint16_t)(0xf000u + kernel_offset);
+    jump[0] = 0x4cu;
+    jump[1] = (uint8_t)(target & 0xffu);
+    jump[2] = (uint8_t)(target >> 8u);
+    return emit_bytes(program, capacity, length, jump, sizeof(jump));
+}
+
+size_t twx_fixture_build_openbus_frame(uint8_t *destination, size_t capacity)
+{
+    uint8_t program[TWX_FIXTURE_ROM_SIZE];
+    size_t length = 0u;
+
+    if (destination == NULL || capacity < TWX_FIXTURE_ROM_SIZE) {
+        return 0u;
+    }
+    if (!make_openbus_program(program, sizeof(program), &length,
+                              frame_probe_setup, sizeof(frame_probe_setup),
+                              openbus_frame_kernel,
+                              sizeof(openbus_frame_kernel))) {
+        return 0u;
+    }
+    return build_frame_image(destination, capacity, program, length,
+                             frame_probe_reset_vector);
+}
+
+/* The "openbus-input" guest re-samples SWCHA $0280 and INPT4 $000C once per
+ * frame and then paints the frame-probe playfield. It disables input latching,
+ * configures the console switches as inputs and advances a frame counter, so
+ * the guest reads the real input ports every frame. The visible region is the
+ * fixed COLUPF $3E / COLUBK $00 / PF0 $10 picture, so the distinct-code and
+ * non-background counters do not depend on the sampled value and the neutral
+ * and scheduled passes agree: the neutral pass is non-uniform and the loop
+ * reaches the call cap. The expected rung is derived from that schedule. */
+static const uint8_t openbus_input_setup[] = {
+    0xa9u, 0x00u, 0x85u, 0x01u,       /* LDA #$00; STA VBLANK (disable latches) */
+    0xa9u, 0x00u, 0x8du, 0x83u, 0x02u, /* LDA #$00; STA $0283 (DDRB inputs) */
+    0xa9u, 0xa5u, 0x85u, 0x8au,       /* LDA #$A5; STA $8A (boot sentinel) */
+    0xa9u, 0x00u, 0x85u, 0x8bu,       /* LDA #$00; STA $8B (frame counter) */
+    0xa9u, 0x3eu, 0x85u, 0x08u,       /* LDA #$3E; STA COLUPF */
+    0xa9u, 0x00u, 0x85u, 0x09u,       /* LDA #$00; STA COLUBK */
+    0xa9u, 0x00u, 0x85u, 0x0au,       /* LDA #$00; STA CTRLPF (repeat) */
+    0xa9u, 0x10u, 0x85u, 0x0du,       /* LDA #$10; STA PF0 (leftmost four bits) */
+    0xa9u, 0x00u, 0x85u, 0x0eu,       /* LDA #$00; STA PF1 */
+    0xa9u, 0x00u, 0x85u, 0x0fu        /* LDA #$00; STA PF2 */
+};
+static const uint8_t openbus_input_sample[] = {
+    0xadu, 0x80u, 0x02u, 0x85u, 0x80u, /* LDA $0280; STA $80 (SWCHA) */
+    0xadu, 0x0cu, 0x00u, 0x85u, 0x81u, /* LDA $000C; STA $81 (INPT4) */
+    0xe6u, 0x8bu                       /* INC $8B (frame counter) */
+};
+
+static int make_openbus_input_program(uint8_t *program,
+                                      size_t capacity,
+                                      size_t *length)
+{
+    uint8_t jump[3];
+    size_t sample_offset;
+    uint16_t target;
+
+    if (!emit_bytes(program, capacity, length, openbus_input_setup,
+                    sizeof(openbus_input_setup))) {
+        return 0;
+    }
+    sample_offset = *length;
+    if (!emit_bytes(program, capacity, length, openbus_input_sample,
+                    sizeof(openbus_input_sample))) {
+        return 0;
+    }
+    if (!emit_bytes(program, capacity, length, frame_probe_kernel,
+                    sizeof(frame_probe_kernel))) {
+        return 0;
+    }
+    if (sample_offset > 0xffffu - 0xf000u) {
+        return 0;
+    }
+    target = (uint16_t)(0xf000u + sample_offset);
+    jump[0] = 0x4cu;
+    jump[1] = (uint8_t)(target & 0xffu);
+    jump[2] = (uint8_t)(target >> 8u);
+    return emit_bytes(program, capacity, length, jump, sizeof(jump));
+}
+
+size_t twx_fixture_build_openbus_input(uint8_t *destination, size_t capacity)
+{
+    uint8_t program[TWX_FIXTURE_ROM_SIZE];
+    size_t length = 0u;
+
+    if (destination == NULL || capacity < TWX_FIXTURE_ROM_SIZE) {
+        return 0u;
+    }
+    if (!make_openbus_input_program(program, sizeof(program), &length)) {
+        return 0u;
+    }
+    return build_frame_image(destination, capacity, program, length,
+                             frame_probe_reset_vector);
+}
+
+/* The "openbus-rmw-frame" guest runs a VSYNC frame loop whose body performs one
+ * read-modify-write on a bus-visible RIOT RAM location (`INC $80`: the read of
+ * $0080, then the old write and the new write) and paints the frame-probe
+ * playfield. The playfield gives two codes, so the neutral pass is non-uniform
+ * and the loop reaches the call cap. The write-latch and RMW order themselves
+ * are asserted in the open-bus unit lane and TWX_TEST_TRACE, not from this
+ * snapshot. */
+static const uint8_t openbus_rmw_frame_kernel[] = {
+    0xa9u, 0x02u, 0x85u, 0x00u, /* LDA #$02; STA VSYNC */
+    0xa2u, 0x03u,              /* LDX #$03 */
+    0x85u, 0x02u, 0xcau, 0xd0u, 0xfbu, /* STA WSYNC; DEX; BNE */
+    0xa9u, 0x00u, 0x85u, 0x00u, /* LDA #$00; STA VSYNC */
+    0xe6u, 0x80u,              /* INC $80 (RMW on bus-visible RIOT RAM) */
+    0xa9u, 0x02u, 0x85u, 0x01u, /* LDA #$02; STA VBLANK */
+    0xa2u, 0x26u,              /* LDX #$26 (38) */
+    0x85u, 0x02u, 0xcau, 0xd0u, 0xfbu,
+    0xa9u, 0x00u, 0x85u, 0x01u, /* LDA #$00; STA VBLANK */
+    0xa2u, 0xc0u,              /* LDX #$C0 (192) */
+    0x85u, 0x02u, 0xcau, 0xd0u, 0xfbu,
+    0xa9u, 0x02u, 0x85u, 0x01u, /* LDA #$02; STA VBLANK */
+    0xa2u, 0x1du,              /* LDX #$1D (29) */
+    0x85u, 0x02u, 0xcau, 0xd0u, 0xfbu
+};
+
+size_t twx_fixture_build_openbus_rmw_frame(uint8_t *destination,
+                                           size_t capacity)
+{
+    uint8_t program[TWX_FIXTURE_ROM_SIZE];
+    size_t length = 0u;
+
+    if (destination == NULL || capacity < TWX_FIXTURE_ROM_SIZE) {
+        return 0u;
+    }
+    if (!make_openbus_program(program, sizeof(program), &length,
+                              frame_probe_setup, sizeof(frame_probe_setup),
+                              openbus_rmw_frame_kernel,
+                              sizeof(openbus_rmw_frame_kernel))) {
+        return 0u;
+    }
+    return build_frame_image(destination, capacity, program, length,
+                             frame_probe_reset_vector);
+}
+
+/* The "openbus-audio" guest prepends the audible AUDC0 $04 / AUDF0 $1F /
+ * AUDV0 $0F writes to the frame-probe playfield and performs one unmodeled TIA
+ * read (`LDA $0E`) before the frame loop. The audible schedule raises
+ * audio_batches above zero and the playfield gives two codes, so the neutral
+ * pass reaches the audio rung at the call cap. The expected rung is derived
+ * from the schedule, never from a run. */
+static const uint8_t openbus_audio_setup[] = {
+    0xa9u, 0x04u, 0x85u, 0x15u, /* LDA #$04; STA AUDC0 */
+    0xa9u, 0x1fu, 0x85u, 0x17u, /* LDA #$1F; STA AUDF0 (31) */
+    0xa9u, 0x0fu, 0x85u, 0x19u, /* LDA #$0F; STA AUDV0 (15) */
+    0xa9u, 0x3eu, 0x85u, 0x08u, /* LDA #$3E; STA COLUPF */
+    0xa9u, 0x00u, 0x85u, 0x09u, /* LDA #$00; STA COLUBK */
+    0xa9u, 0x00u, 0x85u, 0x0au, /* LDA #$00; STA CTRLPF (repeat) */
+    0xa9u, 0x10u, 0x85u, 0x0du, /* LDA #$10; STA PF0 (leftmost four bits) */
+    0xa9u, 0x00u, 0x85u, 0x0eu, /* LDA #$00; STA PF1 */
+    0xa9u, 0x00u, 0x85u, 0x0fu, /* LDA #$00; STA PF2 */
+    0xa5u, 0x0eu, 0x85u, 0x80u  /* LDA $0E (unmodeled read); STA $80 */
+};
+
+size_t twx_fixture_build_openbus_audio(uint8_t *destination, size_t capacity)
+{
+    uint8_t program[TWX_FIXTURE_ROM_SIZE];
+    size_t length = 0u;
+
+    if (destination == NULL || capacity < TWX_FIXTURE_ROM_SIZE) {
+        return 0u;
+    }
+    if (!make_openbus_program(program, sizeof(program), &length,
+                              openbus_audio_setup,
+                              sizeof(openbus_audio_setup),
+                              frame_probe_kernel,
+                              sizeof(frame_probe_kernel))) {
+        return 0u;
+    }
+    return build_frame_image(destination, capacity, program, length,
+                             frame_probe_reset_vector);
+}
+
+/* The four "decode" guests are the authored sweep observations LADDER-01
+ * assigns to the read-register masks, the aliases, the RIOT decode and the
+ * cartridge-to-TIA-to-RIOT chain. Each one writes the COLUPF $3E / COLUBK $00 /
+ * PF0 $10 playfield, performs its reads into RIOT RAM, then paints one stored
+ * byte over the first 96 visible lines and a second over the last 96. The
+ * playfield alone publishes two codes, so every guest is non-uniform at the
+ * call cap; the exact per-address values are asserted in the open-bus unit
+ * lane, not read back from this snapshot. The expected rung is derived from the
+ * instruction schedule below, never from a run. */
+static const uint8_t openbus_playfield_setup[] = {
+    0xa9u, 0x3eu, 0x85u, 0x08u, /* LDA #$3E; STA COLUPF */
+    0xa9u, 0x00u, 0x85u, 0x09u, /* LDA #$00; STA COLUBK */
+    0xa9u, 0x00u, 0x85u, 0x0au, /* LDA #$00; STA CTRLPF (repeat) */
+    0xa9u, 0x10u, 0x85u, 0x0du, /* LDA #$10; STA PF0 (leftmost four bits) */
+    0xa9u, 0x00u, 0x85u, 0x0eu, /* LDA #$00; STA PF1 */
+    0xa9u, 0x00u, 0x85u, 0x0fu  /* LDA #$00; STA PF2 */
+};
+
+/* read-register masks: $30 and $70 decode to CXM0P; the operand residue is
+ * stored at $80/$81. $00 is deliberately not used. */
+static const uint8_t openbus_read_mask_setup[] = {
+    0xa5u, 0x30u, 0x85u, 0x80u, /* LDA $30; STA $80 */
+    0xa5u, 0x70u, 0x85u, 0x81u  /* LDA $70; STA $81 */
+};
+
+/* aliases: $200E/$400E/$800E are TIA aliases and $F00E/$F03C fold to the
+ * cartridge image; the five reads are stored at $80..$84. */
+static const uint8_t openbus_alias_setup[] = {
+    0xadu, 0x0eu, 0x20u, 0x85u, 0x80u, /* LDA $200E; STA $80 */
+    0xadu, 0x0eu, 0x40u, 0x85u, 0x81u, /* LDA $400E; STA $81 */
+    0xadu, 0x0eu, 0x80u, 0x85u, 0x82u, /* LDA $800E; STA $82 */
+    0xadu, 0x0eu, 0xf0u, 0x85u, 0x83u, /* LDA $F00E; STA $83 */
+    0xadu, 0x3cu, 0xf0u, 0x85u, 0x84u  /* LDA $F03C; STA $84 */
+};
+
+/* RIOT decode: TIM1T $42 at $0294 then the five INTIM/TIMINT aliases, stored
+ * at $80..$84. */
+static const uint8_t openbus_riot_decode_setup[] = {
+    0xa9u, 0x42u, 0x8du, 0x94u, 0x02u, /* LDA #$42; STA $0294 (TIM1T) */
+    0xadu, 0x84u, 0x02u, 0x85u, 0x80u, /* LDA $0284; STA $80 */
+    0xadu, 0x86u, 0x02u, 0x85u, 0x81u, /* LDA $0286; STA $81 */
+    0xadu, 0x8cu, 0x02u, 0x85u, 0x82u, /* LDA $028C; STA $82 */
+    0xadu, 0x8eu, 0x02u, 0x85u, 0x83u, /* LDA $028E; STA $83 */
+    0xadu, 0x94u, 0x02u, 0x85u, 0x84u  /* LDA $0294; STA $84 */
+};
+
+/* cartridge-to-TIA-to-RIOT chain: LDX #$F0; LDA $FF4C,X discards the cartridge
+ * byte at $FF3C into the latch, then the final $003C INPT4 read, an explicit
+ * INPT4 $000C read and an INTIM $0284 read are stored at $80..$82. */
+static const uint8_t openbus_cart_chain_setup[] = {
+    0xa2u, 0xf0u,                      /* LDX #$F0 */
+    0xbdu, 0x4cu, 0xffu, 0x85u, 0x80u, /* LDA $FF4C,X; STA $80 */
+    0xadu, 0x0cu, 0x00u, 0x85u, 0x81u, /* LDA $000C; STA $81 */
+    0xadu, 0x84u, 0x02u, 0x85u, 0x82u  /* LDA $0284; STA $82 */
+};
+
+static int emit_openbus_paint_kernel(uint8_t *program,
+                                     size_t capacity,
+                                     size_t *length,
+                                     uint8_t first_offset,
+                                     uint8_t second_offset)
+{
+    static const uint8_t head[] = {
+        0xa9u, 0x02u, 0x85u, 0x00u, /* LDA #$02; STA VSYNC */
+        0xa2u, 0x03u,              /* LDX #$03 */
+        0x85u, 0x02u, 0xcau, 0xd0u, 0xfbu,
+        0xa9u, 0x00u, 0x85u, 0x00u, /* LDA #$00; STA VSYNC */
+        0xa9u, 0x02u, 0x85u, 0x01u, /* LDA #$02; STA VBLANK */
+        0xa2u, 0x26u,              /* LDX #$26 (38) */
+        0x85u, 0x02u, 0xcau, 0xd0u, 0xfbu,
+        0xa9u, 0x00u, 0x85u, 0x01u  /* LDA #$00; STA VBLANK */
+    };
+    static const uint8_t tail[] = {
+        0xa9u, 0x02u, 0x85u, 0x01u, /* LDA #$02; STA VBLANK */
+        0xa2u, 0x1du,              /* LDX #$1D (29) */
+        0x85u, 0x02u, 0xcau, 0xd0u, 0xfbu
+    };
+    const uint8_t first_region[] = {
+        0xa5u, first_offset, 0x0au, 0x85u, 0x09u, /* LDA first; ASL A; STA COLUBK */
+        0xa2u, 0x60u,                            /* LDX #$60 (96) */
+        0x85u, 0x02u, 0xcau, 0xd0u, 0xfbu
+    };
+    const uint8_t second_region[] = {
+        0xa5u, second_offset, 0x0au, 0x85u, 0x09u,
+        0xa2u, 0x60u,
+        0x85u, 0x02u, 0xcau, 0xd0u, 0xfbu
+    };
+
+    return emit_bytes(program, capacity, length, head, sizeof(head)) &&
+           emit_bytes(program, capacity, length, first_region,
+                      sizeof(first_region)) &&
+           emit_bytes(program, capacity, length, second_region,
+                      sizeof(second_region)) &&
+           emit_bytes(program, capacity, length, tail, sizeof(tail));
+}
+
+static int make_openbus_decode_program(uint8_t *program,
+                                       size_t capacity,
+                                       size_t *length,
+                                       const uint8_t *setup,
+                                       size_t setup_length,
+                                       uint8_t first_offset,
+                                       uint8_t second_offset)
+{
+    uint8_t jump[3];
+    size_t kernel_offset;
+    uint16_t target;
+
+    if (!emit_bytes(program, capacity, length, openbus_playfield_setup,
+                    sizeof(openbus_playfield_setup)) ||
+        !emit_bytes(program, capacity, length, setup, setup_length)) {
+        return 0;
+    }
+    kernel_offset = *length;
+    if (!emit_openbus_paint_kernel(program, capacity, length, first_offset,
+                                   second_offset)) {
+        return 0;
+    }
+    if (kernel_offset > 0xffffu - 0xf000u) {
+        return 0;
+    }
+    target = (uint16_t)(0xf000u + kernel_offset);
+    jump[0] = 0x4cu;
+    jump[1] = (uint8_t)(target & 0xffu);
+    jump[2] = (uint8_t)(target >> 8u);
+    return emit_bytes(program, capacity, length, jump, sizeof(jump));
+}
+
+size_t twx_fixture_build_openbus_read_mask(uint8_t *destination,
+                                           size_t capacity)
+{
+    uint8_t program[TWX_FIXTURE_ROM_SIZE];
+    size_t length = 0u;
+
+    if (destination == NULL || capacity < TWX_FIXTURE_ROM_SIZE) {
+        return 0u;
+    }
+    if (!make_openbus_decode_program(program, sizeof(program), &length,
+                                     openbus_read_mask_setup,
+                                     sizeof(openbus_read_mask_setup),
+                                     0x80u, 0x81u)) {
+        return 0u;
+    }
+    return build_frame_image(destination, capacity, program, length,
+                             frame_probe_reset_vector);
+}
+
+size_t twx_fixture_build_openbus_alias(uint8_t *destination, size_t capacity)
+{
+    uint8_t program[TWX_FIXTURE_ROM_SIZE];
+    size_t length = 0u;
+
+    if (destination == NULL || capacity < TWX_FIXTURE_ROM_SIZE) {
+        return 0u;
+    }
+    if (!make_openbus_decode_program(program, sizeof(program), &length,
+                                     openbus_alias_setup,
+                                     sizeof(openbus_alias_setup),
+                                     0x80u, 0x83u)) {
+        return 0u;
+    }
+    return build_frame_image(destination, capacity, program, length,
+                             frame_probe_reset_vector);
+}
+
+size_t twx_fixture_build_openbus_riot_decode(uint8_t *destination,
+                                             size_t capacity)
+{
+    uint8_t program[TWX_FIXTURE_ROM_SIZE];
+    size_t length = 0u;
+
+    if (destination == NULL || capacity < TWX_FIXTURE_ROM_SIZE) {
+        return 0u;
+    }
+    if (!make_openbus_decode_program(program, sizeof(program), &length,
+                                     openbus_riot_decode_setup,
+                                     sizeof(openbus_riot_decode_setup),
+                                     0x80u, 0x84u)) {
+        return 0u;
+    }
+    return build_frame_image(destination, capacity, program, length,
+                             frame_probe_reset_vector);
+}
+
+size_t twx_fixture_build_openbus_cart_chain(uint8_t *destination,
+                                            size_t capacity)
+{
+    uint8_t program[TWX_FIXTURE_ROM_SIZE];
+    size_t length = 0u;
+
+    if (destination == NULL || capacity < TWX_FIXTURE_ROM_SIZE) {
+        return 0u;
+    }
+    if (!make_openbus_decode_program(program, sizeof(program), &length,
+                                     openbus_cart_chain_setup,
+                                     sizeof(openbus_cart_chain_setup),
+                                     0x80u, 0x81u)) {
+        return 0u;
+    }
+    return build_frame_image(destination, capacity, program, length,
+                             frame_probe_reset_vector);
+}
+
 #ifndef TWX_FIXTURE_NO_MAIN
 /* Stack and subroutine guest (variant "stack"). Every byte is authored by hand
  * from the MOS MCS6500 opcode table; no assembler output is used. Addresses
@@ -2254,7 +2687,10 @@ int main(int argc, char **argv)
                      "riot-timer-variant\ntimed-wsync\n"
                      "timed-wsync-variant\naudio\naudio-variant\nstack\nedge\n"
                      "object-probe\nframe-probe\naudio-probe\nframe-stall\n"
-                     "input-probe\nlatency-probe\n"
+                     "input-probe\nlatency-probe\nopenbus-frame\n"
+                     "openbus-input\nopenbus-rmw-frame\nopenbus-audio\n"
+                     "openbus-read-mask\nopenbus-alias\n"
+                     "openbus-riot-decode\nopenbus-cart-chain\n"
                      "f8-reset-any\nf8\nf6-reset-any\nf6\n"
                      "f4-reset-any\nf4\n");
         return 0;
@@ -2391,6 +2827,63 @@ int main(int argc, char **argv)
         layout = NULL;
     } else if (strcmp(argv[2], "latency-probe") == 0) {
         image_size = twx_fixture_build_latency_probe(image, sizeof(image));
+        if (image_size == 0u) {
+            (void)fprintf(stderr, "diagnostic_recipe: invalid fixture layout\n");
+            return 1;
+        }
+        layout = NULL;
+    } else if (strcmp(argv[2], "openbus-frame") == 0) {
+        image_size = twx_fixture_build_openbus_frame(image, sizeof(image));
+        if (image_size == 0u) {
+            (void)fprintf(stderr, "diagnostic_recipe: invalid fixture layout\n");
+            return 1;
+        }
+        layout = NULL;
+    } else if (strcmp(argv[2], "openbus-input") == 0) {
+        image_size = twx_fixture_build_openbus_input(image, sizeof(image));
+        if (image_size == 0u) {
+            (void)fprintf(stderr, "diagnostic_recipe: invalid fixture layout\n");
+            return 1;
+        }
+        layout = NULL;
+    } else if (strcmp(argv[2], "openbus-rmw-frame") == 0) {
+        image_size = twx_fixture_build_openbus_rmw_frame(image, sizeof(image));
+        if (image_size == 0u) {
+            (void)fprintf(stderr, "diagnostic_recipe: invalid fixture layout\n");
+            return 1;
+        }
+        layout = NULL;
+    } else if (strcmp(argv[2], "openbus-audio") == 0) {
+        image_size = twx_fixture_build_openbus_audio(image, sizeof(image));
+        if (image_size == 0u) {
+            (void)fprintf(stderr, "diagnostic_recipe: invalid fixture layout\n");
+            return 1;
+        }
+        layout = NULL;
+    } else if (strcmp(argv[2], "openbus-read-mask") == 0) {
+        image_size = twx_fixture_build_openbus_read_mask(image, sizeof(image));
+        if (image_size == 0u) {
+            (void)fprintf(stderr, "diagnostic_recipe: invalid fixture layout\n");
+            return 1;
+        }
+        layout = NULL;
+    } else if (strcmp(argv[2], "openbus-alias") == 0) {
+        image_size = twx_fixture_build_openbus_alias(image, sizeof(image));
+        if (image_size == 0u) {
+            (void)fprintf(stderr, "diagnostic_recipe: invalid fixture layout\n");
+            return 1;
+        }
+        layout = NULL;
+    } else if (strcmp(argv[2], "openbus-riot-decode") == 0) {
+        image_size =
+            twx_fixture_build_openbus_riot_decode(image, sizeof(image));
+        if (image_size == 0u) {
+            (void)fprintf(stderr, "diagnostic_recipe: invalid fixture layout\n");
+            return 1;
+        }
+        layout = NULL;
+    } else if (strcmp(argv[2], "openbus-cart-chain") == 0) {
+        image_size = twx_fixture_build_openbus_cart_chain(image, sizeof(image));
         if (image_size == 0u) {
             (void)fprintf(stderr, "diagnostic_recipe: invalid fixture layout\n");
             return 1;

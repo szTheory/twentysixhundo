@@ -56,6 +56,20 @@ twx_test_work_stats twx_test_work_query(const twx_machine *machine)
     stats.bus_accesses = machine->bus_access_count;
     return stats;
 }
+
+twx_test_io_counter_stats twx_test_io_counter_query(const twx_machine *machine)
+{
+    twx_test_io_counter_stats stats;
+
+    if (machine == NULL) {
+        stats.tia_no_register_reads = 0u;
+        stats.riot_unmodeled_writes = 0u;
+        return stats;
+    }
+    stats.tia_no_register_reads = machine->tia_no_register_reads;
+    stats.riot_unmodeled_writes = machine->riot_unmodeled_writes;
+    return stats;
+}
 #endif
 
 static const twx_profile_info diagnostic_profile = {

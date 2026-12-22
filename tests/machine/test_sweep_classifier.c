@@ -737,8 +737,8 @@ static int run_table_shape(const twx_sweep_expected_rung *before)
     size_t row;
     size_t other;
 
-    if (TWX_SWEEP_EXPECTED_RUNG_COUNT != 6u) {
-        (void)printf("TITLE_SWEEP_CLASSIFIER_FAIL: table rows=%zu expected=6\n",
+    if (TWX_SWEEP_EXPECTED_RUNG_COUNT != 14u) {
+        (void)printf("TITLE_SWEEP_CLASSIFIER_FAIL: table rows=%zu expected=14\n",
                      (size_t)TWX_SWEEP_EXPECTED_RUNG_COUNT);
         return 1;
     }

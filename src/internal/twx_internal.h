@@ -367,6 +367,13 @@ struct twx_machine {
     uint32_t vsync_color_line_starts;
     bool vsync_line_high_entire;
     bool unsupported_execution;
+    /* Phase 54 INST-01 opt-in unmodelled-I/O instruments. The fields are
+     * unconditional so the title-replay core can increment them; only the
+     * increments are gated by TWX_ENABLE_IO_COUNTERS. They are test-only
+     * state: never serialized and never read by emulation logic. A fresh
+     * machine is zero-initialized by calloc, and a reset leaves them intact. */
+    uint64_t tia_no_register_reads;
+    uint64_t riot_unmodeled_writes;
     /* Caller-owned diagnostics; NULL when detached. The machine never owns or
      * copies the ring. */
     twx_diagnostics *diagnostics;
@@ -460,6 +467,16 @@ typedef struct twx_test_work_stats {
     uint64_t color_clocks, cpu_cycles, bus_accesses;
 } twx_test_work_stats;
 twx_test_work_stats twx_test_work_query(const twx_machine *machine);
+
+/* Phase 54 INST-01: per-machine opt-in unmodelled-I/O counters. The query is
+ * visible in every test core so an option-off build reports zeros; only the
+ * increments are gated by TWX_ENABLE_IO_COUNTERS. The counters are never
+ * serialized and the query returns zeros for a NULL machine. */
+#define TWX_TEST_IO_COUNTERS 1
+typedef struct twx_test_io_counter_stats {
+    uint64_t tia_no_register_reads, riot_unmodeled_writes;
+} twx_test_io_counter_stats;
+twx_test_io_counter_stats twx_test_io_counter_query(const twx_machine *machine);
 bool twx_test_allocation_reset(void);
 void twx_test_fail_next_machine_allocation(void);
 bool twx_test_machine_allocation_failure_pending(void);

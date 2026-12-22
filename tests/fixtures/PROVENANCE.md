@@ -39,8 +39,8 @@ interface is not installed or exported to package consumers.
 | Validation test [`test_fixture_layout_validation.c`](../unit/test_fixture_layout_validation.c) | `c61aac7c16a927b0158c06d89dded6c9c9f29b9e` | `4422a797bee238c51d49792001ba0db51101237f64a2cad01bb31f5f673b2563` |
 
 Phase 1 baseline recipe source revision: `c61aac7c16a927b0158c06d89dded6c9c9f29b9e`; baseline recipe source SHA-256: `df332e1d785b37a2d9b2b025fa2a6d8728712a593bdafa6042785e4d8170ae32`.
-header source revision: `949ddf4a9c2228368abcc8d11e821feec85c1d00`; header source SHA-256: `ca16dc436f399af1001a82d5f5e716c5e92a75cd6e7de0dce9b8c7c0a2d80d89`.
-test source revision: `c61aac7c16a927b0158c06d89dded6c9c9f29b9e`; test source SHA-256: `c5a319df14161d83f5190019d305aebeb904a9e62a76b0f82807c5908f21d996`.
+header source revision: `949ddf4a9c2228368abcc8d11e821feec85c1d00`; header source SHA-256: `255871a1029ce5ceead618d19a3c85ec97238bdcba5208a997667c4b5172713c`.
+test source revision: `c61aac7c16a927b0158c06d89dded6c9c9f29b9e`; test source SHA-256: `0897cba4dc155ae9cdddf476e013e15d90608ad8c932e35b027d2656e40d9b47`.
 
 The boot layout is program `[0,11)` and reset vector `[4092,4094)`; the
 boot-variant layout is program `[64,75)` and reset vector `[4092,4094)`. The
@@ -74,7 +74,7 @@ layout builder, and exposes only the finite variants returned by
 ordered list `boot`, `boot-variant`, `input`, `input-variant`, `console`,
 `console-variant`, `riot-ports`, `riot-ports-variant`, `riot-timer`,
 `riot-timer-variant`, `timed-wsync`, `timed-wsync-variant`, `audio`,
-`audio-variant`, `stack`, `edge`, `object-probe`, `frame-probe`, `audio-probe`, `frame-stall`, `input-probe`, `latency-probe`, `f8-reset-any`, `f8`, `f6-reset-any`, `f6`, `f4-reset-any`, and `f4`, generates each into a fresh isolated probe directory, checks
+`audio-variant`, `stack`, `edge`, `object-probe`, `frame-probe`, `audio-probe`, `frame-stall`, `input-probe`, `latency-probe`, `openbus-frame`, `openbus-input`, `openbus-rmw-frame`, `openbus-audio`, `openbus-read-mask`, `openbus-alias`, `openbus-riot-decode`, `openbus-cart-chain`, `f8-reset-any`, `f8`, `f6-reset-any`, `f6`, `f4-reset-any`, and `f4`, generates each into a fresh isolated probe directory, checks
 exact lengths (4096 bytes for the original variants; 8192, 16384 and 32768 bytes
 for the F8, F6 and F4 variants) and recorded source and image identities, and supplies
 the selected paths explicitly to the relocated consumer. The two Phase 1 boot
@@ -149,41 +149,49 @@ alias, port pin and DDR expectations are independently listed in
 `diagnostic_expectations.h`. The recipes and generated images are
 project-authored for local diagnostics; no redistribution right is asserted.
 
-Current recipe source SHA-256: `8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0`.
+Current recipe source SHA-256: `1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39`.
 Current expectation source SHA-256: `5b500f6115ef579e0f52af4b03f29d46a1e13b8b6a7828b9965fbd3a37d08dbd`.
 These source digests identify the exact current text and are checked by the
 documentation lane.
 
 | Variant | Recipe source SHA-256 | Generated image SHA-256 |
 |---|---|---|
-| boot | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | 2da56629c20efecec88758f6dad0a5632f0eccb96d4e5b0852789a6803ac969b |
-| boot-variant | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | 15bfebb95d36ba38baf5581525724a78dac03e43283c523e66bf3651fdfb1e10 |
-| input | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | 98bde91e82e75eb77dbb09fee0e3eee0e68a0f8219f260171e1c307f67d66ed3 |
-| input-variant | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | 3d0199985c15bd4b1a15479787ad89bd4d491608ea3df3f4bbcc0c9032f0e4d9 |
-| console | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | 04cc237655b8c08e5e55269306e7cb019f35510cc0e4b1d60a1c2e50abc0c488 |
-| console-variant | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | 8c2205c2c39cf9c676f99f58affd0234c7521dc8023d5b5e200f04ddd706c24e |
-| riot-ports | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | b0cb7a2f0fc98aca6413306f053952b866f0a7904a5015658b708243f1fd8561 |
-| riot-ports-variant | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | cd35366abcb75da57e03fb59d7540587a1dd23bd52a01fd5f6611de1977742b5 |
-| riot-timer | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | 9ecef00d09e2330327e378ed784b40aa740a9b74a58469fdcde064d5937a729a |
-| riot-timer-variant | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | 0676a7f30fdaa0f802d031b2d50998c32c43f0b2bce235a8506bae113a0ad516 |
-| timed-wsync | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | ba3552a6ac7ed773625cc5c86cdfbb05e5254c4ad97b31912f5b30073b8d9976 |
-| timed-wsync-variant | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | 1ddb76a52fb4d848cc667dbeb752be91fe7d655f65522228ae6585d3fef222bb |
-| audio | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | e56286f30b64a943619eab034c03972996ba810c41928ed8aebe5f310f821969 |
-| audio-variant | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | e8cff42e5f55b2cafc63ad3785dab6395c8fbfb3198868d13f2b9183a38d5ea3 |
-| stack | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | 73f9dc4b515ae84768259b939954c3fdbf4eacbae9168f1ba19480557b36c7a7 |
-| edge | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | 5abdf719214b717fadbadfa5c16faf10a9e16c385ef877b562adbe08fcc2c335 |
-| object-probe | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | d41163ee9288dc18537f2b79292dc9b2272e25a7d3b09c150a21e01bfed7a5c4 |
-| frame-probe | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | a4d251a61ae679f4c90e57af08428f3b7421f8c621e7ced77053756b32c70ff4 |
-| audio-probe | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | 9b6e195b56fa80490d16c9960d88c2ad0d3b29e748c656563622240664020f71 |
-| frame-stall | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | 6bc0b1f292f6721be080c6a3b416c124ddeda632f082039d44004a5b19e34651 |
-| input-probe | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | 8be1f5adf51f447f84e77a327dc68ae2e3422d9ceb63ff223a3dd19e0267a6ed |
-| latency-probe | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | 0deb2776f5de4895c61e726e2a6a4b067fe021bb729649f3d143395d0ed73bbb |
-| f8-reset-any | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | ea39881d0f1fcafbdf53e476c7e7074018ea2670c42d61b9be597f1f9281b270 |
-| f8 | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | 896b6e185e9e7ecf5b1c81739ce12f7542922db3ceb4f153339761d953b49600 |
-| f6-reset-any | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | fa3ba4b6ab3e53d393e77fc39c8a1f6626e6ae7a2ff92d6c1f0b9571f27f496c |
-| f6 | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | 04123342a97ce0fe75ba997a7e35750beb652a19396ef576c10eb6148b3b06aa |
-| f4-reset-any | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | d60073be632d018e0519947d8d10f44b3b483ed5711fe66ae1738ad2d7e269ce |
-| f4 | 8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0 | 613b10eb08dbf25068fc295a05b1cfd7e6addbcd22e8b69ba53e70de2cb5080f |
+| boot | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 2da56629c20efecec88758f6dad0a5632f0eccb96d4e5b0852789a6803ac969b |
+| boot-variant | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 15bfebb95d36ba38baf5581525724a78dac03e43283c523e66bf3651fdfb1e10 |
+| input | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 98bde91e82e75eb77dbb09fee0e3eee0e68a0f8219f260171e1c307f67d66ed3 |
+| input-variant | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 3d0199985c15bd4b1a15479787ad89bd4d491608ea3df3f4bbcc0c9032f0e4d9 |
+| console | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 04cc237655b8c08e5e55269306e7cb019f35510cc0e4b1d60a1c2e50abc0c488 |
+| console-variant | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 8c2205c2c39cf9c676f99f58affd0234c7521dc8023d5b5e200f04ddd706c24e |
+| riot-ports | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | b0cb7a2f0fc98aca6413306f053952b866f0a7904a5015658b708243f1fd8561 |
+| riot-ports-variant | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | cd35366abcb75da57e03fb59d7540587a1dd23bd52a01fd5f6611de1977742b5 |
+| riot-timer | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 9ecef00d09e2330327e378ed784b40aa740a9b74a58469fdcde064d5937a729a |
+| riot-timer-variant | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 0676a7f30fdaa0f802d031b2d50998c32c43f0b2bce235a8506bae113a0ad516 |
+| timed-wsync | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | ba3552a6ac7ed773625cc5c86cdfbb05e5254c4ad97b31912f5b30073b8d9976 |
+| timed-wsync-variant | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 1ddb76a52fb4d848cc667dbeb752be91fe7d655f65522228ae6585d3fef222bb |
+| audio | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | e56286f30b64a943619eab034c03972996ba810c41928ed8aebe5f310f821969 |
+| audio-variant | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | e8cff42e5f55b2cafc63ad3785dab6395c8fbfb3198868d13f2b9183a38d5ea3 |
+| stack | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 73f9dc4b515ae84768259b939954c3fdbf4eacbae9168f1ba19480557b36c7a7 |
+| edge | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 5abdf719214b717fadbadfa5c16faf10a9e16c385ef877b562adbe08fcc2c335 |
+| object-probe | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | d41163ee9288dc18537f2b79292dc9b2272e25a7d3b09c150a21e01bfed7a5c4 |
+| frame-probe | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | a4d251a61ae679f4c90e57af08428f3b7421f8c621e7ced77053756b32c70ff4 |
+| audio-probe | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 9b6e195b56fa80490d16c9960d88c2ad0d3b29e748c656563622240664020f71 |
+| frame-stall | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 6bc0b1f292f6721be080c6a3b416c124ddeda632f082039d44004a5b19e34651 |
+| input-probe | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 8be1f5adf51f447f84e77a327dc68ae2e3422d9ceb63ff223a3dd19e0267a6ed |
+| latency-probe | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 0deb2776f5de4895c61e726e2a6a4b067fe021bb729649f3d143395d0ed73bbb |
+| openbus-frame | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 505db6a3e3bac04bca2788f92c40e937ea40e6b144d070506a8c591964beaba9 |
+| openbus-input | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 90dae76684ac782aeed2003e64842e135420f7acde41a6046b6ec4214a01e6bb |
+| openbus-rmw-frame | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 4abd9715a2bae9a863f9cab27ee1c3236bb134e5d62ab6404d5d225b4e1e29e7 |
+| openbus-audio | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 68f0d72797b6e224bbbf5c20fcfc26b2eaec06e1e2bd03068f6c8c43a05110dd |
+| openbus-read-mask | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | a9ab19d6e5da3f8fa8c85e859ffd055745e2c4a8f0fc1d37898e3e352bfe74c6 |
+| openbus-alias | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 41b9048e5cbef7c4eaf81c80848b58430b4e7e629153c70a2f8ad44d2042baff |
+| openbus-riot-decode | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 3c461633ce405088c4f318ecce1e995949831992907d3735e8145600ece30a71 |
+| openbus-cart-chain | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 6201b252be38a3ed22e95e8e6dc3986ba4f2e9684a722475b7a4d49bb5ffe1ca |
+| f8-reset-any | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | ea39881d0f1fcafbdf53e476c7e7074018ea2670c42d61b9be597f1f9281b270 |
+| f8 | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 896b6e185e9e7ecf5b1c81739ce12f7542922db3ceb4f153339761d953b49600 |
+| f6-reset-any | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | fa3ba4b6ab3e53d393e77fc39c8a1f6626e6ae7a2ff92d6c1f0b9571f27f496c |
+| f6 | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 04123342a97ce0fe75ba997a7e35750beb652a19396ef576c10eb6148b3b06aa |
+| f4-reset-any | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | d60073be632d018e0519947d8d10f44b3b483ed5711fe66ae1738ad2d7e269ce |
+| f4 | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 613b10eb08dbf25068fc295a05b1cfd7e6addbcd22e8b69ba53e70de2cb5080f |
 
 The `audio` guest resets at `$F000`; `audio-variant` resets at `$F200` and
 uses a different marker, color, and delayed register-write layout. Both
@@ -431,7 +439,7 @@ project-authored variants.
 ## Stack and subroutine guest
 
 Variant `stack` is generated with `diagnostic_recipe <output-file> stack`; it
-is listed before `edge` in `--list-variants`. Recipe source SHA-256: `8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0`.
+is listed before `edge` in `--list-variants`. Recipe source SHA-256: `1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39`.
 Generated image SHA-256: `73f9dc4b515ae84768259b939954c3fdbf4eacbae9168f1ba19480557b36c7a7` (the `stack` row of the inventory table above).
 The image is 4096 bytes. The reset vector `$F000` is at image offset `0xFFC`
 and the IRQ/BRK vector `$F200` at offset `0xFFE`; unused bytes are `$EA`.
@@ -478,7 +486,7 @@ patches the entry to a self jump (`ORACLE_MISMATCH: no progress`), and
 ## Edge-opcode guest
 
 Variant `edge` is generated with `diagnostic_recipe <output-file> edge`; it is
-listed after `stack` and before the F-series variants in `--list-variants`. Recipe source SHA-256: `8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0`.
+listed after `stack` and before the F-series variants in `--list-variants`. Recipe source SHA-256: `1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39`.
 Generated image SHA-256: `5abdf719214b717fadbadfa5c16faf10a9e16c385ef877b562adbe08fcc2c335` (the `edge` row of the inventory table above).
 The image is 4096 bytes. The reset vector `$F000` is at image offset `0xFFC`;
 unused bytes are `$EA`. Fragments sit at the image offsets matching their CPU
@@ -555,7 +563,7 @@ Variants `f8-reset-any`, `f8`, `f6-reset-any`, `f6`, `f4-reset-any` and `f4`
 are generated with `diagnostic_recipe <output-file> <variant>`; they are the
 last six entries of `--list-variants`, in that order. The F8 images are
 exactly 8192 bytes (two 4096-byte banks), the F6 images 16384 bytes (four
-banks) and the F4 images 32768 bytes (eight banks). Recipe source SHA-256: `8055aea33949361f3e2fe6a5b225322d0aa016b8dd6a2f33b9e2867b7ce78ba0`. Generated image
+banks) and the F4 images 32768 bytes (eight banks). Recipe source SHA-256: `1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39`. Generated image
 SHA-256 values are the `f8-reset-any` and `f8` rows of the inventory table
 above, together with the four F6 and F4 rows. The F6 and F4 expectations are
 in the same expectation header, each with its own step-by-step derivation

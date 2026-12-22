@@ -211,14 +211,62 @@ add_test(NAME open_bus_wrong_seed COMMAND open_bus --wrong-seed)
 add_test(NAME open_bus_wrong_legacy_seed
   COMMAND open_bus --wrong-legacy-seed
 )
+# Phase 54 LADDER-04: the last-operand mutation control plants the low operand
+# ($FE) as the dummy-read model, so the page-cross dummy lane must fail closed.
+add_test(NAME open_bus_last_operand COMMAND open_bus --last-operand)
 set_tests_properties(
   open_bus_wrong_expectation
   open_bus_constant_fallback
   open_bus_wrong_seed
   open_bus_wrong_legacy_seed
+  open_bus_last_operand
   PROPERTIES
   TIMEOUT 10
   PASS_REGULAR_EXPRESSION "ORACLE_MISMATCH"
+)
+
+# Phase 54 INST-01: the opt-in unmodelled-I/O counter. The positive executable
+# links the always-counter-enabled test archive and compiles with the counter
+# definition so its assertions select the counting branch under both product
+# option states; the option-off executable added in Task 2 links the
+# counter-off archive and asserts zeros.
+add_executable(io_counter unit/test_io_counter.c)
+set_target_properties(io_counter PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO
+)
+target_compile_definitions(io_counter PRIVATE
+  TWX_TEST_TRACE=1
+  TWX_ENABLE_IO_COUNTERS=1
+)
+target_link_libraries(io_counter PRIVATE twx_counter_on_core)
+twx_enable_test_sanitizers(io_counter)
+add_test(NAME io_counter_positive COMMAND io_counter --case=positive)
+add_test(NAME io_counter_zero COMMAND io_counter --case=zero)
+add_test(NAME io_counter_invariance COMMAND io_counter --case=invariance)
+set_tests_properties(io_counter_positive io_counter_zero io_counter_invariance
+  PROPERTIES
+  TIMEOUT 10
+  FAIL_REGULAR_EXPRESSION "not ok|ORACLE_MISMATCH"
+)
+
+# The option-off executable compiles the same source without the counter
+# definition and links the counter-off archive, so it asserts zeros while its
+# positive sibling asserts counts.
+add_executable(io_counter_off unit/test_io_counter.c)
+set_target_properties(io_counter_off PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO
+)
+target_compile_definitions(io_counter_off PRIVATE TWX_TEST_TRACE=1)
+target_link_libraries(io_counter_off PRIVATE twx_counter_off_core)
+twx_enable_test_sanitizers(io_counter_off)
+add_test(NAME io_counter_option_off COMMAND io_counter_off --case=option_off)
+set_tests_properties(io_counter_option_off PROPERTIES
+  TIMEOUT 10
+  FAIL_REGULAR_EXPRESSION "not ok|ORACLE_MISMATCH"
 )
 
 add_executable(cpu_edge_vectors unit/test_cpu_edge_vectors.c)
