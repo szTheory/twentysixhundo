@@ -118,21 +118,27 @@ computer. Queue bytes describe stream input, never device latency.
 The current required inventory is 253 required core lanes, 142 installed
 consumer and host lanes (103 installed consumer lanes and 39 SDL3 host lanes)
 and 121 required libretro lanes. The table below records the v0.12 paired
-qualification on the Phase 61 tree at base `bca330b`, the current record; the
-0d860bd2 pair below it remains historical.
+qualification on the Phase 61 tree at base `f9048d7`, the current record; the
+81839d60 pair below it remains historical.
 
 | Field | Observed value |
 |---|---|
-| Run token and UTC date | `81839d60be91e501ba6ab8d2`; 2026-12-24 |
-| Source identity | Base `bca330b`; source tree SHA-256 `565d9ead73f4d90263f024f318c46149bff370e666afa6ed0e3617cf5a93a1a4`, identical in both transcripts |
+| Run token and UTC date | `d04559b8ce547364bb29b34c`; 2026-12-24 |
+| Source identity | Base `f9048d7`; source tree SHA-256 `e5e3da4f51d7f8d9d5ed8be5adab868ba2ed0bfca6fe0a1675796736898e529f`, identical in both transcripts |
 | Target and toolchain | Darwin/arm64; CMake/CTest 4.4.3; AppleClang 21.0.0.21000101; Unix Makefiles, Release, C17; SDL SDK/runtime 3.4.22 |
 | Automated SDL output | `SDL_VIDEO_DRIVER=dummy`, `SDL_AUDIO_DRIVER=dummy`; `SDL3_DUMMY_READY` reported hidden software rendering |
 | Required inventory | 253/253 core and 142/142 installed consumer/host lanes per mode (103 consumer and 39 SDL3 host lanes) plus 121/121 libretro lanes. This Darwin run does not build the Linux libretro module; the libretro count is the live fail-closed inventory measured in the pinned Linux release lane |
 | Beacon routes | F6: 49 frames, 4 stages, 6 pictures, 5 cue samples; F4: 75 frames, 8 stages, 10 pictures, 5 cue samples; both receipts include `boundary_controls=pass` |
-| Regular | `FULL_HOST_CHECK_PASSED`; 253/253 core (14.63 s CTest) and 142/142 installed consumer/host lanes (12.37 s CTest), complete mode 58.43 s |
-| ASan + UBSan | `FULL_HOST_CHECK_PASSED`; 253/253 core (38.76 s CTest) and 142/142 installed consumer/host lanes (33.47 s CTest), complete mode 136.66 s; no sanitizer finding |
+| Regular | `FULL_HOST_CHECK_PASSED`; 253/253 core (17.19 s CTest) and 142/142 installed consumer/host lanes (12.93 s CTest), complete mode 67.97 s |
+| ASan + UBSan | `FULL_HOST_CHECK_PASSED`; 253/253 core (40.04 s CTest) and 142/142 installed consumer/host lanes (33.51 s CTest), complete mode 137.40 s; no sanitizer finding |
 | Paired completion | The outer driver printed `QUALIFICATION_PASSED: regular and ASan+UBSan canonical runs` and exited 0; both modes stayed within the 180-second cap. That driver output and exit status were observed at the terminal, not written to the retained per-mode transcripts, whose last check line is `FULL_HOST_CHECK_PASSED` |
-| Retained transcripts | `build/qualification-81839d60be91e501ba6ab8d2/regular.log` and `build/qualification-81839d60be91e501ba6ab8d2/asan-ubsan.log` |
+| Retained transcripts | `build/qualification-d04559b8ce547364bb29b34c/regular.log` and `build/qualification-d04559b8ce547364bb29b34c/asan-ubsan.log` |
+
+The `81839d60be91e501ba6ab8d2` run of 2026-12-24 recorded 253/253 core and
+142/142 installed consumer and host lanes at base commit `bca330b` and source
+tree SHA-256 `565d9ead73f4d90263f024f318c46149bff370e666afa6ed0e3617cf5a93a1a4`,
+with regular complete mode 58.43 s and sanitized complete mode 136.66 s; those
+counts and durations remain that run's observation.
 
 The `0d860bd2f6259ddab4073ebe` run of 2026-12-24 recorded 253/253 core and
 142/142 installed consumer and host lanes at base commit `4199a88` and source

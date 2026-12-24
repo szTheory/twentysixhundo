@@ -432,11 +432,15 @@ execute_process(
   ERROR_VARIABLE TWX_PAL_ORDER_CTRL_ERROR)
 set(TWX_PAL_ORDER_CTRL_LOG "${TWX_PAL_ORDER_CTRL_OUTPUT}${TWX_PAL_ORDER_CTRL_ERROR}")
 if(NOT "${TWX_PAL_ORDER_CTRL_RESULT}" STREQUAL "0" OR
-   NOT TWX_PAL_ORDER_CTRL_LOG MATCHES "PAL_DIAGNOSTIC_ORDER_CONTROLS_OK modes=7")
+   NOT TWX_PAL_ORDER_CTRL_LOG MATCHES "PAL_DIAGNOSTIC_ORDER_CONTROLS_OK modes=9")
   message(FATAL_ERROR
     "PAL_DIAGNOSTIC_CONTENT_CONTROL_VACUOUS: the order control suite did not pass (${TWX_PAL_ORDER_CTRL_RESULT}): ${TWX_PAL_ORDER_CTRL_LOG}")
 endif()
-message(STATUS "PAL_DIAGNOSTIC_CONTROL_REJECTED: order-controls (modes=7)")
+# Surface the order sub-suite's own markers in this transcript, so the ordered,
+# misordered and unavailable controls are observable evidence here rather than a
+# captured string that a green run discards.
+message(STATUS "${TWX_PAL_ORDER_CTRL_LOG}")
+message(STATUS "PAL_DIAGNOSTIC_CONTROL_REJECTED: order-controls (modes=9)")
 
 # The originals must be unchanged.
 set(TWX_PAL_AFTER "")

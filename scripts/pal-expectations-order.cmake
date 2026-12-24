@@ -26,10 +26,19 @@ cmake_minimum_required(VERSION 3.21)
 # also prints PAL_DIAGNOSTIC_ORDER_HISTORY_UNAVAILABLE naming the absent fact.
 # Failure codes: PAL_DIAGNOSTIC_ORDER_INPUT, PAL_DIAGNOSTIC_ORDER_DIGEST and
 # PAL_DIAGNOSTIC_ORDER_VIOLATION. The history-unavailable path never returns a
-# bare pass. Control modes (reversed, equal, missing, violation, pair-substituted
-# and two snapshot-repository modes) run against synthetic repositories and each
-# prove the guard refuses a substituted or misordered pair or reports the named
-# history gap; a control that reports the wrong result is _CONTROL_VACUOUS.
+# bare pass, and its detail names the git command, exit status and stderr it ran
+# so a portability failure self-describes instead of surfacing as a bare code.
+# Every history query is invoked with `git -C <root>`, the form already proven on
+# the Windows runner, so the queries do not depend on the process working
+# directory.
+#
+# Control modes (nine) run against synthetic repositories and each prove the
+# guard refuses a substituted or misordered pair or reports the named history
+# gap: reversed, equal, missing, violation, pair-substituted, snapshot,
+# snapshot-pair-substituted, ordered (repo-c, present-commit path returns ok) and
+# diagnostic (repo-c, a bogus guest commit is refused with the command and
+# stderr). The suite covers the ordered, misordered and unavailable paths; a
+# control that reports the wrong result is _CONTROL_VACUOUS.
 
 if(NOT DEFINED TWX_PAL_DIAG_ROOT OR "${TWX_PAL_DIAG_ROOT}" STREQUAL "")
   get_filename_component(TWX_PAL_DIAG_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
@@ -137,8 +146,30 @@ function(twx_pal_order_digest FIXTURE_DIR OUT_RESULT OUT_DETAIL)
   set(${OUT_DETAIL} "${TWX_PAL_DIAG_EXPECTATIONS_SHA256}" PARENT_SCOPE)
 endfunction()
 
+# Run one git query against the PAL diagnostic root with the `git -C` form. The
+# invocation does not depend on the process working directory, so it resolves the
+# same on macOS, Linux and the Windows runner that already proves `git -C` for
+# the synthetic repositories. Every call captures the exit status, stdout and
+# stderr, and normalizes CRLF before any comparison.
+function(twx_pal_git OUT_RESULT OUT_OUTPUT OUT_ERROR)
+  execute_process(
+    COMMAND git -C "${TWX_PAL_DIAG_ROOT}" ${ARGN}
+    RESULT_VARIABLE TWX_PAL_GIT_R
+    OUTPUT_VARIABLE TWX_PAL_GIT_O
+    ERROR_VARIABLE TWX_PAL_GIT_E)
+  string(REPLACE "\r" "" TWX_PAL_GIT_O "${TWX_PAL_GIT_O}")
+  string(REPLACE "\r" "" TWX_PAL_GIT_E "${TWX_PAL_GIT_E}")
+  set(${OUT_RESULT} "${TWX_PAL_GIT_R}" PARENT_SCOPE)
+  set(${OUT_OUTPUT} "${TWX_PAL_GIT_O}" PARENT_SCOPE)
+  set(${OUT_ERROR} "${TWX_PAL_GIT_E}" PARENT_SCOPE)
+endfunction()
+
 # Stages two and three: pair sanity and commit ancestry. Returns one of: ok,
-# input, unavailable, violation, with a detail message.
+# input, unavailable, violation, with a detail message. Every git query uses the
+# `git -C` form and every unavailable detail names the command, exit status and
+# stderr it ran, so a future portability failure self-describes. A broken git can
+# neither manufacture a violation nor an ok: only exit 1 from the ancestry check
+# is a violation, and only exit 0 is ok.
 function(twx_pal_order_history EXPECT GUEST OUT_RESULT OUT_DETAIL)
   if("${EXPECT}" STREQUAL "" OR "${GUEST}" STREQUAL "")
     set(${OUT_RESULT} "input" PARENT_SCOPE)
@@ -152,61 +183,72 @@ function(twx_pal_order_history EXPECT GUEST OUT_RESULT OUT_DETAIL)
     return()
   endif()
 
-  execute_process(
-    COMMAND git rev-parse --is-inside-work-tree
-    WORKING_DIRECTORY "${TWX_PAL_DIAG_ROOT}"
-    RESULT_VARIABLE TWX_PAL_GIT_RESULT
-    OUTPUT_VARIABLE TWX_PAL_GIT_OUTPUT
-    ERROR_QUIET)
+  # Work-tree probe: a nonzero exit or an output other than true is the
+  # history-unavailable result, and the detail carries the exact command.
+  twx_pal_git(TWX_PAL_GIT_RESULT TWX_PAL_GIT_OUTPUT TWX_PAL_GIT_ERROR
+    rev-parse --is-inside-work-tree)
   string(STRIP "${TWX_PAL_GIT_OUTPUT}" TWX_PAL_GIT_OUTPUT)
+  string(STRIP "${TWX_PAL_GIT_ERROR}" TWX_PAL_GIT_ERROR)
   if(NOT TWX_PAL_GIT_RESULT EQUAL 0 OR NOT TWX_PAL_GIT_OUTPUT STREQUAL "true")
     set(${OUT_RESULT} "unavailable" PARENT_SCOPE)
     set(${OUT_DETAIL}
-      "PAL_DIAGNOSTIC_ORDER_HISTORY_UNAVAILABLE: ${TWX_PAL_DIAG_ROOT} is not a git work tree; the digest-pair binding verified"
+      "PAL_DIAGNOSTIC_ORDER_HISTORY_UNAVAILABLE: ${TWX_PAL_DIAG_ROOT} is not a git work tree (git -C ${TWX_PAL_DIAG_ROOT} rev-parse --is-inside-work-tree exited ${TWX_PAL_GIT_RESULT}: ${TWX_PAL_GIT_ERROR}); the digest-pair binding verified"
       PARENT_SCOPE)
     return()
   endif()
 
+  # Commit presence: the plain 40-hex value, no peel suffix. On a nonzero exit
+  # the rev-parse --verify probe supplies the human-readable reason, and the
+  # detail names the absent sha and both commands.
   foreach(TWX_PAL_SHA IN ITEMS "${EXPECT}" "${GUEST}")
-    execute_process(
-      COMMAND git cat-file -e "${TWX_PAL_SHA}^{commit}"
-      WORKING_DIRECTORY "${TWX_PAL_DIAG_ROOT}"
-      RESULT_VARIABLE TWX_PAL_CAT_RESULT
-      ERROR_QUIET)
+    twx_pal_git(TWX_PAL_CAT_RESULT TWX_PAL_CAT_OUTPUT TWX_PAL_CAT_ERROR
+      cat-file -e "${TWX_PAL_SHA}")
     if(NOT TWX_PAL_CAT_RESULT EQUAL 0)
+      twx_pal_git(TWX_PAL_VERIFY_RESULT TWX_PAL_VERIFY_OUTPUT TWX_PAL_VERIFY_ERROR
+        rev-parse --verify "${TWX_PAL_SHA}^{commit}")
+      string(STRIP "${TWX_PAL_CAT_ERROR}" TWX_PAL_CAT_ERROR)
+      string(STRIP "${TWX_PAL_VERIFY_ERROR}" TWX_PAL_VERIFY_ERROR)
       set(${OUT_RESULT} "unavailable" PARENT_SCOPE)
       set(${OUT_DETAIL}
-        "PAL_DIAGNOSTIC_ORDER_HISTORY_UNAVAILABLE: commit ${TWX_PAL_SHA} is not in this clone; the digest-pair binding verified"
+        "PAL_DIAGNOSTIC_ORDER_HISTORY_UNAVAILABLE: commit ${TWX_PAL_SHA} is not in this clone (git -C ${TWX_PAL_DIAG_ROOT} cat-file -e ${TWX_PAL_SHA} exited ${TWX_PAL_CAT_RESULT}: ${TWX_PAL_CAT_ERROR}; git -C ${TWX_PAL_DIAG_ROOT} rev-parse --verify ${TWX_PAL_SHA}^{commit} exited ${TWX_PAL_VERIFY_RESULT}: ${TWX_PAL_VERIFY_ERROR}); the digest-pair binding verified"
         PARENT_SCOPE)
       return()
     endif()
   endforeach()
 
-  # Re-derive both add-commits; a hand-written sha cannot match.
-  execute_process(
-    COMMAND git log --diff-filter=A --format=%H -- "${TWX_PAL_ORDER_EXPECT_PATH}"
-    WORKING_DIRECTORY "${TWX_PAL_DIAG_ROOT}"
-    RESULT_VARIABLE TWX_PAL_EXPECT_RESULT
-    OUTPUT_VARIABLE TWX_PAL_EXPECT_OUTPUT
-    ERROR_QUIET
-    OUTPUT_STRIP_TRAILING_WHITESPACE)
+  # Re-derive both add-commits; a hand-written sha cannot match. A broken query
+  # is unavailable, not evidence of a mismatch; only a successful query whose
+  # add-commit differs from the recorded value is input.
+  twx_pal_git(TWX_PAL_EXPECT_RESULT TWX_PAL_EXPECT_OUTPUT TWX_PAL_EXPECT_ERROR
+    log --diff-filter=A --format=%H -- "${TWX_PAL_ORDER_EXPECT_PATH}")
+  if(NOT TWX_PAL_EXPECT_RESULT EQUAL 0)
+    string(STRIP "${TWX_PAL_EXPECT_ERROR}" TWX_PAL_EXPECT_ERROR)
+    set(${OUT_RESULT} "unavailable" PARENT_SCOPE)
+    set(${OUT_DETAIL}
+      "PAL_DIAGNOSTIC_ORDER_HISTORY_UNAVAILABLE: git -C ${TWX_PAL_DIAG_ROOT} log --diff-filter=A --format=%H -- ${TWX_PAL_ORDER_EXPECT_PATH} exited ${TWX_PAL_EXPECT_RESULT}: ${TWX_PAL_EXPECT_ERROR}; the digest-pair binding verified"
+      PARENT_SCOPE)
+    return()
+  endif()
   string(STRIP "${TWX_PAL_EXPECT_OUTPUT}" TWX_PAL_EXPECT_DERIVED)
-  execute_process(
-    COMMAND git log --diff-filter=A --format=%H -- "${TWX_PAL_ORDER_GUEST_PATH}"
-    WORKING_DIRECTORY "${TWX_PAL_DIAG_ROOT}"
-    RESULT_VARIABLE TWX_PAL_GUEST_RESULT
-    OUTPUT_VARIABLE TWX_PAL_GUEST_OUTPUT
-    ERROR_QUIET
-    OUTPUT_STRIP_TRAILING_WHITESPACE)
-  string(STRIP "${TWX_PAL_GUEST_OUTPUT}" TWX_PAL_GUEST_DERIVED)
-  if(NOT TWX_PAL_EXPECT_RESULT EQUAL 0 OR NOT TWX_PAL_EXPECT_DERIVED STREQUAL "${EXPECT}")
+  if(NOT TWX_PAL_EXPECT_DERIVED STREQUAL "${EXPECT}")
     set(${OUT_RESULT} "input" PARENT_SCOPE)
     set(${OUT_DETAIL}
       "the recorded expectations commit '${EXPECT}' is not the add-commit '${TWX_PAL_EXPECT_DERIVED}' of ${TWX_PAL_ORDER_EXPECT_PATH}"
       PARENT_SCOPE)
     return()
   endif()
-  if(NOT TWX_PAL_GUEST_RESULT EQUAL 0 OR NOT TWX_PAL_GUEST_DERIVED STREQUAL "${GUEST}")
+  twx_pal_git(TWX_PAL_GUEST_RESULT TWX_PAL_GUEST_OUTPUT TWX_PAL_GUEST_ERROR
+    log --diff-filter=A --format=%H -- "${TWX_PAL_ORDER_GUEST_PATH}")
+  if(NOT TWX_PAL_GUEST_RESULT EQUAL 0)
+    string(STRIP "${TWX_PAL_GUEST_ERROR}" TWX_PAL_GUEST_ERROR)
+    set(${OUT_RESULT} "unavailable" PARENT_SCOPE)
+    set(${OUT_DETAIL}
+      "PAL_DIAGNOSTIC_ORDER_HISTORY_UNAVAILABLE: git -C ${TWX_PAL_DIAG_ROOT} log --diff-filter=A --format=%H -- ${TWX_PAL_ORDER_GUEST_PATH} exited ${TWX_PAL_GUEST_RESULT}: ${TWX_PAL_GUEST_ERROR}; the digest-pair binding verified"
+      PARENT_SCOPE)
+    return()
+  endif()
+  string(STRIP "${TWX_PAL_GUEST_OUTPUT}" TWX_PAL_GUEST_DERIVED)
+  if(NOT TWX_PAL_GUEST_DERIVED STREQUAL "${GUEST}")
     set(${OUT_RESULT} "input" PARENT_SCOPE)
     set(${OUT_DETAIL}
       "the recorded guest commit '${GUEST}' is not the add-commit '${TWX_PAL_GUEST_DERIVED}' of ${TWX_PAL_ORDER_GUEST_PATH}"
@@ -214,20 +256,28 @@ function(twx_pal_order_history EXPECT GUEST OUT_RESULT OUT_DETAIL)
     return()
   endif()
 
-  execute_process(
-    COMMAND git merge-base --is-ancestor "${EXPECT}" "${GUEST}"
-    WORKING_DIRECTORY "${TWX_PAL_DIAG_ROOT}"
-    RESULT_VARIABLE TWX_PAL_ANCESTRY_RESULT
-    ERROR_QUIET)
-  if(NOT TWX_PAL_ANCESTRY_RESULT EQUAL 0)
+  # Ancestry: exit 0 is ok, exit 1 is the violation result, and any other exit is
+  # unavailable with the command, exit status and stderr.
+  twx_pal_git(TWX_PAL_ANCESTRY_RESULT TWX_PAL_ANCESTRY_OUTPUT TWX_PAL_ANCESTRY_ERROR
+    merge-base --is-ancestor "${EXPECT}" "${GUEST}")
+  if(TWX_PAL_ANCESTRY_RESULT EQUAL 0)
+    set(${OUT_RESULT} "ok" PARENT_SCOPE)
+    set(${OUT_DETAIL} "" PARENT_SCOPE)
+    return()
+  elseif(TWX_PAL_ANCESTRY_RESULT EQUAL 1)
     set(${OUT_RESULT} "violation" PARENT_SCOPE)
     set(${OUT_DETAIL}
       "the expectations add-commit ${EXPECT} is not an ancestor of the guest add-commit ${GUEST}"
       PARENT_SCOPE)
     return()
+  else()
+    string(STRIP "${TWX_PAL_ANCESTRY_ERROR}" TWX_PAL_ANCESTRY_ERROR)
+    set(${OUT_RESULT} "unavailable" PARENT_SCOPE)
+    set(${OUT_DETAIL}
+      "PAL_DIAGNOSTIC_ORDER_HISTORY_UNAVAILABLE: git -C ${TWX_PAL_DIAG_ROOT} merge-base --is-ancestor ${EXPECT} ${GUEST} exited ${TWX_PAL_ANCESTRY_RESULT}: ${TWX_PAL_ANCESTRY_ERROR}; the digest-pair binding verified"
+      PARENT_SCOPE)
+    return()
   endif()
-  set(${OUT_RESULT} "ok" PARENT_SCOPE)
-  set(${OUT_DETAIL} "" PARENT_SCOPE)
 endfunction()
 
 # The ordered proof: the digest stage always runs first and gates the history
@@ -337,6 +387,8 @@ if(DEFINED TWX_PAL_DIAG_ORDER_CONTROL AND NOT "${TWX_PAL_DIAG_ORDER_CONTROL}" ST
     RESULT_VARIABLE TWX_PAL_CTRL_A_REV_EXPECT
     OUTPUT_VARIABLE TWX_PAL_CTRL_A_EXPECT
     OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+  string(REPLACE "\r" "" TWX_PAL_CTRL_A_GUEST "${TWX_PAL_CTRL_A_GUEST}")
+  string(REPLACE "\r" "" TWX_PAL_CTRL_A_EXPECT "${TWX_PAL_CTRL_A_EXPECT}")
   if(NOT TWX_PAL_CTRL_A_ADD_GUEST EQUAL 0 OR NOT TWX_PAL_CTRL_A_COMMIT_GUEST EQUAL 0 OR
      NOT TWX_PAL_CTRL_A_ADD_EXPECT EQUAL 0 OR NOT TWX_PAL_CTRL_A_COMMIT_EXPECT EQUAL 0 OR
      NOT TWX_PAL_CTRL_A_REV_GUEST EQUAL 0 OR NOT TWX_PAL_CTRL_A_REV_EXPECT EQUAL 0 OR
@@ -354,14 +406,14 @@ if(DEFINED TWX_PAL_DIAG_ORDER_CONTROL AND NOT "${TWX_PAL_DIAG_ORDER_CONTROL}" ST
   twx_pal_order_proof("${TWX_PAL_CTRL_FIXTURE_A}" "${TWX_PAL_CTRL_A_GUEST}" "${TWX_PAL_CTRL_A_EXPECT}"
     TWX_PAL_CTRL_RESULT TWX_PAL_CTRL_DETAIL)
   if(NOT TWX_PAL_CTRL_RESULT STREQUAL "input")
-    message(FATAL_ERROR "PAL_DIAGNOSTIC_ORDER_CONTROL_VACUOUS: the reversed pair reported '${TWX_PAL_CTRL_RESULT}'")
+    message(FATAL_ERROR "PAL_DIAGNOSTIC_ORDER_CONTROL_VACUOUS: the reversed pair reported '${TWX_PAL_CTRL_RESULT}': ${TWX_PAL_CTRL_DETAIL}")
   endif()
   message(STATUS "PAL_DIAGNOSTIC_ORDER_CONTROL_REJECTED: reversed (${TWX_PAL_CTRL_RESULT})")
 
   twx_pal_order_proof("${TWX_PAL_CTRL_FIXTURE_A}" "${TWX_PAL_CTRL_A_EXPECT}" "${TWX_PAL_CTRL_A_EXPECT}"
     TWX_PAL_CTRL_RESULT TWX_PAL_CTRL_DETAIL)
   if(NOT TWX_PAL_CTRL_RESULT STREQUAL "input")
-    message(FATAL_ERROR "PAL_DIAGNOSTIC_ORDER_CONTROL_VACUOUS: the equal pair reported '${TWX_PAL_CTRL_RESULT}'")
+    message(FATAL_ERROR "PAL_DIAGNOSTIC_ORDER_CONTROL_VACUOUS: the equal pair reported '${TWX_PAL_CTRL_RESULT}': ${TWX_PAL_CTRL_DETAIL}")
   endif()
   message(STATUS "PAL_DIAGNOSTIC_ORDER_CONTROL_REJECTED: equal (${TWX_PAL_CTRL_RESULT})")
 
@@ -370,7 +422,7 @@ if(DEFINED TWX_PAL_DIAG_ORDER_CONTROL AND NOT "${TWX_PAL_DIAG_ORDER_CONTROL}" ST
   twx_pal_order_proof("${TWX_PAL_CTRL_FIXTURE_A}" "${TWX_PAL_CTRL_A_EXPECT}"
     "0000000000000000000000000000000000000000" TWX_PAL_CTRL_RESULT TWX_PAL_CTRL_DETAIL)
   if(NOT TWX_PAL_CTRL_RESULT STREQUAL "unavailable")
-    message(FATAL_ERROR "PAL_DIAGNOSTIC_ORDER_CONTROL_VACUOUS: the missing commit reported '${TWX_PAL_CTRL_RESULT}'")
+    message(FATAL_ERROR "PAL_DIAGNOSTIC_ORDER_CONTROL_VACUOUS: the missing commit reported '${TWX_PAL_CTRL_RESULT}': ${TWX_PAL_CTRL_DETAIL}")
   endif()
   string(FIND "${TWX_PAL_CTRL_DETAIL}" "0000000000000000000000000000000000000000" TWX_PAL_CTRL_MISSING_POS)
   if(TWX_PAL_CTRL_MISSING_POS EQUAL -1)
@@ -383,7 +435,7 @@ if(DEFINED TWX_PAL_DIAG_ORDER_CONTROL AND NOT "${TWX_PAL_DIAG_ORDER_CONTROL}" ST
   twx_pal_order_proof("${TWX_PAL_CTRL_FIXTURE_A}" "${TWX_PAL_CTRL_A_EXPECT}" "${TWX_PAL_CTRL_A_GUEST}"
     TWX_PAL_CTRL_RESULT TWX_PAL_CTRL_DETAIL)
   if(NOT TWX_PAL_CTRL_RESULT STREQUAL "violation")
-    message(FATAL_ERROR "PAL_DIAGNOSTIC_ORDER_CONTROL_VACUOUS: the misordered add-commits reported '${TWX_PAL_CTRL_RESULT}'")
+    message(FATAL_ERROR "PAL_DIAGNOSTIC_ORDER_CONTROL_VACUOUS: the misordered add-commits reported '${TWX_PAL_CTRL_RESULT}': ${TWX_PAL_CTRL_DETAIL}")
   endif()
   message(STATUS "PAL_DIAGNOSTIC_ORDER_CONTROL_REJECTED: violation (${TWX_PAL_CTRL_RESULT})")
 
@@ -395,7 +447,7 @@ if(DEFINED TWX_PAL_DIAG_ORDER_CONTROL AND NOT "${TWX_PAL_DIAG_ORDER_CONTROL}" ST
     "${TWX_PAL_CTRL_A_EXPECT}" "${TWX_PAL_CTRL_A_GUEST}"
     TWX_PAL_CTRL_RESULT TWX_PAL_CTRL_DETAIL)
   if(NOT TWX_PAL_CTRL_RESULT STREQUAL "digest")
-    message(FATAL_ERROR "PAL_DIAGNOSTIC_ORDER_CONTROL_VACUOUS: the substituted pair reported '${TWX_PAL_CTRL_RESULT}' in repo A")
+    message(FATAL_ERROR "PAL_DIAGNOSTIC_ORDER_CONTROL_VACUOUS: the substituted pair reported '${TWX_PAL_CTRL_RESULT}' in repo A: ${TWX_PAL_CTRL_DETAIL}")
   endif()
   message(STATUS "PAL_DIAGNOSTIC_ORDER_CONTROL_REJECTED: pair-substituted (${TWX_PAL_CTRL_RESULT})")
 
@@ -436,7 +488,7 @@ if(DEFINED TWX_PAL_DIAG_ORDER_CONTROL AND NOT "${TWX_PAL_DIAG_ORDER_CONTROL}" ST
     "${TWX_PAL_DIAG_EXPECTATIONS_COMMIT}" "${TWX_PAL_DIAG_GUEST_COMMIT}"
     TWX_PAL_CTRL_RESULT TWX_PAL_CTRL_DETAIL)
   if(NOT TWX_PAL_CTRL_RESULT STREQUAL "unavailable")
-    message(FATAL_ERROR "PAL_DIAGNOSTIC_ORDER_CONTROL_VACUOUS: the snapshot repo reported '${TWX_PAL_CTRL_RESULT}'")
+    message(FATAL_ERROR "PAL_DIAGNOSTIC_ORDER_CONTROL_VACUOUS: the snapshot repo reported '${TWX_PAL_CTRL_RESULT}': ${TWX_PAL_CTRL_DETAIL}")
   endif()
   message(STATUS "PAL_DIAGNOSTIC_ORDER_CONTROL_DIGEST_ONLY: snapshot (${TWX_PAL_CTRL_RESULT})")
 
@@ -448,11 +500,89 @@ if(DEFINED TWX_PAL_DIAG_ORDER_CONTROL AND NOT "${TWX_PAL_DIAG_ORDER_CONTROL}" ST
     "${TWX_PAL_DIAG_EXPECTATIONS_COMMIT}" "${TWX_PAL_DIAG_GUEST_COMMIT}"
     TWX_PAL_CTRL_RESULT TWX_PAL_CTRL_DETAIL)
   if(NOT TWX_PAL_CTRL_RESULT STREQUAL "digest")
-    message(FATAL_ERROR "PAL_DIAGNOSTIC_ORDER_CONTROL_VACUOUS: the substituted pair reported '${TWX_PAL_CTRL_RESULT}' in repo B")
+    message(FATAL_ERROR "PAL_DIAGNOSTIC_ORDER_CONTROL_VACUOUS: the substituted pair reported '${TWX_PAL_CTRL_RESULT}' in repo B: ${TWX_PAL_CTRL_DETAIL}")
   endif()
   message(STATUS "PAL_DIAGNOSTIC_ORDER_CONTROL_REJECTED: snapshot-pair-substituted (${TWX_PAL_CTRL_RESULT})")
 
-  message(STATUS "PAL_DIAGNOSTIC_ORDER_CONTROLS_OK modes=7")
+  # Repo C: real history with the expectations header committed first and the
+  # guest second, so the present-commit path (commit resolution, add-commit
+  # re-derivation and ancestry) returns ok on every OS, including the Windows
+  # runner that never reached this path before. A second mode supplies a
+  # non-commit guest value and requires the self-describing unavailable detail.
+  set(TWX_PAL_CTRL_REPO_C "${TWX_PAL_DIAG_ORDER_WORK_DIR}/repo-c")
+  set(TWX_PAL_CTRL_FIXTURE_C "${TWX_PAL_CTRL_REPO_C}/tests/fixtures/pal_diagnostic")
+  twx_pal_order_copy_fixture("${TWX_PAL_CTRL_FIXTURE_C}")
+  execute_process(
+    COMMAND git init -q "${TWX_PAL_CTRL_REPO_C}"
+    RESULT_VARIABLE TWX_PAL_CTRL_C_INIT
+    ERROR_QUIET)
+  if(NOT TWX_PAL_CTRL_C_INIT EQUAL 0)
+    message(FATAL_ERROR "PAL_DIAGNOSTIC_ORDER_INPUT: git init failed for control repo C")
+  endif()
+  execute_process(COMMAND git -C "${TWX_PAL_CTRL_REPO_C}" config user.email "control@example.invalid" ERROR_QUIET)
+  execute_process(COMMAND git -C "${TWX_PAL_CTRL_REPO_C}" config user.name "control" ERROR_QUIET)
+  execute_process(
+    COMMAND git -C "${TWX_PAL_CTRL_REPO_C}" add tests/fixtures/pal_diagnostic/pal_diagnostic_expectations.h
+    RESULT_VARIABLE TWX_PAL_CTRL_C_ADD_EXPECT ERROR_QUIET)
+  execute_process(
+    COMMAND git -C "${TWX_PAL_CTRL_REPO_C}" commit -q -m "add expectations"
+    RESULT_VARIABLE TWX_PAL_CTRL_C_COMMIT_EXPECT ERROR_QUIET)
+  execute_process(
+    COMMAND git -C "${TWX_PAL_CTRL_REPO_C}" rev-parse HEAD
+    RESULT_VARIABLE TWX_PAL_CTRL_C_REV_EXPECT
+    OUTPUT_VARIABLE TWX_PAL_CTRL_C_EXPECT
+    OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+  execute_process(
+    COMMAND git -C "${TWX_PAL_CTRL_REPO_C}" add tests/fixtures/pal_diagnostic/pal_diagnostic.asm
+    RESULT_VARIABLE TWX_PAL_CTRL_C_ADD_GUEST ERROR_QUIET)
+  execute_process(
+    COMMAND git -C "${TWX_PAL_CTRL_REPO_C}" commit -q -m "add guest"
+    RESULT_VARIABLE TWX_PAL_CTRL_C_COMMIT_GUEST ERROR_QUIET)
+  execute_process(
+    COMMAND git -C "${TWX_PAL_CTRL_REPO_C}" rev-parse HEAD
+    RESULT_VARIABLE TWX_PAL_CTRL_C_REV_GUEST
+    OUTPUT_VARIABLE TWX_PAL_CTRL_C_GUEST
+    OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+  string(REPLACE "\r" "" TWX_PAL_CTRL_C_EXPECT "${TWX_PAL_CTRL_C_EXPECT}")
+  string(REPLACE "\r" "" TWX_PAL_CTRL_C_GUEST "${TWX_PAL_CTRL_C_GUEST}")
+  if(NOT TWX_PAL_CTRL_C_ADD_EXPECT EQUAL 0 OR NOT TWX_PAL_CTRL_C_COMMIT_EXPECT EQUAL 0 OR
+     NOT TWX_PAL_CTRL_C_ADD_GUEST EQUAL 0 OR NOT TWX_PAL_CTRL_C_COMMIT_GUEST EQUAL 0 OR
+     NOT TWX_PAL_CTRL_C_REV_EXPECT EQUAL 0 OR NOT TWX_PAL_CTRL_C_REV_GUEST EQUAL 0 OR
+     "${TWX_PAL_CTRL_C_EXPECT}" STREQUAL "" OR "${TWX_PAL_CTRL_C_GUEST}" STREQUAL "")
+    message(FATAL_ERROR "PAL_DIAGNOSTIC_ORDER_INPUT: could not build control repository C")
+  endif()
+  file(WRITE "${TWX_PAL_CTRL_FIXTURE_C}/pal_diagnostic_order.lock.cmake"
+    "set(TWX_PAL_DIAG_EXPECTATIONS_COMMIT \"${TWX_PAL_CTRL_C_EXPECT}\")\n"
+    "set(TWX_PAL_DIAG_GUEST_COMMIT \"${TWX_PAL_CTRL_C_GUEST}\")\n")
+
+  set(TWX_PAL_DIAG_ROOT "${TWX_PAL_CTRL_REPO_C}")
+
+  # ordered: the expectations add-commit is an ancestor of the guest add-commit,
+  # so the present-commit path resolves commits, re-derives both add-commits and
+  # confirms ancestry on every OS.
+  twx_pal_order_proof("${TWX_PAL_CTRL_FIXTURE_C}" "${TWX_PAL_CTRL_C_EXPECT}" "${TWX_PAL_CTRL_C_GUEST}"
+    TWX_PAL_CTRL_RESULT TWX_PAL_CTRL_DETAIL)
+  if(NOT TWX_PAL_CTRL_RESULT STREQUAL "ok")
+    message(FATAL_ERROR "PAL_DIAGNOSTIC_ORDER_CONTROL_VACUOUS: the ordered repository reported '${TWX_PAL_CTRL_RESULT}': ${TWX_PAL_CTRL_DETAIL}")
+  endif()
+  message(STATUS "PAL_DIAGNOSTIC_ORDER_CONTROL_OK: ordered (${TWX_PAL_CTRL_RESULT})")
+
+  # diagnostic: a non-commit guest value must be refused as unavailable, and the
+  # detail must name the rev-parse probe and its fatal stderr, so a future
+  # portability failure self-describes instead of surfacing as a bare code.
+  twx_pal_order_proof("${TWX_PAL_CTRL_FIXTURE_C}" "${TWX_PAL_CTRL_C_EXPECT}" "not-a-commit"
+    TWX_PAL_CTRL_RESULT TWX_PAL_CTRL_DETAIL)
+  if(NOT TWX_PAL_CTRL_RESULT STREQUAL "unavailable")
+    message(FATAL_ERROR "PAL_DIAGNOSTIC_ORDER_CONTROL_VACUOUS: the bogus guest commit reported '${TWX_PAL_CTRL_RESULT}': ${TWX_PAL_CTRL_DETAIL}")
+  endif()
+  string(FIND "${TWX_PAL_CTRL_DETAIL}" "rev-parse" TWX_PAL_CTRL_DIAG_REV_POS)
+  string(FIND "${TWX_PAL_CTRL_DETAIL}" "fatal:" TWX_PAL_CTRL_DIAG_FATAL_POS)
+  if(TWX_PAL_CTRL_DIAG_REV_POS EQUAL -1 OR TWX_PAL_CTRL_DIAG_FATAL_POS EQUAL -1)
+    message(FATAL_ERROR "PAL_DIAGNOSTIC_ORDER_CONTROL_VACUOUS: the bogus-commit detail did not name rev-parse and fatal: ${TWX_PAL_CTRL_DETAIL}")
+  endif()
+  message(STATUS "PAL_DIAGNOSTIC_ORDER_CONTROL_DIAGNOSTIC: unavailable")
+
+  message(STATUS "PAL_DIAGNOSTIC_ORDER_CONTROLS_OK modes=9")
   file(REMOVE_RECURSE "${TWX_PAL_DIAG_ORDER_WORK_DIR}")
   return()
 endif()
