@@ -254,3 +254,4 @@ REGION_MARKERS_END:
     rorg $FFFC
     .word Reset              ; reset
     .word Reset              ; IRQ/BRK
+; FROZEN-EXPECTATIONS-SHA256: 4132590ea90abcb0645a2219cee32373592277c2084c869deaa056df801df655

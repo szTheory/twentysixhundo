@@ -383,27 +383,38 @@ if(NOT "${TWX_PAL_LAYOUT_CTRL_RESULT}" STREQUAL "0" OR
 endif()
 message(STATUS "PAL_DIAGNOSTIC_CONTROL_REJECTED: layout-controls (kinds=11)")
 
-# 12. An inverted order pair driven through the real guard. The case fixture
-# holds a swapped lock while the guard still reads the repository history.
+# 12. A substituted digest pair driven through the real guard. The case fixture
+# rewrites the guest marker to the asm digest and re-pins the mutated asm, so the
+# binding no longer commits to the frozen header. This is the snapshot-valid
+# inverted-order control: it is refused by the digest stage with or without git
+# history, where a swapped commit pair would stay vacuous on a historyless clone.
 twx_pal_prepare_case(order)
-file(WRITE "${TWX_CASE_ROOT}/tests/fixtures/pal_diagnostic/pal_diagnostic_order.lock.cmake"
-  "set(TWX_PAL_DIAG_EXPECTATIONS_COMMIT \"${TWX_PAL_DIAG_GUEST_COMMIT}\")\n"
-  "set(TWX_PAL_DIAG_GUEST_COMMIT \"${TWX_PAL_DIAG_EXPECTATIONS_COMMIT}\")\n")
+set(TWX_ORDER_CASE_FIXTURE "${TWX_CASE_ROOT}/tests/fixtures/pal_diagnostic")
+file(READ "${TWX_ORDER_CASE_FIXTURE}/pal_diagnostic.asm" TWX_ORDER_ASM_TEXT)
+string(REGEX REPLACE "FROZEN-EXPECTATIONS-SHA256: [0-9a-f]+"
+  "FROZEN-EXPECTATIONS-SHA256: ${TWX_PAL_DIAG_INPUT_ASM_SHA256}"
+  TWX_ORDER_ASM_TEXT "${TWX_ORDER_ASM_TEXT}")
+file(WRITE "${TWX_ORDER_CASE_FIXTURE}/pal_diagnostic.asm" "${TWX_ORDER_ASM_TEXT}")
+file(SHA256 "${TWX_ORDER_CASE_FIXTURE}/pal_diagnostic.asm" TWX_ORDER_MUTATED_ASM_SHA256)
+file(READ "${TWX_ORDER_CASE_FIXTURE}/admission.cmake" TWX_ORDER_ADMISSION_TEXT)
+string(REPLACE "${TWX_PAL_DIAG_INPUT_ASM_SHA256}" "${TWX_ORDER_MUTATED_ASM_SHA256}"
+  TWX_ORDER_ADMISSION_TEXT "${TWX_ORDER_ADMISSION_TEXT}")
+file(WRITE "${TWX_ORDER_CASE_FIXTURE}/admission.cmake" "${TWX_ORDER_ADMISSION_TEXT}")
 execute_process(
   COMMAND "${CMAKE_COMMAND}"
     "-DTWX_PAL_DIAG_ROOT=${TWX_PAL_DIAG_ROOT}"
-    "-DTWX_PAL_DIAG_FIXTURE_DIR=${TWX_CASE_ROOT}/tests/fixtures/pal_diagnostic"
+    "-DTWX_PAL_DIAG_FIXTURE_DIR=${TWX_ORDER_CASE_FIXTURE}"
     -P "${TWX_PAL_DIAG_ROOT}/scripts/pal-expectations-order.cmake"
   TIMEOUT 60
   RESULT_VARIABLE TWX_ORDER_RESULT
   OUTPUT_VARIABLE TWX_ORDER_OUTPUT
   ERROR_VARIABLE TWX_ORDER_ERROR)
 set(TWX_ORDER_LOG "${TWX_ORDER_OUTPUT}${TWX_ORDER_ERROR}")
-string(FIND "${TWX_ORDER_LOG}" "PAL_DIAGNOSTIC_ORDER_INPUT:" TWX_ORDER_POSITION)
+string(FIND "${TWX_ORDER_LOG}" "PAL_DIAGNOSTIC_ORDER_DIGEST:" TWX_ORDER_POSITION)
 if("${TWX_ORDER_RESULT}" STREQUAL "0" OR TWX_ORDER_POSITION EQUAL -1)
-  message(FATAL_ERROR "PAL_DIAGNOSTIC_CONTENT_CONTROL_VACUOUS: the inverted order pair was accepted (${TWX_ORDER_RESULT}): ${TWX_ORDER_LOG}")
+  message(FATAL_ERROR "PAL_DIAGNOSTIC_CONTENT_CONTROL_VACUOUS: the substituted digest pair was accepted (${TWX_ORDER_RESULT}): ${TWX_ORDER_LOG}")
 endif()
-twx_pal_note_rejected("PAL_DIAGNOSTIC_ORDER_INPUT (inverted pair)")
+twx_pal_note_rejected("PAL_DIAGNOSTIC_ORDER_DIGEST (substituted pair)")
 
 # 15. The order mutation-control suite. It runs against a synthetic repository,
 # so the ancestry-violation branch is reachable and the suite does not depend on
@@ -421,11 +432,11 @@ execute_process(
   ERROR_VARIABLE TWX_PAL_ORDER_CTRL_ERROR)
 set(TWX_PAL_ORDER_CTRL_LOG "${TWX_PAL_ORDER_CTRL_OUTPUT}${TWX_PAL_ORDER_CTRL_ERROR}")
 if(NOT "${TWX_PAL_ORDER_CTRL_RESULT}" STREQUAL "0" OR
-   NOT TWX_PAL_ORDER_CTRL_LOG MATCHES "PAL_DIAGNOSTIC_ORDER_CONTROLS_OK modes=4")
+   NOT TWX_PAL_ORDER_CTRL_LOG MATCHES "PAL_DIAGNOSTIC_ORDER_CONTROLS_OK modes=7")
   message(FATAL_ERROR
     "PAL_DIAGNOSTIC_CONTENT_CONTROL_VACUOUS: the order control suite did not pass (${TWX_PAL_ORDER_CTRL_RESULT}): ${TWX_PAL_ORDER_CTRL_LOG}")
 endif()
-message(STATUS "PAL_DIAGNOSTIC_CONTROL_REJECTED: order-controls (modes=4)")
+message(STATUS "PAL_DIAGNOSTIC_CONTROL_REJECTED: order-controls (modes=7)")
 
 # The originals must be unchanged.
 set(TWX_PAL_AFTER "")

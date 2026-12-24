@@ -666,6 +666,7 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "pal_diagnostic_content_controls"
     "pal_diagnostic_order"
     "PAL_DIAGNOSTIC_ORDER_HISTORY_UNAVAILABLE"
+    "PAL_DIAGNOSTIC_ORDER_DIGEST_PROOF_OK"
     "${TWX_PAL_DIAG_DOC_SHA256_pal_diagnostic_pal_diagnostic_asm}"
     "${TWX_PAL_DIAG_DOC_SHA256_pal_diagnostic_regs_h}"
     "${TWX_PAL_DIAG_DOC_SHA256_pal_diagnostic_NOTICE_md}"

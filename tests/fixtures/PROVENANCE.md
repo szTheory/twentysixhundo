@@ -1429,15 +1429,15 @@ the structure is proven from the authored bytes and the cited public standards.
 
 | Artifact | SHA-256 / identity |
 |---|---|
-| `pal_diagnostic.asm` | `e0083598f48f1fe3f2e43d80db3460e7e233b6fc3cae8ab1d76c5771059164cf` |
+| `pal_diagnostic.asm` | `4a43d055c8c2ea8bfcc56875210db0ed171dffb534d7fd2325b7fbf5058c2961` |
 | `regs.h` | `dee9a54c3f5cd55d6a2497226ada4c16f8fc140b7e77967f02574958386e0280` |
 | `pal_diagnostic/NOTICE.md` | `f41fbe80a68e4aed6437e7d535fca961540483a12c1ea085ade298449424ee3c` |
 | `pal_diagnostic_expectations.h` (frozen contract) | `4132590ea90abcb0645a2219cee32373592277c2084c869deaa056df801df655` |
-| `pal_diagnostic_order.lock.cmake` (commit-order lock) | `c3e9379c8f1b9f116a89dee93d31112d6e6a3fd3208f070e23f1b4c0611fd51c` |
+| `pal_diagnostic_order.lock.cmake` (commit-order lock) | `56a788f8eaa87d5b77f3458046e29edb87c23530a05343b4974f17f7adea2ed6` |
 | DASM source | Version 2.20.18; commit `e629d260b92dd8d2b5c2ff11cbbc6265ebb46946` |
 | DASM source archive | SHA-256 `7d10b78096ba7de0ca6f7a4efe42f5696cae015a1fee0980bb64dc8b29e819a1` |
 | Generated image | 4,096 bytes; `30d3175ad5e0af9a2615601fe8a4c27de2b19756882479c917b3a8f4ca526130` |
-| DASM listing | `731f7f2e80cb0f4658af38f979b3aa2896076e47e7e8f9268e0020b16682eb01` |
+| DASM listing | `feb02bf3eb5ed4814055f2e8c1901c1d895327e0b7ab618ff93b4ddee6029dbc` |
 | DASM symbol file | `64aa430898988def0dd747c95b20b4f77f89f47dd10a40377a1db42063b3b20e` |
 
 The image, listing and symbol digests identify build output. They are recorded
@@ -1484,10 +1484,17 @@ states the frame geometry, the sweep, the VSYNC widths, the line timing, the 128
 colours, the audio schedule, the RIOT counts and the input cadence, and it is
 never refreshed from a run. The cited public standards are the independent
 source. Emulator output is never an expectation for this fixture.
-`scripts/pal-expectations-order.cmake` re-derives each add-commit from git and
-refuses a hand-written sha; on a fresh-history snapshot clone it reports
-`PAL_DIAGNOSTIC_ORDER_HISTORY_UNAVAILABLE`, names the missing fact and still
-verifies the pinned expectations digest, so it never passes silently.
+`scripts/pal-expectations-order.cmake` proves order two ways and neither proof
+can be skipped. On a full-history tree it re-derives each add-commit from git,
+refuses a hand-written sha, and requires the expectations add-commit to be an
+ancestor of the guest add-commit. On a historyless snapshot clone it proves the
+same claim from the pinned digest pair: the guest source carries a trailing
+`FROZEN-EXPECTATIONS-SHA256` marker equal to the pinned expectations digest, so
+the frozen guest bytes commit to the frozen header content, and the guard prints
+`PAL_DIAGNOSTIC_ORDER_DIGEST_PROOF_OK` beside the named
+`PAL_DIAGNOSTIC_ORDER_HISTORY_UNAVAILABLE` gap. A substituted digest pair is
+refused with `PAL_DIAGNOSTIC_ORDER_DIGEST` in either tree, so the inverted-order
+control is non-vacuous with or without history.
 
 Rights. The source is original and project-authored, public register tables are
 cited as hardware facts, and no third-party code, graphics or binaries are
@@ -1502,9 +1509,9 @@ check's own admission report against the manifest. Lane
 changed guest source or register file, a changed notice, a changed expectations
 header, a missing notice, a changed DASM executable, an invalid tool provenance
 file, a wrong pinned image, listing or symbol digest, a mutated image that trips
-exactly one layout kind, and an inverted commit pair driven through the real
+exactly one layout kind, and a substituted digest pair driven through the real
 guard. Lane `pal_diagnostic_order` runs the commit-order guard and accepts either
-`PAL_DIAGNOSTIC_ORDER_OK` or the unavailable status. Related lanes are
+`PAL_DIAGNOSTIC_ORDER_OK` or `PAL_DIAGNOSTIC_ORDER_DIGEST_PROOF_OK`. Related lanes are
 `pal_doc_check` and its control, `pal_arithmetic` and its control.
 
 ## Beacon Relay F6/F4 authored gameplay fixtures

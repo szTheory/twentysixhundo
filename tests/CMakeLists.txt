@@ -1607,7 +1607,7 @@ add_test(NAME pal_diagnostic_order
     "-DTWX_PAL_DIAG_ROOT=${PROJECT_SOURCE_DIR}"
     -P "${PROJECT_SOURCE_DIR}/scripts/pal-expectations-order.cmake")
 set_tests_properties(pal_diagnostic_order PROPERTIES TIMEOUT 60
-  PASS_REGULAR_EXPRESSION "PAL_DIAGNOSTIC_ORDER_OK|PAL_DIAGNOSTIC_ORDER_HISTORY_UNAVAILABLE")
+  PASS_REGULAR_EXPRESSION "PAL_DIAGNOSTIC_ORDER_OK|PAL_DIAGNOSTIC_ORDER_DIGEST_PROOF_OK")
 
 # Phase 60 PAL-HOST-01: the warm-machine rendered-alignment lane. The admitted
 # PAL diagnostic is warmed past its short-VSYNC section and its published window

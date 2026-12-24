@@ -9,7 +9,7 @@ set(TWX_PAL_DIAG_IMAGE_SIZE 4096)
 
 # These hashes bind the rights-reviewed sources, the frozen expectations
 # header, the tool provisioner and the expectations and layout verifiers.
-set(TWX_PAL_DIAG_INPUT_ASM_SHA256 "e0083598f48f1fe3f2e43d80db3460e7e233b6fc3cae8ab1d76c5771059164cf")
+set(TWX_PAL_DIAG_INPUT_ASM_SHA256 "4a43d055c8c2ea8bfcc56875210db0ed171dffb534d7fd2325b7fbf5058c2961")
 set(TWX_PAL_DIAG_INPUT_REGS_SHA256 "dee9a54c3f5cd55d6a2497226ada4c16f8fc140b7e77967f02574958386e0280")
 set(TWX_PAL_DIAG_INPUT_NOTICE_SHA256 "f41fbe80a68e4aed6437e7d535fca961540483a12c1ea085ade298449424ee3c")
 set(TWX_PAL_DIAG_EXPECTATIONS_SHA256 "4132590ea90abcb0645a2219cee32373592277c2084c869deaa056df801df655")
@@ -22,5 +22,5 @@ set(TWX_PAL_DIAG_SCRIPT_SHA256_LAYOUT_VERIFIER "26671ae7127d94a3787c47e9fad81da3
 # run, compares the two images, listings and symbol files, then compares each
 # digest here. A disagreement fails closed rather than refreshing a pin.
 set(TWX_PAL_DIAG_PIN_IMAGE_SHA256 "30d3175ad5e0af9a2615601fe8a4c27de2b19756882479c917b3a8f4ca526130")
-set(TWX_PAL_DIAG_PIN_LISTING_SHA256 "731f7f2e80cb0f4658af38f979b3aa2896076e47e7e8f9268e0020b16682eb01")
+set(TWX_PAL_DIAG_PIN_LISTING_SHA256 "feb02bf3eb5ed4814055f2e8c1901c1d895327e0b7ab618ff93b4ddee6029dbc")
 set(TWX_PAL_DIAG_PIN_SYMBOL_SHA256 "64aa430898988def0dd747c95b20b4f77f89f47dd10a40377a1db42063b3b20e")

@@ -104,13 +104,14 @@ Command, run in the background with the SDL dummy drivers and no window opened:
 
     cmake -DTWX_DASM_ARCHIVE=build/inputs/dasm-v2.20.18.tar.gz -DTWX_ENABLE_SDL3_HOST=ON -P scripts/qualify.cmake
 
-The current pair is the v0.12 qualification at base `4199a88`, which recorded 253 required core lanes, 142 installed consumer and host lanes (103 installed consumer lanes
+The current pair is the v0.12 qualification at base `bca330b`, which recorded 253 required core lanes, 142 installed consumer and host lanes (103 installed consumer lanes
 and 39 SDL3 host lanes), and 121 required libretro lanes, run on the Phase 61
-tree that carries the PAL television profile, the PAL snapshot format 7 and the
-fixed reference-extent libretro lanes. It superseded the Phase 55 pair recorded
-below; that pair's counts and durations remain its own observation. This Darwin
-run does not build the Linux libretro module, so the pinned Linux lane's counts
-are recorded here as its live fail-closed observation.
+tree that carries the PAL television profile, the PAL snapshot format 7, the
+fixed reference-extent libretro lanes and the snapshot-safe PAL diagnostic order
+guard. It superseded the 0d860bd2 pair recorded below; that pair's counts and
+durations remain its own observation. This Darwin run does not build the Linux
+libretro module, so the pinned Linux lane's counts are recorded here as its live
+fail-closed observation.
 
 The rows below are observed-run evidence appended under the documentation freeze
 declared in "Documentation freeze" at the end of this record. No normative
@@ -118,21 +119,30 @@ model, limit, inventory or next-fault-group sentence changed.
 
 | Field | Observed value |
 |---|---|
-| Run token | `0d860bd2f6259ddab4073ebe`; bound 180 seconds per canonical run |
+| Run token | `81839d60be91e501ba6ab8d2`; bound 180 seconds per canonical run |
 | Date | 2026-12-24 (UTC) |
-| Source identity | Base commit `4199a88`; source tree SHA-256 `75d3e277c7ddbd74cbda6f40176bb24014b0a75cc8ae0d62ad8481e84d002bd7`, identical in both transcripts |
+| Source identity | Base commit `bca330b`; source tree SHA-256 `565d9ead73f4d90263f024f318c46149bff370e666afa6ed0e3617cf5a93a1a4`, identical in both transcripts |
 | Toolchain | CMake/CTest 4.4.3; AppleClang 21.0.0.21000101; Darwin/arm64; SDL 3.4.22 SDK/runtime; Unix Makefiles, Release, C17 |
 | Result lines | Both modes: `FULL_HOST_CHECK_PASSED`, retained in each mode's transcript; the outer driver printed `QUALIFICATION_PASSED: regular and ASan+UBSan canonical runs` and exited 0; that output and exit status are not part of the retained per-mode transcripts |
-| Regular | 253/253 core lanes (15.04 s CTest) and 142/142 installed consumer and host lanes (12.63 s CTest); relocated consumer build 1.16 s; whole mode 58.12 s, 32% of its bound |
-| ASan + UBSan | 253/253 core lanes (42.10 s CTest) and 142/142 installed consumer and host lanes (36.48 s CTest); relocated consumer build 1.66 s; whole mode 147.63 s, 82% of its bound; no sanitizer finding |
-| Duration delta | Regular whole mode 58.12 s and ASan+UBSan whole mode 147.63 s against the Phase 55 pair's 48.79 s and 133.38 s: +9.33 s and +14.25 s. Regular core CTest 15.04 s and ASan+UBSan core CTest 42.10 s against the Phase 55 pair's 9.26 s and 35.98 s: +5.78 s and +6.12 s |
+| Regular | 253/253 core lanes (14.63 s CTest) and 142/142 installed consumer and host lanes (12.37 s CTest); relocated consumer build 1.18 s; whole mode 58.43 s, 32% of its bound |
+| ASan + UBSan | 253/253 core lanes (38.76 s CTest) and 142/142 installed consumer and host lanes (33.47 s CTest); relocated consumer build 1.86 s; whole mode 136.66 s, 76% of its bound; no sanitizer finding |
+| Duration delta | Regular whole mode 58.43 s and ASan+UBSan whole mode 136.66 s against the previous 0d860bd2 pair's 58.12 s and 147.63 s: +0.31 s and -10.97 s. Regular core CTest 14.63 s and ASan+UBSan core CTest 38.76 s against that pair's 15.04 s and 42.10 s: -0.41 s and -3.34 s |
 | Format-7 wire | The paired run covers the 562-byte format-7 PAL wire in `SNAPSHOT_WIRE_PASS` and `SNAPSHOT_DOMAINS_PASS`, both modes: the v7 PAL record round-trips, the v6-with-PAL-wire interim is refused, and a v7 PAL record is refused into an NTSC target |
-| Artifact identities | Core archive `af94bee645dceda031906d0c4f770f08d41244d8abd32fa1dc9ef82dbad09260` (regular) and `f7cab6d2c6fb02d6c7bda02d599812f9845443a736d50a7a4fa2a8d9ab27be4a` (ASan+UBSan); relocated `twx_object_probe_consumer` `9a9c390c537de0479282bdcf77ee05b85aeec6df73ceea1c43278015f6af02ac` / `32d7629c493b6c1e7309cc6ada4fc1219175aad5434e648abc8929d669fed2d6`; host `sdl3/twx_sdl3_pcm` `892239c752ba64ea8c5e03639463bdcdf4fabb63f8c00b9cad5b407920e4fde3` / `ce24054e29951018e1202b796e4b5e9e29c53b09ae733e8b37a1aaaaeefc0114` and `sdl3/twx_sdl3_object_picture` `91c38aba14672151d762f7b47e1092172492e8dfdd42bb869e587f44c4dd6749` / `8165c4c5241d3248f3c267d93143e026b153c093b45dccafc5ba631d2b093095`; the complete consumer and host set is in the retained transcripts |
+| Artifact identities | Core archive `bede504058180429604363e0c0daf1e71f1ed2d761f2ed85633af46fec67c3aa` (regular) and `0777d5de0971d4e5d57889ec2f44ae99678fca3c121c9f37dfb810969c601843` (ASan+UBSan); relocated `twx_object_probe_consumer` `9a9c390c537de0479282bdcf77ee05b85aeec6df73ceea1c43278015f6af02ac` / `a9098eaeb8402b13435a53989655fa20c6b4c0fca475d14170789adc86822918`; host `sdl3/twx_sdl3_pcm` `892239c752ba64ea8c5e03639463bdcdf4fabb63f8c00b9cad5b407920e4fde3` / `d4be9fccd494c08c25d731e2eb2c85a7241ef90de12686d29b297f259ab82f13` and `sdl3/twx_sdl3_object_picture` `91c38aba14672151d762f7b47e1092172492e8dfdd42bb869e587f44c4dd6749` / `63d547d208cae97d859f1f594dc36d9c63e9d0f2933a6d1394dc5138cd232223`; the complete consumer and host set is in the retained transcripts |
 | Missingno cross-check | `MISSINGNO_ADMISSION_OK tests=19 selected=19`, `MISSINGNO_SELFTEST_PASS tests=19 selected=19` and `MISSINGNO_VERIFY_SUBSET_OK files=24`; admission and the differential runner remain part of the core CTest total |
 | SDL output | SDL SDK/runtime 3.4.22; both video and audio used dummy drivers; `SDL3_DUMMY_READY` confirmed a hidden software renderer |
 | Libretro image and toolchain | `twx-libretro-build:ubuntu24.04`, image ID `sha256:ca69ab0b67f53a18b43c0bdda3b5a49c23bb1a6a46de8c77b060dec21b6b678d`; GCC 13.3.0, CMake/CTest 3.28.3, binutils 2.42, `file` 5.45, glibc 2.39 |
 | Libretro lanes | `LIBRETRO_LANE_MODE_PASS: mode=release tests=126` and `LIBRETRO_LANE_MODE_PASS: mode=sanitized tests=109`, with no sanitizer finding; `LIBRETRO_INVENTORY_PASS: lanes=121` in both modes; combined `LIBRETRO_LANE_PASS: release=126 sanitized=109`. Both modes report zero failing lanes: the 28 reference-extent lanes fixed at `3579b69` and the three triage lanes fixed at `4199a88` now pass. This Darwin host runs the lane through `docker run --platform linux/amd64` under qemu emulation; the result is a local observation, and the native-CI tag run remains the green authority |
-| Transcripts | `regular.log` and `asan-ubsan.log` under `build/qualification-0d860bd2f6259ddab4073ebe/`; per-mode build roots were removed by the driver |
+| Transcripts | `regular.log` and `asan-ubsan.log` under `build/qualification-81839d60be91e501ba6ab8d2/` |
+
+The `0d860bd2f6259ddab4073ebe` pair of 2026-12-24 remains historical. At base
+commit `4199a88` and source tree SHA-256
+`75d3e277c7ddbd74cbda6f40176bb24014b0a75cc8ae0d62ad8481e84d002bd7`, identical in
+both transcripts, it recorded 253/253 core and 142/142 installed consumer and
+host lanes with regular whole mode 58.12 s and sanitized whole mode 147.63 s;
+those counts and durations remain that run's observation, and its artifact
+identities are in its retained transcripts under
+`build/qualification-0d860bd2f6259ddab4073ebe/`.
 
 The `c7decddcfe04e0c6d80c1914` pair of 2026-12-22 remains historical. At base
 commit `1184202` and source tree SHA-256
