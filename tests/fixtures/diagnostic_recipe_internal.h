@@ -58,6 +58,15 @@ size_t twx_fixture_build_fseries(
  * emulator output contributes to the image. */
 size_t twx_fixture_build_frame_probe(uint8_t *destination, size_t capacity);
 
+/* Writes the authored 4 KiB "object-probe" guest and returns 4096 on success.
+ * The guest writes COLUP0/GRP0 and drives every TIA object family through
+ * public state, so the Color-class object/colour path is exercised. Returns 0
+ * and writes nothing for a null destination or a capacity below 4096; the
+ * builder assembles the image in a local buffer before touching the
+ * destination, so a refusal leaves it unchanged. No assembler or emulator
+ * output contributes to the image. */
+size_t twx_fixture_build_object_probe(uint8_t *destination, size_t capacity);
+
 /* Writes the authored 4 KiB "audio-probe" guest and returns 4096 on success.
  * The guest is the unchanged frame-probe playfield setup preceded by AUDC0=4,
  * AUDF0=31 and AUDV0=15 writes, assembled from hand-authored bytes at

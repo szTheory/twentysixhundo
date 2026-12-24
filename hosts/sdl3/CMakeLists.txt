@@ -57,6 +57,49 @@ if(BUILD_TESTING)
   set_tests_properties(installed_sdl3_palette_machine_unchanged PROPERTIES TIMEOUT 15
     PASS_REGULAR_EXPRESSION "SDL3_PALETTE_MACHINE_UNCHANGED_PASS:")
 endif()
+add_executable(twx_sdl3_palette_pal ../../tests/host/palette_pal.c presentation.c)
+set_target_properties(twx_sdl3_palette_pal PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
+target_include_directories(twx_sdl3_palette_pal PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/fixtures"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../fixtures")
+target_link_libraries(twx_sdl3_palette_pal PRIVATE twentysixhundo::core SDL3::SDL3)
+if(TWX_ENABLE_SANITIZERS)
+  target_compile_options(twx_sdl3_palette_pal PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+  target_link_options(twx_sdl3_palette_pal PRIVATE -fsanitize=address,undefined)
+endif()
+if(BUILD_TESTING)
+  add_test(NAME installed_sdl3_palette_pal COMMAND twx_sdl3_palette_pal)
+  set_tests_properties(installed_sdl3_palette_pal PROPERTIES TIMEOUT 15
+    PASS_REGULAR_EXPRESSION "SDL3_PALETTE_PAL_PASS:"
+    FAIL_REGULAR_EXPRESSION "PALETTE_PAL_MISMATCH|HARNESS_FAILURE")
+  add_test(NAME installed_sdl3_palette_pal_drift COMMAND twx_sdl3_palette_pal --control palette-drift)
+  set_tests_properties(installed_sdl3_palette_pal_drift PROPERTIES TIMEOUT 15
+    PASS_REGULAR_EXPRESSION "SDL3_PALETTE_PAL_DRIFT_PASS:")
+  add_test(NAME installed_sdl3_palette_pal_native_index COMMAND twx_sdl3_palette_pal --control native-index)
+  set_tests_properties(installed_sdl3_palette_pal_native_index PROPERTIES TIMEOUT 15
+    PASS_REGULAR_EXPRESSION "SDL3_PALETTE_PAL_NATIVE_INDEX_PASS:")
+endif()
+add_executable(twx_sdl3_pal_presentation ../../tests/host/pal_presentation.c presentation.c)
+set_target_properties(twx_sdl3_pal_presentation PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
+target_include_directories(twx_sdl3_pal_presentation PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/fixtures"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../fixtures")
+target_link_libraries(twx_sdl3_pal_presentation PRIVATE twentysixhundo::core SDL3::SDL3)
+if(TWX_ENABLE_SANITIZERS)
+  target_compile_options(twx_sdl3_pal_presentation PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+  target_link_options(twx_sdl3_pal_presentation PRIVATE -fsanitize=address,undefined)
+endif()
+if(BUILD_TESTING)
+  add_test(NAME installed_sdl3_pal_presentation COMMAND twx_sdl3_pal_presentation)
+  set_tests_properties(installed_sdl3_pal_presentation PROPERTIES TIMEOUT 15
+    PASS_REGULAR_EXPRESSION "SDL3_PAL_PRESENTATION_PASS:"
+    FAIL_REGULAR_EXPRESSION "PAL_PRESENTATION_MISMATCH|HARNESS_FAILURE")
+  add_test(NAME installed_sdl3_pal_presentation_controls COMMAND twx_sdl3_pal_presentation --control all)
+  set_tests_properties(installed_sdl3_pal_presentation_controls PROPERTIES TIMEOUT 15
+    PASS_REGULAR_EXPRESSION "SDL3_PAL_PRESENTATION_CONTROLS_PASS:")
+endif()
 add_executable(twx_sdl3_object_picture ../../tests/host/object_picture.c app.c host.c rom.c state_file.c presentation.c video.c)
 set_target_properties(twx_sdl3_object_picture PROPERTIES
   C_STANDARD 17 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)

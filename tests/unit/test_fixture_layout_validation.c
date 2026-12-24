@@ -287,12 +287,14 @@ static const uint8_t openbus_input_first_bytes[] = {0xa9u, 0x00u, 0x85u, 0x01u};
 static const uint8_t openbus_rmw_frame_first_bytes[] = {0xa9u, 0x3eu, 0x85u, 0x08u};
 static const uint8_t openbus_audio_first_bytes[] = {0xa9u, 0x04u, 0x85u, 0x15u};
 static const uint8_t openbus_decode_first_bytes[] = {0xa9u, 0x3eu, 0x85u, 0x08u};
+static const uint8_t object_probe_first_bytes[] = {0xa9u, 0x1eu, 0x85u, 0x06u};
 static const uint8_t frame_reset_vector[] = {0x00u, 0xf0u};
 
 static int check_frame_builder(const char *name,
                                size_t (*build)(uint8_t *, size_t),
                                const uint8_t *first_bytes,
                                size_t first_length,
+                               size_t fill_offset,
                                char *reason,
                                size_t reason_capacity)
 {
@@ -319,7 +321,7 @@ static int check_frame_builder(const char *name,
                        "%s: reset vector bytes differ", name);
         return 0;
     }
-    if (image[0x100u] != 0xeau) {
+    if (image[fill_offset] != 0xeau) {
         (void)snprintf(reason, reason_capacity,
                        "%s: unused bytes are not the $EA fill", name);
         return 0;
@@ -568,59 +570,63 @@ static int check_frame_guests(char *reason, size_t reason_capacity)
     if (!check_frame_builder("frame-probe", twx_fixture_build_frame_probe,
                              frame_probe_first_bytes,
                              sizeof(frame_probe_first_bytes),
-                             reason, reason_capacity)) return 0;
+                             0x100u, reason, reason_capacity)) return 0;
     if (!check_frame_builder("audio-probe", twx_fixture_build_audio_probe,
                              audio_probe_first_bytes,
                              sizeof(audio_probe_first_bytes),
-                             reason, reason_capacity)) return 0;
+                             0x100u, reason, reason_capacity)) return 0;
     if (!check_frame_builder("frame-stall", twx_fixture_build_frame_stall,
                              frame_stall_first_bytes,
                              sizeof(frame_stall_first_bytes),
-                             reason, reason_capacity)) return 0;
+                             0x100u, reason, reason_capacity)) return 0;
     if (!check_frame_builder("input-probe", twx_fixture_build_input_probe,
                              input_probe_first_bytes,
                              sizeof(input_probe_first_bytes),
-                             reason, reason_capacity)) return 0;
+                             0x100u, reason, reason_capacity)) return 0;
     if (!check_frame_builder("latency-probe", twx_fixture_build_latency_probe,
                              latency_probe_first_bytes,
                              sizeof(latency_probe_first_bytes),
-                             reason, reason_capacity)) return 0;
+                             0x100u, reason, reason_capacity)) return 0;
     if (!check_frame_builder("openbus-frame", twx_fixture_build_openbus_frame,
                              openbus_frame_first_bytes,
                              sizeof(openbus_frame_first_bytes),
-                             reason, reason_capacity)) return 0;
+                             0x100u, reason, reason_capacity)) return 0;
     if (!check_frame_builder("openbus-input", twx_fixture_build_openbus_input,
                              openbus_input_first_bytes,
                              sizeof(openbus_input_first_bytes),
-                             reason, reason_capacity)) return 0;
+                             0x100u, reason, reason_capacity)) return 0;
     if (!check_frame_builder("openbus-rmw-frame",
                              twx_fixture_build_openbus_rmw_frame,
                              openbus_rmw_frame_first_bytes,
                              sizeof(openbus_rmw_frame_first_bytes),
-                             reason, reason_capacity)) return 0;
+                             0x100u, reason, reason_capacity)) return 0;
     if (!check_frame_builder("openbus-audio", twx_fixture_build_openbus_audio,
                              openbus_audio_first_bytes,
                              sizeof(openbus_audio_first_bytes),
-                             reason, reason_capacity)) return 0;
+                             0x100u, reason, reason_capacity)) return 0;
     if (!check_frame_builder("openbus-read-mask",
                              twx_fixture_build_openbus_read_mask,
                              openbus_decode_first_bytes,
                              sizeof(openbus_decode_first_bytes),
-                             reason, reason_capacity)) return 0;
+                             0x100u, reason, reason_capacity)) return 0;
     if (!check_frame_builder("openbus-alias", twx_fixture_build_openbus_alias,
                              openbus_decode_first_bytes,
                              sizeof(openbus_decode_first_bytes),
-                             reason, reason_capacity)) return 0;
+                             0x100u, reason, reason_capacity)) return 0;
     if (!check_frame_builder("openbus-riot-decode",
                              twx_fixture_build_openbus_riot_decode,
                              openbus_decode_first_bytes,
                              sizeof(openbus_decode_first_bytes),
-                             reason, reason_capacity)) return 0;
+                             0x100u, reason, reason_capacity)) return 0;
     if (!check_frame_builder("openbus-cart-chain",
                              twx_fixture_build_openbus_cart_chain,
                              openbus_decode_first_bytes,
                              sizeof(openbus_decode_first_bytes),
-                             reason, reason_capacity)) return 0;
+                             0x100u, reason, reason_capacity)) return 0;
+    if (!check_frame_builder("object-probe", twx_fixture_build_object_probe,
+                             object_probe_first_bytes,
+                             sizeof(object_probe_first_bytes),
+                             0x3c2u, reason, reason_capacity)) return 0;
     if (!check_input_probe_reentry(reason, reason_capacity)) return 0;
     return check_latency_probe_reentry(reason, reason_capacity);
 }

@@ -451,11 +451,12 @@ The native API supports the full two-profile by five-board matrix: both
 explicit; the core does not infer it from image size. This is ten supported
 profile/board combinations.
 
-`twx_machine_snapshot_size` reports exactly 562 bytes for a loaded machine.
-`twx_machine_save_snapshot` writes one format-6 record of that extent into
-caller-owned storage. On refusal it sets `written` to zero and leaves the
+`twx_machine_snapshot_size` reports exactly 562 bytes for a loaded machine in
+either timing domain. `twx_machine_save_snapshot` writes one record of that
+extent into caller-owned storage: NTSC writes format 6 and PAL writes format 7,
+at the same 562-byte extent. On refusal it sets `written` to zero and leaves the
 destination bytes unchanged. `twx_machine_restore_snapshot` accepts exact
-format-1, format-2, format-3, format-4, format-5, and format-6 records only when their
+format-1 through format-6 records and the format-7 PAL record only when their
 profile,
 board, image extent, and SHA-256 digest match the currently loaded cartridge.
 It validates the whole candidate before applying any state; malformed,
@@ -488,13 +489,15 @@ missile/ball state to reset values;
 formats 1-3 restore seed the format-4 fields they do not carry (ball enables
 from ENABL, collision mask all clear, comb `68`) by the documented rules; and
 formats 1-4 restore seed both format-5 groups at their all-zero reset values.
-Formats 1-5 restore seed the bus latch `0xFF`. New saves always use format 6. See the
+Formats 1-5 restore seed the bus latch `0xFF`. New saves use format 6 on NTSC and
+format 7 on PAL, at the same 562-byte extent. See the
 [format-1 specification](snapshot-format.md),
 [format-2 specification](snapshot-format-v2.md),
 [format-3 specification](snapshot-format-v3.md),
 [format-4 specification](snapshot-format-v4.md),
-[format-5 specification](snapshot-format-v5.md), and
-[format-6 specification](snapshot-format-v6.md).
+[format-5 specification](snapshot-format-v5.md),
+[format-6 specification](snapshot-format-v6.md), and
+[format-7 specification](snapshot-format-v7.md).
 
 Every release that advertises snapshot format 1 reads valid matching
 format-1 states. A stored-state meaning change requires a new format version.

@@ -68,9 +68,11 @@ static void capture_requested_sample(const twx_machine *machine,
     sample->audio_channel_0 = 0u;
     sample->audio_channel_1 = 0u;
     if (capture_video) {
-        sample->color_code = machine->profile_id == TWX_PROFILE_NTSC_COLOR
-            ? twx_tia_color(machine)
-            : (uint8_t)((machine->tia_registers[0x09u] >> 1) & 0x7fu);
+        sample->color_code =
+            (twx_profile_capabilities(machine->profile_id) &
+             TWX_PROFILE_CAP_COLOR_OBJECTS) != 0u
+                ? twx_tia_color(machine)
+                : (uint8_t)((machine->tia_registers[0x09u] >> 1) & 0x7fu);
         /* The public HBLANK flag follows the same blank end the color path
          * uses, so an early HMOVE's comb flags clocks 68-75 too. */
         if (machine->horizontal_clock < machine->tia_hblank_clocks) {

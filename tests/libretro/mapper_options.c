@@ -138,6 +138,12 @@ static bool model_environment(unsigned cmd, void *data)
             variable->value = model.mapper_value;
             return true;
         }
+        if (strcmp(variable->key, "twx_region") == 0) {
+            /* Answer the registered default so the mapper lane's loads do not
+             * emit the region fallback message. */
+            variable->value = "ntsc";
+            return true;
+        }
         variable->value = NULL;
         return true;
     }
@@ -173,6 +179,51 @@ static bool model_environment(unsigned cmd, void *data)
     default:
         return false;
     }
+}
+
+/* Locate the twx_mapper entry by key in each captured shape. Phase 60 adds the
+ * twx_region option before the mapper, so the mapper is no longer first; these
+ * helpers scan to the NULL-key terminator instead of pinning a position. */
+static const struct retro_core_option_v2_definition *find_v2_mapper(
+    const struct retro_core_option_v2_definition *definitions)
+{
+    size_t i;
+
+    if (!definitions)
+        return NULL;
+    for (i = 0; definitions[i].key != NULL; ++i) {
+        if (strcmp(definitions[i].key, TWX_MAPPER_OPTION_KEY) == 0)
+            return &definitions[i];
+    }
+    return NULL;
+}
+
+static const struct retro_core_option_definition *find_v1_mapper(
+    const struct retro_core_option_definition *definitions)
+{
+    size_t i;
+
+    if (!definitions)
+        return NULL;
+    for (i = 0; definitions[i].key != NULL; ++i) {
+        if (strcmp(definitions[i].key, TWX_MAPPER_OPTION_KEY) == 0)
+            return &definitions[i];
+    }
+    return NULL;
+}
+
+static const struct retro_variable *find_v0_mapper(
+    const struct retro_variable *variables)
+{
+    size_t i;
+
+    if (!variables)
+        return NULL;
+    for (i = 0; variables[i].key != NULL; ++i) {
+        if (strcmp(variables[i].key, TWX_MAPPER_OPTION_KEY) == 0)
+            return &variables[i];
+    }
+    return NULL;
 }
 
 static bool validate_v2(const struct retro_core_option_v2_definition *def)
@@ -229,21 +280,27 @@ static bool validate_v1(const struct retro_core_option_definition *def)
 
 static bool validate_v0(const struct retro_variable *variables)
 {
-    if (!variables || !variables[0].key || !variables[0].value)
+    const struct retro_variable *entry = find_v0_mapper(variables);
+    size_t i;
+    bool terminated = false;
+
+    if (!entry || !entry->key || !entry->value)
         return false;
-    if (strcmp(variables[0].key, TWX_MAPPER_OPTION_KEY) != 0)
+    if (strcmp(entry->key, TWX_MAPPER_OPTION_KEY) != 0)
         return false;
-    if (strcmp(variables[0].value,
+    if (strcmp(entry->value,
             "Cartridge Mapper; unbanked-4k|unbanked-2k|f8-8k|f6-16k|f4-32k") != 0)
         return false;
-    /* Phase 42 appends the presentation-only twx_palette option after the
-     * mapper. The mapper stays first (the v0 default contract) and the table
-     * terminates after the second entry. */
-    if (variables[1].key == NULL)
-        return false;
-    if (variables[2].key != NULL)
-        return false;
-    return true;
+    /* Phase 60 inserts the twx_region option before the mapper, so the mapper
+     * is located by key and its position is no longer pinned. The table must
+     * still terminate with a NULL key within a small fixed bound. */
+    for (i = 0; i < 8; ++i) {
+        if (variables[i].key == NULL) {
+            terminated = true;
+            break;
+        }
+    }
+    return terminated;
 }
 
 static void reset_registration_capture(void)
@@ -269,7 +326,7 @@ static void run_registration_tests(twx_harness_lib *api)
         "v2 registration did not use SET_CORE_OPTIONS_V2 exclusively");
     twx_harness_require(model.v2_categories == NULL,
         "v2 registration supplied a category table");
-    twx_harness_require(validate_v2(model.v2_definitions),
+    twx_harness_require(validate_v2(find_v2_mapper(model.v2_definitions)),
         "v2 registration does not expose the five-value twx_mapper contract");
 
     /* A false v2 return means "no categories", never a fallback. */
@@ -289,7 +346,7 @@ static void run_registration_tests(twx_harness_lib *api)
     twx_harness_require(model.v1_calls == 1 && model.v2_calls == 0 &&
                         model.v0_calls == 0,
         "v1 registration did not use SET_CORE_OPTIONS exclusively");
-    twx_harness_require(validate_v1(model.v1_definitions),
+    twx_harness_require(validate_v1(find_v1_mapper(model.v1_definitions)),
         "v1 registration does not expose the five-value twx_mapper contract");
 
     /* v0: exactly one SET_VARIABLES whose first value is the default. */
@@ -451,8 +508,8 @@ static void run_live_change_tests(twx_harness_lib *api)
     twx_harness_phase = TWX_PHASE_INIT;
     twx_harness_require(
         model.get_variable_update_calls == updates_before + 1 &&
-        model.get_variable_calls == variables_before + 1,
-        "retro_run did not check GET_VARIABLE_UPDATE first or re-read the option once");
+        model.get_variable_calls == variables_before + 3,
+        "retro_run did not check GET_VARIABLE_UPDATE first or read the region, mapper and palette options exactly once each");
     /* The restart-required message is emitted first (the mapper check runs
      * before the advance); the loaded zero-ROM run may then emit one bounded
      * stop diagnostic from the video loop. */

@@ -153,6 +153,22 @@ int main(int argc,char **argv)
     CHECK(twx_host_clock(&h,UINT64_C(16688200))&&h.debt==59736&&!h.overruns,"exactly one frame of lag");
     h=(twx_host){0};twx_host_rebase(&h,0);
     CHECK(twx_host_clock(&h,UINT64_C(16688500))&&h.overruns==1&&!h.debt,"one clock beyond one frame overruns");
+    /* PAL: 3,546,894 cc/s over a 71,136-clock frame. The row-driven clock must
+     * produce the exact debt at the frame boundary and rebase one clock beyond
+     * it, while every NTSC case above stays byte-identical. */
+    uint64_t pal_first=0,pal_twenty_ms=0,pal_frame=0,pal_overrun=0;
+    h=(twx_host){0};h.presentation.region=TWX_PRESENTATION_PAL;twx_host_rebase(&h,0);
+    CHECK(twx_host_clock(&h,282)&&h.debt==1&&!h.overruns,"PAL first color clock");
+    pal_first=h.debt;
+    h=(twx_host){0};h.presentation.region=TWX_PRESENTATION_PAL;twx_host_rebase(&h,0);
+    CHECK(twx_host_clock(&h,UINT64_C(20000000))&&h.debt==70937&&!h.overruns,"PAL 20ms debt");
+    pal_twenty_ms=h.debt;
+    h=(twx_host){0};h.presentation.region=TWX_PRESENTATION_PAL;twx_host_rebase(&h,0);
+    CHECK(twx_host_clock(&h,UINT64_C(20055858))&&h.debt==71136&&!h.overruns,"PAL exactly one frame of lag");
+    pal_frame=h.debt;
+    h=(twx_host){0};h.presentation.region=TWX_PRESENTATION_PAL;twx_host_rebase(&h,0);
+    CHECK(twx_host_clock(&h,UINT64_C(20056140))&&h.overruns==1&&!h.debt,"PAL one clock beyond one frame overruns");
+    pal_overrun=h.overruns;
     h=(twx_host){0};twx_host_rebase(&h,10);h.audio_pcm_count=1;h.audio_float[0]=0.25f;
     CHECK(!twx_host_clock(&h,9)&&h.error==TWX_HOST_CLOCK_FAILURE&&h.stopped&&!h.audio_pcm_count,"clock reversal clears and stops");
     h=(twx_host){0};twx_host_rebase(&h,0);
@@ -200,6 +216,8 @@ int main(int argc,char **argv)
         cpu_ns=(uint64_t)(cpu_end-cpu_start)*UINT64_C(1000000000)/(uint64_t)CLOCKS_PER_SEC;
     printf("PACING_CPU_TIME_OBSERVATION: cpu_ns=%llu turns=2 note=observation-not-threshold\n",
         (unsigned long long)cpu_ns);
-    puts("SDL3_PACING_PASS: anchored deadline underflow wakeup bounded turns event snapshots lifecycle");
+    printf("SDL3_PACING_PASS: anchored deadline underflow wakeup bounded turns event snapshots lifecycle pal_first=%llu pal_20ms=%llu pal_frame=%llu pal_overrun=%llu\n",
+        (unsigned long long)pal_first,(unsigned long long)pal_twenty_ms,
+        (unsigned long long)pal_frame,(unsigned long long)pal_overrun);
     return 0;
 }

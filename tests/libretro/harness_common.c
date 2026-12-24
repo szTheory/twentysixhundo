@@ -18,9 +18,16 @@ enum twx_harness_phase twx_harness_phase = TWX_PHASE_INIT;
 twx_harness_recorder twx_harness_rec;
 int twx_harness_pixel_format_accept = RETRO_PIXEL_FORMAT_XRGB8888;
 const char *twx_harness_option_mapper = NULL;
+const char *twx_harness_option_region = "ntsc";
 bool twx_harness_option_update = false;
 bool twx_harness_savestate_context_present = false;
 unsigned twx_harness_savestate_context = 0u;
+
+/* The capture array is derived from the adapter's capacity; pin its extent so
+ * a later declaration change cannot silently shrink it below one full batch. */
+_Static_assert(sizeof(((twx_harness_recorder *)0)->audio_batch_data) ==
+                   2u * TWX_LIBRETRO_AUDIO_CAPACITY * sizeof(int16_t),
+               "the audio capture buffer must hold one full adapter batch");
 
 static void callback_after_unload(const char *name)
 {
@@ -55,6 +62,20 @@ static void record_video(const void *data, unsigned width, unsigned height,
                 memcpy(twx_harness_rec.video_rgb565, data,
                     sizeof twx_harness_rec.video_rgb565);
             }
+        } else if (width == TWX_HARNESS_FRAME_WIDTH &&
+                   height == TWX_HARNESS_FRAME_MAX_HEIGHT) {
+            /* The PAL 160x228 crop copies into the separate PAL buffers so the
+             * NTSC capture is untouched and the larger frame is never
+             * truncated. */
+            if (pitch == TWX_HARNESS_FRAME_WIDTH * sizeof(uint32_t)) {
+                memcpy(twx_harness_rec.video_argb_pal, data,
+                    sizeof twx_harness_rec.video_argb_pal);
+                twx_harness_rec.video_has_frame_pal = true;
+            } else if (pitch == TWX_HARNESS_FRAME_WIDTH * sizeof(uint16_t)) {
+                memcpy(twx_harness_rec.video_rgb565_pal, data,
+                    sizeof twx_harness_rec.video_rgb565_pal);
+                twx_harness_rec.video_has_frame_pal = true;
+            }
         }
     }
 }
@@ -81,8 +102,8 @@ static size_t record_audio_batch(const int16_t *data, size_t frames)
     }
     ++twx_harness_rec.audio_batch_calls;
     twx_harness_rec.audio_batch_frames = (unsigned)frames;
-    twx_harness_rec.audio_batch_overflow = frames > 1024u;
-    if (data && frames <= 1024u)
+    twx_harness_rec.audio_batch_overflow = frames > TWX_LIBRETRO_AUDIO_CAPACITY;
+    if (data && frames <= TWX_LIBRETRO_AUDIO_CAPACITY)
         memcpy(twx_harness_rec.audio_batch_data, data,
             frames * 2u * sizeof(int16_t));
     return frames;
@@ -225,12 +246,19 @@ static bool record_environment(unsigned cmd, void *data)
             variable->value = twx_harness_option_mapper;
             return true;
         }
+        /* The region option answers its registered default so an existing lane
+         * loads NTSC without the adapter's unset fallback message. */
+        if (strcmp(variable->key, "twx_region") == 0) {
+            variable->value = twx_harness_option_region;
+            return true;
+        }
         /* A real frontend that registered the palette option returns its
-         * default value. Reporting it unset would make every load emit the
+         * default value, region, so the presentation follows the loaded
+         * television region. Reporting it unset would make every load emit the
          * adapter's bounded unset fallback message, which is not what the
          * registered default represents. */
         if (strcmp(variable->key, "twx_palette") == 0) {
-            variable->value = "ntsc";
+            variable->value = "region";
             return true;
         }
         variable->value = NULL;

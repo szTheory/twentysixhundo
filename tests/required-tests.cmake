@@ -19,6 +19,15 @@ set(TWX_REQUIRED_TESTS
   "beacon_live_rows_independence|core"
   "f8game_content|core"
   "f8game_content_controls|core"
+  "pal_doc_check|core"
+  "pal_doc_controls|core"
+  "pal_arithmetic|core"
+  "pal_arithmetic_controls|core"
+  "pal_diagnostic_content|core"
+  "pal_diagnostic_content_controls|core"
+  "pal_diagnostic_order|core"
+  "pal_region_alignment|core"
+  "pal_region_alignment_controls|core"
   "game2048_scenarios|core"
   "game2048_scenario_controls|core"
   "game2048_content_controls|core"
@@ -170,6 +179,8 @@ set(TWX_REQUIRED_TESTS
   "audio_output_source_guard|core"
   "audio_output_spectral|core"
   "audio_output_spectral_bypass|core"
+  "pal_audio_spectral|core"
+  "pal_audio_spectral_bypass|core"
   "ram_copy|core"
   "negative_control_fixture|core"
   "negative_controls|core"
@@ -182,6 +193,16 @@ set(TWX_REQUIRED_TESTS
   "palette_doc_drift_entry|core"
   "palette_doc_drift_count|core"
   "palette_doc_drift_rgb|core"
+  "palette_pal_doc_check|core"
+  "palette_pal_doc_drift_entry|core"
+  "palette_pal_doc_drift_count|core"
+  "palette_pal_doc_drift_rgb|core"
+  "palette_pal_doc_cross_block|core"
+  "palette_pal_generator|core"
+  # Phase 61: the textual integer-only guard for the PAL palette derivation and
+  # its frozen table site, with an in-memory planted control. It raises the core
+  # inventory from 252 to 253 on UNIX and from 246 to 247 otherwise.
+  "palette_pal_source_guard|core"
   "required_inventory|core"
   "missingno_admission|core"
   "missingno_selftest|core"
@@ -320,7 +341,19 @@ set(TWX_REQUIRED_TESTS
   "title_silent_loop_classifier|core"
   "title_sweep_classifier|core"
   "title_replay_manifest|core"
+  "profile_identity|core"
 )
+
+# Phase 57: the two textual source guards and their planted-violation control
+# lanes. Each guard's positive lane proves the refactor property on the real
+# tree; each control lane plants a violating input and requires the guard's own
+# scan to reject it. They raise the core inventory from 238 to 242 on UNIX and
+# from 232 to 236 otherwise.
+list(APPEND TWX_REQUIRED_TESTS
+  "profile_equality_guard|core"
+  "profile_equality_guard_controls|core"
+  "profile_board_orthogonality|core"
+  "profile_board_orthogonality_controls|core")
 
 # Phase 43 EFF-02: the zero-allocation advance lane and its injection control.
 # Both are portable C executables that link the instrumented test core.
@@ -369,6 +402,13 @@ list(APPEND TWX_REQUIRED_HOST_TESTS
   installed_sdl3_palette_drift
   installed_sdl3_palette_native_index
   installed_sdl3_palette_machine_unchanged)
+list(APPEND TWX_REQUIRED_HOST_TESTS
+  installed_sdl3_palette_pal
+  installed_sdl3_palette_pal_drift
+  installed_sdl3_palette_pal_native_index)
+list(APPEND TWX_REQUIRED_HOST_TESTS
+  installed_sdl3_pal_presentation
+  installed_sdl3_pal_presentation_controls)
 
 # Marker identity is checked against the matching CTest numeric id, never adjacency.
 set(TWX_REQUIRED_HOST_MARKERS
@@ -405,6 +445,13 @@ list(APPEND TWX_REQUIRED_HOST_MARKERS
   "installed_sdl3_palette_drift|SDL3_PALETTE_DRIFT_PASS"
   "installed_sdl3_palette_native_index|SDL3_PALETTE_NATIVE_INDEX_PASS"
   "installed_sdl3_palette_machine_unchanged|SDL3_PALETTE_MACHINE_UNCHANGED_PASS")
+list(APPEND TWX_REQUIRED_HOST_MARKERS
+  "installed_sdl3_palette_pal|SDL3_PALETTE_PAL_PASS"
+  "installed_sdl3_palette_pal_drift|SDL3_PALETTE_PAL_DRIFT_PASS"
+  "installed_sdl3_palette_pal_native_index|SDL3_PALETTE_PAL_NATIVE_INDEX_PASS")
+list(APPEND TWX_REQUIRED_HOST_MARKERS
+  "installed_sdl3_pal_presentation|SDL3_PAL_PRESENTATION_PASS"
+  "installed_sdl3_pal_presentation_controls|SDL3_PAL_PRESENTATION_CONTROLS_PASS")
 
 # Phase 43 EFF-03: a pinned fake clock that never advances must increment the
 # underflow counter and fail the pacing gate predicate.
@@ -451,6 +498,10 @@ set(TWX_REQUIRED_LIBRETRO_TESTS
   libretro_palette_option
   libretro_palette_option_pal_value
   libretro_palette_option_machine_changed
+  libretro_region_option
+  libretro_region_option_wrong_fps
+  libretro_region_option_post_load_change
+  libretro_region_option_auto
   libretro_video_frame
   libretro_video_frame_partial
   libretro_video_frame_two_frames
@@ -467,10 +518,13 @@ set(TWX_REQUIRED_LIBRETRO_TESTS
   libretro_audio_frame_state_reset
   libretro_audio_parity
   libretro_audio_parity_wrong_sample
+  libretro_audio_parity_pal
+  libretro_audio_parity_pal_wrong_sample
   libretro_audio_lifecycle
   libretro_audio_lifecycle_null_callback
   libretro_audio_lifecycle_missing_stop_silence
   libretro_audio_lifecycle_audio_after_stop
+  libretro_audio_lifecycle_pal_stop_silence
   libretro_savestate
   libretro_savestate_refusal
   libretro_savestate_legacy_extents

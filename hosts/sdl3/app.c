@@ -13,18 +13,30 @@ static bool observed_init(SDL_InitFlags flags)
 
 void twx_usage(FILE *out)
 {
-    fputs("No game loaded\nStart with --rom PATH and --board unbanked-2k, unbanked-4k, f8-8k, f6-16k or f4-32k, and optionally --palette ntsc. No window opens until both are valid.\n",out);
+    fputs("No game loaded\nStart with --rom PATH and --board unbanked-2k, unbanked-4k, f8-8k, f6-16k or f4-32k, and optionally --region ntsc|pal and --palette ntsc|pal. The palette follows the region by default. No window opens until both are valid.\n",out);
 }
-/* Presentation-only allowlist: the exact lowercase literal ntsc. A refusal
- * uses one fixed line and never echoes the caller-supplied value. The tracer
- * build additionally accepts a test-only test-alt value so a test can observe
- * that the selection is applied after twx_host_open; the production allowlist
- * stays ntsc only. */
-static bool palette_parse(const char *name,twx_palette_id *id)
+/* Region allowlist: the exact lowercase literals ntsc and pal. An unmodeled
+ * value is refused with one fixed path-free line that names the standards this
+ * host does not model; the caller-supplied value is never echoed. */
+static bool region_parse(const char *name,twx_presentation_region *region)
 {
-    if(!strcmp(name,"ntsc")) { *id=TWX_PALETTE_NTSC; return true; }
+    if(!strcmp(name,"ntsc")) { *region=TWX_PRESENTATION_NTSC; return true; }
+    if(!strcmp(name,"pal")) { *region=TWX_PRESENTATION_PAL; return true; }
+    return false;
+}
+/* Presentation-only allowlist: the exact lowercase literals region, ntsc and
+ * pal. `region` follows the region default and marks no explicit selection;
+ * ntsc and pal are explicit and presentation-only, so neither can express a
+ * region. A refusal uses one fixed line and never echoes the caller-supplied
+ * value. The tracer build additionally accepts a test-only test-alt value so a
+ * test can observe that the selection is applied after twx_host_open. */
+static bool palette_parse(const char *name,twx_palette_id *id,bool *selected)
+{
+    if(!strcmp(name,"region")) { *id=TWX_PALETTE_NTSC; *selected=false; return true; }
+    if(!strcmp(name,"ntsc")) { *id=TWX_PALETTE_NTSC; *selected=true; return true; }
+    if(!strcmp(name,"pal")) { *id=TWX_PALETTE_PAL; *selected=true; return true; }
 #ifdef TWX_HOST_TEST
-    if(!strcmp(name,"test-alt")) { *id=TWX_PALETTE_TEST_ALT; return true; }
+    if(!strcmp(name,"test-alt")) { *id=TWX_PALETTE_TEST_ALT; *selected=true; return true; }
 #endif
     return false;
 }
@@ -32,16 +44,23 @@ bool twx_cli_parse(int argc,char **argv,twx_cli *cli,FILE *err)
 {
     *cli=(twx_cli){0};
     if(argc==2 && !strcmp(argv[1],"--help")) { cli->help=true; return true; }
-    bool board=false,palette=false;
+    bool board=false,palette=false,region=false;
     for(int i=1;i<argc;++i) {
         if(!strcmp(argv[i],"--rom") && !cli->rom && i+1<argc && strncmp(argv[i+1],"--",2)) cli->rom=argv[++i];
         else if(!strcmp(argv[i],"--board") && !board && i+1<argc) {
             const char *name=argv[++i]; board=true;
             if(!twx_board_parse(name,&cli->board)) { fprintf(err,"%s\n",twx_rom_message(TWX_ROM_BOARD,0)); twx_usage(err); return false; }
         }
+        else if(!strcmp(argv[i],"--region") && !region && i+1<argc) {
+            const char *name=argv[++i]; region=true;
+            if(!region_parse(name,&cli->region)) {
+                fputs("Unsupported region; choose ntsc or pal. SECAM, PAL-M and automatic detection are not modeled.\n",err);
+                twx_usage(err); return false;
+            }
+        }
         else if(!strcmp(argv[i],"--palette") && !palette && i+1<argc) {
             const char *name=argv[++i]; palette=true;
-            if(!palette_parse(name,&cli->palette)) { fputs("Unsupported palette; choose ntsc.\n",err); twx_usage(err); return false; }
+            if(!palette_parse(name,&cli->palette,&cli->palette_selected)) { fputs("Unsupported palette; choose region, ntsc or pal.\n",err); twx_usage(err); return false; }
         } else { twx_usage(err); return false; }
     }
     if(!cli->rom || !*cli->rom || !board) { twx_usage(err); return false; }
@@ -121,6 +140,11 @@ bool twx_app_audio_stop(twx_app *a,twx_host *h)
 }
 bool twx_app_open(twx_app *a,bool automated,const char *video,const char *audio,const twx_app_ops *ops)
 {
+    return twx_app_open_geometry(a,automated,video,audio,ops,TWX_HOST_WIDTH,TWX_HOST_HEIGHT);
+}
+bool twx_app_open_geometry(twx_app *a,bool automated,const char *video,const char *audio,
+                           const twx_app_ops *ops,unsigned width,unsigned height)
+{
     const bool explicit_automated = automated;
     memset(a,0,sizeof *a); a->ops=ops?*ops:twx_app_defaults(); a->failure="video";
     if(!a->ops.init || !a->ops.quit || !a->ops.open_audio || !a->ops.destroy_audio ||
@@ -146,7 +170,7 @@ bool twx_app_open(twx_app *a,bool automated,const char *video,const char *audio,
     if(automated && (!SDL_GetCurrentVideoDriver() || !SDL_GetCurrentAudioDriver() ||
         strcmp(SDL_GetCurrentVideoDriver(),"dummy") || strcmp(SDL_GetCurrentAudioDriver(),"dummy"))) goto fail;
     a->failure="window";
-    if(!twx_video_open(&a->video,automated,&a->ops.video)) { a->failure=a->video.failure; goto fail; }
+    if(!twx_video_open_geometry(&a->video,automated,&a->ops.video,width,height)) { a->failure=a->video.failure; goto fail; }
     a->failure="renderer";
     if(automated && (!(SDL_GetWindowFlags(a->video.window)&SDL_WINDOW_HIDDEN) ||
         !SDL_GetRendererName(a->video.renderer) || strcmp(SDL_GetRendererName(a->video.renderer),"software"))) goto fail;

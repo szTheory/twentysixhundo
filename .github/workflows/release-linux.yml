@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Install build dependencies
         run: |
@@ -86,7 +86,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Install build dependencies
         run: |
@@ -159,7 +159,7 @@ jobs:
         run: |
           sh scripts/package-linux.sh "$PWD/dist"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: twentysixhundo-linux-x86_64
           path: dist/*.tar.gz*
@@ -168,7 +168,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Install build dependencies
         run: |
@@ -229,14 +229,14 @@ jobs:
             --abi build/libretro/hosts/libretro/twx_libretro_dlopen_lifecycle \
             --display-version "${{ github.ref_type == 'tag' && github.ref_name || 'v0.0.0-preview' }}"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: twentysixhundo-libretro-linux-x86_64
           path: dist/*.tar.gz*
 
   publish:
     needs: [release-test, platform-gate, build-host, build-libretro]
-    if: github.ref_type == 'tag'
+    if: startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: write
       actions: read
@@ -246,10 +246,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: 'twentysixhundo-*'
           path: dist
@@ -280,6 +280,17 @@ jobs:
           cd dist
           for sum in *.sha256; do sha256sum -c "$sum"; done
 
+      - name: Assert the release note exists
+        # The note is a tracked artifact read by both publish branches. Fail
+        # before any release call so a missing note cannot ship a blank release.
+        run: |
+          set -eu
+          note="docs/releases/${GITHUB_REF_NAME}.md"
+          if [ ! -s "$note" ]; then
+            echo "::error::the release note is missing or empty: $note"
+            exit 1
+          fi
+
       - name: Publish release (tags only)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -288,11 +299,12 @@ jobs:
             gh release upload "$GITHUB_REF_NAME" dist/*.tar.gz dist/*.sha256 --clobber
             # A deleted-and-recreated tag leaves the prior release as a draft.
             # Publishing is idempotent, so clear that state on every re-run.
-            gh release edit "$GITHUB_REF_NAME" --draft=false --prerelease
+            gh release edit "$GITHUB_REF_NAME" --draft=false --prerelease \
+              --notes-file "docs/releases/${GITHUB_REF_NAME}.md"
           else
             gh release create "$GITHUB_REF_NAME" dist/*.tar.gz dist/*.sha256 \
               --title "$GITHUB_REF_NAME" \
-              --notes "Linux x86_64 prerelease built from $GITHUB_REF_NAME: the twentysixhundo libretro core and the SDL3 host. v0.11 makes the unmodeled-bus read a deterministic last-driven-bus policy rather than a silicon measurement, with console and board variance named as a limit; snapshot format 6 is 562 bytes and carries the shared bus latch; the opt-in unmodelled-I/O counters are a test-only instrument; and the authored compatibility ladder is widened. The private sweep set is a three-program distribution, not a compatibility rate. The 2048 backdrop re-derivation is the LDA \$04 / CXM0FB read returning byte \$04 at palette index 2 (0xff404040), moving the raw value 127→2. The private member was not re-measured in this environment because the fixtures are owner-held. The keyed class-rank ratchet mechanism is in place. The owner re-run is pending. This note does not claim a rise and does not imply a compatibility rate. Host users: see README.txt inside the SDL3 archive for the board table, controls and ES-DE section. Libretro users: see README.txt and ES-DE-COMMAND.txt inside the libretro archive for install, the twx_mapper option and the ES-DE -L command. No game content is bundled; the hands-on route is the SDL3 host." \
+              --notes-file "docs/releases/${GITHUB_REF_NAME}.md" \
               --verify-tag \
               --prerelease
           fi

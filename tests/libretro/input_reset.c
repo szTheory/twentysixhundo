@@ -186,7 +186,7 @@ static void capture_frame(twx_reset_reference *ref, uint32_t *out)
     twx_harness_require(
         fnv1a64(twx_harness_rec.video_argb,
             sizeof twx_harness_rec.video_argb) ==
-        fnv1a64(ref->presentation.pixels, sizeof ref->presentation.pixels),
+        fnv1a64(ref->presentation.pixels, sizeof twx_harness_rec.video_argb),
         "the input-probe frame differs from the live reference");
     memcpy(out, twx_harness_rec.video_argb, sizeof twx_harness_rec.video_argb);
 }

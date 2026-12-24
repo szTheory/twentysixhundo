@@ -12,8 +12,9 @@ enum {
     TWX_COLOR_CLOCKS_PER_LINE = 228,
     TWX_HBLANK_COLOR_CLOCKS = 68,
     TWX_MAX_ADVANCE_COLOR_CLOCKS = 65536,
-    /* Exact-rational audio resampler denominator (528,000 per color clock).
-     * The format-5 resample_phase accumulator stays below this value. */
+    /* NTSC resampler denominator (528,000 per color clock). The live format-5
+     * resample_phase bound is the machine's cached audio_denominator; PAL's is
+     * 39,015,834. This enum value is the NTSC row's pair and an assert input. */
     TWX_AUDIO_RESAMPLE_DENOMINATOR = 39375000,
     /* Phase 39 output-stage constants. One authoritative definition site: the
      * core and its tests read these here; no translation unit redefines them. */
@@ -28,7 +29,8 @@ enum {
     TWX_AUDIO_LEVEL_GAIN = 612,
     TWX_AUDIO_LEVEL_MAX = 60,
     /* Per-call PCM scratch capacity. ceil(65,536 * 528,000 / 39,375,000) is
-     * 879; 1,024 leaves margin and is asserted in src/audio_output.c. */
+     * 879 (NTSC) and ceil(65,536 * 528,000 / 39,015,834) is 887 (PAL); 1,024
+     * leaves margin and is asserted in src/audio_output.c. */
     TWX_AUDIO_PCM_CAPACITY = 1024
 };
 
@@ -83,6 +85,46 @@ _Static_assert(TWX_SNAPSHOT_V6_SIZE == 562,
                "snapshot format 6 extent is fixed at 562 bytes");
 _Static_assert(TWX_SNAPSHOT_SIZE == TWX_SNAPSHOT_V6_SIZE,
                "current snapshot extent must be the format-6 extent");
+
+/* Phase 57 profile identity. The capability flags name the behaviour class
+ * each former profile-equality site asks about: the full object/colour path
+ * or the thin Diagnostic path. The wire constant is an enum constant so the
+ * pinning asserts below are constant expressions. */
+#define TWX_PROFILE_CAP_COLOR_OBJECTS   (1u << 0)
+#define TWX_PROFILE_CAP_DIAGNOSTIC_PATH (1u << 1)
+
+/* Snapshot wire values, one per profile row. The row table in src/profile.c
+ * and the version x profile domain table in src/snapshot.c both read these
+ * names, so a wire change updates one definition instead of silently
+ * desynchronizing the two. */
+enum {
+    TWX_PROFILE_WIRE_NTSC_DIAGNOSTIC = 0u,
+    TWX_PROFILE_WIRE_NTSC_COLOR = 1u,
+    TWX_PROFILE_WIRE_PAL_COLOR = 2u
+};
+
+/* One row per TWX_PROFILE_LIST entry. This is a table length, never a profile
+ * id and never a twx_profile_id value (the public enum has no count sentinel;
+ * value 3 is the test sentinel). */
+enum {
+    TWX_PROFILE_ROW_TABLE_LENGTH = 0
+#define TWX_PROFILE_ROW_COUNT_ENTRY(name, value) + 1
+    TWX_PROFILE_LIST(TWX_PROFILE_ROW_COUNT_ENTRY)
+#undef TWX_PROFILE_ROW_COUNT_ENTRY
+};
+
+_Static_assert(TWX_PROFILE_PAL_COLOR == 2,
+               "PAL profile id is a published wire identity");
+_Static_assert(TWX_PROFILE_WIRE_PAL_COLOR == 2u,
+               "PAL wire value is a published contract");
+_Static_assert(TWX_PROFILE_WIRE_PAL_COLOR == (uint32_t)TWX_PROFILE_PAL_COLOR,
+               "wire value and enumerator must not diverge");
+_Static_assert(TWX_PROFILE_WIRE_NTSC_DIAGNOSTIC ==
+                   (uint32_t)TWX_PROFILE_NTSC_DIAGNOSTIC,
+               "NTSC diagnostic wire value and enumerator must not diverge");
+_Static_assert(TWX_PROFILE_WIRE_NTSC_COLOR ==
+                   (uint32_t)TWX_PROFILE_NTSC_COLOR,
+               "NTSC color wire value and enumerator must not diverge");
 
 typedef enum twx_cpu_stage {
     TWX_CPU_RESET,
@@ -292,6 +334,18 @@ typedef struct twx_cartridge_board {
     uint16_t first_hotspot;
 } twx_cartridge_board;
 
+/* One profile row: the public record, the snapshot wire value, the capability
+ * flags, the audio resample pair and the timing domain. Built once in
+ * src/profile.c from a file-local X-macro list. */
+typedef struct twx_profile_row {
+    const twx_profile_info *info;
+    uint32_t wire;
+    uint32_t capabilities;
+    uint32_t audio_step;
+    uint32_t audio_denominator;
+    uint32_t timing_domain;
+} twx_profile_row;
+
 struct twx_machine {
     uint8_t riot_ram[TWX_RIOT_RAM_SIZE];
     uint8_t riot_port_a_latch;
@@ -307,6 +361,11 @@ struct twx_machine {
     uint8_t tia_registers[TWX_TIA_REGISTER_COUNT];
     twx_tia_audio_channel tia_audio_channels[2];
     twx_audio_output_state audio_output;
+    /* Per-profile resampler pair cached from the profile row at creation. The
+     * output stage reads these instead of the compile-time NTSC globals, so a
+     * PAL machine advances at its own exact-48-kHz ratio. */
+    uint32_t audio_step;
+    uint32_t audio_denominator;
     /* Per-call PCM scratch produced by the most recent advance. It is never
      * serialized; only the persistent audio_output words are wire state. */
     size_t audio_pcm_count;
@@ -420,6 +479,7 @@ uint8_t twx_riot_read(twx_machine *machine, uint16_t address);
  * returns the frozen 64x16 table in row-major canonical int32 order. */
 void twx_audio_output_push(twx_machine *machine, uint32_t level);
 void twx_audio_output_row(uint32_t phase,
+                          uint32_t denominator,
                           int32_t out[TWX_AUDIO_RESAMPLE_TAPS]);
 const int32_t *twx_audio_output_kernel_data(void);
 
@@ -432,6 +492,15 @@ twx_status twx_cartridge_commit(twx_machine *machine,
                                 const uint8_t *bytes,
                                 size_t size);
 const twx_cartridge_board *twx_cartridge_board_find(twx_cartridge_id id);
+
+/* Phase 57 profile identity accessors. find() returns the row for a known
+ * profile or NULL; capabilities() returns the row flags or 0; the wire pair
+ * replaces the former snapshot switch and stays fail-closed for an unknown
+ * id or wire value. */
+const twx_profile_row *twx_profile_row_find(twx_profile_id profile);
+uint32_t twx_profile_capabilities(twx_profile_id profile);
+bool twx_profile_to_wire(twx_profile_id profile, uint32_t *wire);
+bool twx_profile_from_wire(uint32_t wire, twx_profile_id *profile);
 void twx_cartridge_restart(twx_machine *machine);
 void twx_sha256(const uint8_t *bytes, size_t size, uint8_t digest[32]);
 bool twx_cpu_snapshot_valid(const twx_cpu_snapshot *cpu,

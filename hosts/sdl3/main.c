@@ -79,7 +79,7 @@ int main(int argc,char **argv)
     twx_cli cli;
     if(!twx_cli_parse(argc,argv,&cli,stderr)) return 2;
     if(cli.help) {
-        puts("Start game: twx_sdl3_host --rom PATH --board unbanked-2k|unbanked-4k|f8-8k|f6-16k|f4-32k [--palette ntsc]\n2600-ntsc-color-joystick-p0");
+        puts("Start game: twx_sdl3_host --rom PATH --board unbanked-2k|unbanked-4k|f8-8k|f6-16k|f4-32k [--region ntsc|pal] [--palette ntsc|pal]\n2600-ntsc-color-joystick-p0");
         print_controls(stdout);
         return 0;
     }
@@ -87,12 +87,25 @@ int main(int argc,char **argv)
         fputs("Host stopped: terminal signal handling unavailable.\n",stderr);return 1;
     }
     twx_host host;
-    if(!twx_host_open(&host,cli.rom,cli.board)) {
+    if(!twx_host_open_region(&host,cli.rom,cli.board,cli.region)) {
         fprintf(stderr,"%s\n",twx_rom_message(host.rom_result,cli.board)); twx_usage(stderr); return 2;
     }
     /* Applied after the open memset and before the app starts, so the
-     * presentation-only selection is never erased by host initialization. */
-    if(!twx_host_select_palette(&host,cli.palette)) { twx_usage(stderr); return 2; }
+     * presentation-only selection is never erased by host initialization. An
+     * omitted flag (or --palette region) leaves the palette following the
+     * region. */
+    if(cli.palette_selected && !twx_host_select_palette(&host,cli.palette)) { twx_usage(stderr); return 2; }
+    /* The selected row is the single source for the window geometry; the host
+     * open already validated the region, so a NULL here is unreachable. */
+    const twx_presentation_row *row=twx_presentation_row_for_region(cli.region);
+    if(!row) { twx_host_close(&host); twx_usage(stderr); return 2; }
+    /* One bounded, path-free warning when an explicit palette disagrees with
+     * the selected region's default. It names no caller value, and the
+     * test-only alternate transform is not a cross-region lookup table, so it
+     * never warns. */
+    if(cli.palette_selected && cli.palette != TWX_PALETTE_TEST_ALT &&
+        cli.palette != row->default_palette)
+        fputs("twentysixhundo: palette does not match the selected region; it affects presented colors only.\n",stderr);
 #ifdef TWX_HOST_TEST
     /* The tracer can request the test-only test-alt value, so this line makes
      * the ordering observable: a selection moved before twx_host_open would be
@@ -106,9 +119,9 @@ int main(int argc,char **argv)
     twx_turn_ops turn={now_ns,frequency,events,audio,sleep_ns,&context};
 #ifdef TWX_HOST_TEST
     bool events_verified=false;
-    if(!twx_app_open(&app,true,"dummy","dummy",NULL)) goto done;
+    if(!twx_app_open_geometry(&app,true,"dummy","dummy",NULL,row->crop_width,row->crop_height)) goto done;
 #else
-    if(!twx_app_open(&app,false,NULL,NULL,NULL)) goto done;
+    if(!twx_app_open_geometry(&app,false,NULL,NULL,NULL,row->crop_width,row->crop_height)) goto done;
 #endif
     /* SDL may install its own SIGINT/SIGTERM handlers during init on some
      * platforms. Re-install the host's handlers after SDL is up so a terminal
@@ -124,7 +137,12 @@ int main(int argc,char **argv)
         puts("SDL3_DUMMY_READY: dummy video/audio hidden software renderer");
         fflush(stdout);
     }
-    puts("2600-ntsc-color-joystick-p0");
+    /* The startup identity is the selected profile record, so the host cannot
+     * advertise a region it did not open. */
+    {
+        twx_profile_info info;
+        if(twx_profile_get(host.profile,&info)==TWX_OK) puts(info.name);
+    }
     print_controls(stdout);
     if(!twx_video_draw(&app.video,&host.presentation)||!twx_video_present(&app.video)) { app.failure="renderer"; goto done; }
 #ifdef TWX_HOST_TEST

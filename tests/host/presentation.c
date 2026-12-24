@@ -110,6 +110,80 @@ int main(int argc,char **argv)
         }
         REQUIRE(distinct == 124, "124 distinct palette values");
     }
+    /* Row identity: the NTSC row must equal every existing macro at runtime, a
+     * zeroed struct must still select NTSC, the PAL row must carry the exact
+     * Phase 56 values, and every row must satisfy the pixel-aspect identity.
+     * This pins the Plan 58-02 descriptor refactor without altering any of the
+     * synthetic-frame assertions that follow. */
+    {
+        const twx_presentation_row *ntsc = twx_presentation_row_for_region(TWX_PRESENTATION_NTSC);
+        const twx_presentation_row *pal = twx_presentation_row_for_region(TWX_PRESENTATION_PAL);
+        const twx_presentation_row *rows[2];
+        twx_presentation zeroed;
+        twx_presentation sel;
+        memset(&zeroed, 0, sizeof zeroed);
+        REQUIRE(ntsc != NULL && pal != NULL, "row lookup returns a row");
+        REQUIRE(ntsc->frame_lines == TWX_NTSC_FRAME_LINES, "ntsc row frame_lines");
+        REQUIRE(ntsc->clocks_per_line == TWX_NTSC_COLOR_CLOCKS_PER_LINE, "ntsc row clocks_per_line");
+        REQUIRE(ntsc->color_clock_hz == TWX_NTSC_COLOR_CLOCK_HZ, "ntsc row color_clock_hz");
+        REQUIRE(ntsc->frame_rate_num == TWX_NTSC_FRAME_RATE_NUM, "ntsc row frame_rate_num");
+        REQUIRE(ntsc->frame_rate_den == TWX_NTSC_FRAME_RATE_DEN, "ntsc row frame_rate_den");
+        REQUIRE(ntsc->aspect_num == TWX_DISPLAY_ASPECT_NUM && ntsc->aspect_den == TWX_DISPLAY_ASPECT_DEN, "ntsc row display aspect");
+        REQUIRE(ntsc->pixel_aspect_num == TWX_NTSC_PIXEL_ASPECT_NUM && ntsc->pixel_aspect_den == TWX_NTSC_PIXEL_ASPECT_DEN, "ntsc row pixel aspect");
+        REQUIRE(ntsc->crop_width == TWX_PRESENTATION_CROP_WIDTH, "ntsc row crop_width");
+        REQUIRE(ntsc->crop_height == TWX_PRESENTATION_CROP_HEIGHT, "ntsc row crop_height");
+        REQUIRE(ntsc->crop_top == TWX_NTSC_CROP_TOP, "ntsc row crop_top");
+        REQUIRE(ntsc->hblank_clocks == TWX_PRESENTATION_HBLANK_CLOCKS, "ntsc row hblank_clocks");
+        REQUIRE(ntsc->publish_min_row == 230u && ntsc->publish_max_row == 320u, "ntsc row publish window");
+        REQUIRE(ntsc->publish_exact == TWX_PRESENTATION_CROP_WIDTH * TWX_PRESENTATION_CROP_HEIGHT, "ntsc row publish_exact");
+        REQUIRE(ntsc->no_sync_bound_clocks == TWX_NTSC_NO_SYNC_BOUND_CLOCKS, "ntsc row no_sync_bound_clocks");
+        REQUIRE(ntsc->pacing_num == TWX_NTSC_PACING_NUM && ntsc->pacing_den == TWX_NTSC_PACING_DEN, "ntsc row pacing");
+        REQUIRE(ntsc->frame_color_clocks == TWX_NTSC_FRAME_RATE_DEN, "ntsc row frame_color_clocks");
+        REQUIRE(ntsc->nominal_frame_samples == TWX_NTSC_NOMINAL_FRAME_SAMPLES, "ntsc row nominal_frame_samples");
+        REQUIRE(ntsc->default_palette == TWX_PALETTE_NTSC, "ntsc row default_palette");
+        REQUIRE(pal->frame_lines == TWX_PAL_FRAME_LINES, "pal row frame_lines");
+        REQUIRE(pal->clocks_per_line == TWX_PAL_COLOR_CLOCKS_PER_LINE, "pal row clocks_per_line");
+        REQUIRE(pal->color_clock_hz == TWX_PAL_COLOR_CLOCK_HZ, "pal row color_clock_hz");
+        REQUIRE(pal->frame_rate_num == TWX_PAL_FRAME_RATE_NUM, "pal row frame_rate_num");
+        REQUIRE(pal->frame_rate_den == TWX_PAL_FRAME_RATE_DEN, "pal row frame_rate_den");
+        REQUIRE(pal->aspect_num == TWX_DISPLAY_ASPECT_NUM && pal->aspect_den == TWX_DISPLAY_ASPECT_DEN, "pal row display aspect");
+        REQUIRE(pal->pixel_aspect_num == TWX_PAL_PIXEL_ASPECT_NUM && pal->pixel_aspect_den == TWX_PAL_PIXEL_ASPECT_DEN, "pal row pixel aspect");
+        REQUIRE(pal->crop_width == TWX_PRESENTATION_CROP_WIDTH, "pal row crop_width");
+        REQUIRE(pal->crop_height == TWX_PAL_CROP_HEIGHT, "pal row crop_height");
+        REQUIRE(pal->crop_top == TWX_PAL_CROP_TOP, "pal row crop_top");
+        REQUIRE(pal->hblank_clocks == TWX_PRESENTATION_HBLANK_CLOCKS, "pal row hblank_clocks");
+        REQUIRE(pal->publish_min_row == TWX_PAL_CROP_TOP + 1u && pal->publish_max_row == 0u, "pal row publish window");
+        REQUIRE(pal->publish_exact == 0u, "pal row publish_exact");
+        REQUIRE(pal->no_sync_bound_clocks == TWX_PAL_NO_SYNC_BOUND_CLOCKS, "pal row no_sync_bound_clocks");
+        REQUIRE(pal->pacing_num == TWX_PAL_PACING_NUM && pal->pacing_den == TWX_PAL_PACING_DEN, "pal row pacing");
+        REQUIRE(pal->frame_color_clocks == TWX_PAL_FRAME_RATE_DEN, "pal row frame_color_clocks");
+        REQUIRE(pal->nominal_frame_samples == TWX_PAL_NOMINAL_FRAME_SAMPLES, "pal row nominal_frame_samples");
+        REQUIRE(pal->default_palette == TWX_PALETTE_PAL, "pal row default_palette");
+        rows[0] = ntsc;
+        rows[1] = pal;
+        for (unsigned i = 0; i < 2; ++i)
+            REQUIRE(rows[i]->aspect_num * rows[i]->crop_height * rows[i]->pixel_aspect_den ==
+                    rows[i]->aspect_den * rows[i]->crop_width * rows[i]->pixel_aspect_num,
+                    "row satisfies pixel-aspect identity");
+        REQUIRE(twx_presentation_row_for_region((twx_presentation_region)TWX_PRESENTATION_REGION_COUNT) == NULL,
+                "row lookup refuses invalid region");
+        REQUIRE(zeroed.region == TWX_PRESENTATION_NTSC, "zeroed presentation selects NTSC");
+        REQUIRE(twx_presentation_region_for_profile(TWX_PROFILE_NTSC_DIAGNOSTIC) == TWX_PRESENTATION_NTSC,
+                "profile mapping ntsc diagnostic");
+        REQUIRE(twx_presentation_region_for_profile(TWX_PROFILE_NTSC_COLOR) == TWX_PRESENTATION_NTSC,
+                "profile mapping ntsc color");
+        REQUIRE(twx_presentation_region_for_profile(TWX_PROFILE_PAL_COLOR) == TWX_PRESENTATION_PAL,
+                "profile mapping pal color");
+        REQUIRE(twx_presentation_region_for_profile((twx_profile_id)99) == TWX_PRESENTATION_REGION_COUNT,
+                "profile mapping invalid");
+        memset(&sel, 0, sizeof sel);
+        twx_presentation_select_region(&sel, TWX_PRESENTATION_PAL);
+        REQUIRE(sel.region == TWX_PRESENTATION_PAL, "select region stores PAL");
+        twx_presentation_select_region(&sel, (twx_presentation_region)TWX_PRESENTATION_REGION_COUNT);
+        REQUIRE(sel.region == TWX_PRESENTATION_PAL, "select region refuses invalid and keeps prior");
+        twx_presentation_reset(&sel);
+        REQUIRE(sel.region == TWX_PRESENTATION_PAL, "reset preserves PAL region");
+    }
     unsigned end = 266 * 228 + 13;
     REQUIRE(feed(p, 100, 4*228+13, 4096) && p->boundaries == 1 && !p->frames, "startup cannot publish");
     REQUIRE(feed(p, 4*228+13, end, 4096) && p->frames == 1, "complete crop publication");
@@ -244,8 +318,25 @@ int main(int argc,char **argv)
                 "alternate palette changed machine-side state");
         REQUIRE(memcmp(ntsc.pixels, alt.pixels, sizeof ntsc.pixels) != 0,
                 "alternate palette did not change presented RGB");
-        twx_presentation_select_palette(&alt, (twx_palette_id)2);
+        twx_presentation_select_palette(&alt, (twx_palette_id)3);
         REQUIRE(alt.palette_id == TWX_PALETTE_TEST_ALT, "invalid palette id refused");
+        /* PAL is now a selectable presentation palette: it is accepted, marks
+         * the selection explicit, and still cannot express a region. */
+        twx_presentation_select_palette(&alt, TWX_PALETTE_PAL);
+        REQUIRE(alt.palette_id == TWX_PALETTE_PAL && alt.palette_selected,
+                "PAL palette selection not stored as explicit");
+        REQUIRE(alt.region == TWX_PRESENTATION_NTSC,
+                "palette selection changed the region");
+        /* A region selection returns the palette to the region default. */
+        twx_presentation_select_region(&alt, TWX_PRESENTATION_PAL);
+        REQUIRE(!alt.palette_selected && alt.region == TWX_PRESENTATION_PAL,
+                "region selection left a stale explicit palette");
+        /* A plain reset preserves an explicit selection exactly as it
+         * preserves palette_id. */
+        twx_presentation_select_palette(&alt, TWX_PALETTE_PAL);
+        twx_presentation_reset(&alt);
+        REQUIRE(alt.palette_selected && alt.palette_id == TWX_PALETTE_PAL,
+                "reset cleared the explicit palette selection");
     }
     puts("SDL3_PRESENTATION_PASS: crop splits palette lifecycle bounds malformed prefixes comb canaries");
     return 0;

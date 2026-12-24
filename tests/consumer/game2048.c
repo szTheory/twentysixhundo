@@ -689,11 +689,11 @@ static int run_refusal_continuations(const char *image_path)
     memcpy(&profile_descriptor_before, &profile_descriptor,
            sizeof(profile_descriptor));
     output_handle = subject;
-    if (twx_profile_get((twx_profile_id)2, &profile_descriptor) !=
+    if (twx_profile_get((twx_profile_id)3, &profile_descriptor) !=
             TWX_UNSUPPORTED_PROFILE ||
         memcmp(&profile_descriptor, &profile_descriptor_before,
                sizeof(profile_descriptor)) != 0 ||
-        twx_machine_create((twx_profile_id)2, &output_handle) !=
+        twx_machine_create((twx_profile_id)3, &output_handle) !=
             TWX_UNSUPPORTED_PROFILE ||
         output_handle != subject ||
         advance_refusal_pair(subject, control, 79u, 277u,

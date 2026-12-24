@@ -52,8 +52,6 @@ endif()
 expect_usage(--rom PRIVATE-CARTRIDGE --board f8-8k --board f8-8k)
 expect_usage(--rom PRIVATE-CARTRIDGE --board F8-8K)
 expect_usage(--rom PRIVATE-CARTRIDGE --board f8)
-expect_usage(--rom PRIVATE-CARTRIDGE --board unbanked-2k --palette pal)
-expect_usage(--rom PRIVATE-CARTRIDGE --board unbanked-2k --palette NTSC)
 expect_usage(--rom PRIVATE-CARTRIDGE --board unbanked-2k --palette)
 expect_usage(--rom PRIVATE-CARTRIDGE --board unbanked-2k --palette ntsc --palette ntsc)
 # The palette refusal is stricter than the generic usage path: the fixed
@@ -61,7 +59,7 @@ expect_usage(--rom PRIVATE-CARTRIDGE --board unbanked-2k --palette ntsc --palett
 function(expect_palette_refusal)
   execute_process(COMMAND "${TWX_TEST_HOST}" ${ARGN} RESULT_VARIABLE code
     OUTPUT_VARIABLE out ERROR_VARIABLE err TIMEOUT 5)
-  if(NOT code EQUAL 2 OR NOT err MATCHES "Unsupported palette; choose ntsc\\." OR
+  if(NOT code EQUAL 2 OR NOT err MATCHES "Unsupported palette; choose region, ntsc or pal\\." OR
       NOT err MATCHES "No game loaded" OR out MATCHES "SDL3_RUNTIME|HOST_OUTPUT")
     message(FATAL_ERROR "CLI_MISMATCH: palette refusal must exit 2 with the fixed message before any session")
   endif()
@@ -70,7 +68,63 @@ function(expect_palette_refusal)
     message(FATAL_ERROR "CLI_MISMATCH: palette refusal leaked a private path")
   endif()
 endfunction()
-expect_palette_refusal(--rom PRIVATE-CARTRIDGE --board unbanked-2k --palette pal)
+expect_palette_refusal(--rom PRIVATE-CARTRIDGE --board unbanked-2k --palette secam)
+expect_palette_refusal(--rom PRIVATE-CARTRIDGE --board unbanked-2k --palette NTSC)
+# The region refusal must precede any SDL initialization or window creation:
+# the negative control asserts zero init/window attempts and the absence of the
+# window-ready and runtime markers, and it must never echo the caller value.
+function(expect_region_refusal)
+  execute_process(COMMAND "${TWX_TEST_HOST}" ${ARGN} RESULT_VARIABLE code
+    OUTPUT_VARIABLE out ERROR_VARIABLE err TIMEOUT 5)
+  if(NOT code EQUAL 2 OR
+      NOT err MATCHES "Unsupported region; choose ntsc or pal\\. SECAM, PAL-M and automatic detection are not modeled\\." OR
+      NOT err MATCHES "No game loaded" OR out MATCHES "SDL3_RUNTIME|HOST_OUTPUT")
+    message(FATAL_ERROR "CLI_MISMATCH: region refusal must exit 2 with the fixed message before any session")
+  endif()
+  no_startup("${out}")
+  if(err MATCHES "PRIVATE-REGION")
+    message(FATAL_ERROR "CLI_MISMATCH: region refusal leaked the caller value")
+  endif()
+endfunction()
+expect_region_refusal(--rom PRIVATE-CARTRIDGE --board unbanked-2k --region PRIVATE-REGION)
+expect_usage(--rom PRIVATE-CARTRIDGE --board unbanked-2k --region)
+expect_usage(--rom PRIVATE-CARTRIDGE --board unbanked-2k --region ntsc --region ntsc)
+# A cross-region explicit palette is allowed and emits exactly one bounded
+# path-free warning; a same-region or follow-region launch emits none.
+function(run_palette_launch)
+  execute_process(COMMAND "${TWX_TEST_HOST}" ${ARGN} RESULT_VARIABLE code
+    OUTPUT_VARIABLE out ERROR_VARIABLE err TIMEOUT 5)
+  set(TWX_PALETTE_LAUNCH_CODE "${code}" PARENT_SCOPE)
+  set(TWX_PALETTE_LAUNCH_ERR "${err}" PARENT_SCOPE)
+endfunction()
+function(expect_one_palette_warning)
+  run_palette_launch(${ARGN})
+  string(REGEX MATCHALL "palette does not match the selected region" hits
+    "${TWX_PALETTE_LAUNCH_ERR}")
+  list(LENGTH hits count)
+  string(FIND "${TWX_PALETTE_LAUNCH_ERR}"
+    "twentysixhundo: palette does not match the selected region; it affects presented colors only." exact)
+  if(NOT TWX_PALETTE_LAUNCH_CODE EQUAL 0 OR NOT count EQUAL 1 OR exact EQUAL -1)
+    message(FATAL_ERROR "CLI_MISMATCH: cross-region palette must warn exactly once with the fixed line: ${TWX_PALETTE_LAUNCH_CODE} ${TWX_PALETTE_LAUNCH_ERR}")
+  endif()
+endfunction()
+function(expect_no_palette_warning)
+  run_palette_launch(${ARGN})
+  if(NOT TWX_PALETTE_LAUNCH_CODE EQUAL 0 OR
+      TWX_PALETTE_LAUNCH_ERR MATCHES "palette does not match the selected region")
+    message(FATAL_ERROR "CLI_MISMATCH: same-region or follow palette must not warn: ${TWX_PALETTE_LAUNCH_CODE} ${TWX_PALETTE_LAUNCH_ERR}")
+  endif()
+endfunction()
+expect_one_palette_warning(--rom "${TWX_GAME_IMAGE}" --board unbanked-2k --region pal --palette ntsc)
+expect_one_palette_warning(--rom "${TWX_GAME_IMAGE}" --board unbanked-2k --palette pal)
+expect_no_palette_warning(--rom "${TWX_GAME_IMAGE}" --board unbanked-2k --region pal --palette pal)
+expect_no_palette_warning(--rom "${TWX_GAME_IMAGE}" --board unbanked-2k --region pal)
+expect_no_palette_warning(--rom "${TWX_GAME_IMAGE}" --board unbanked-2k --region ntsc --palette ntsc)
+execute_process(COMMAND "${TWX_TEST_HOST}" --rom "${TWX_GAME_IMAGE}" --board unbanked-2k --region pal
+  RESULT_VARIABLE code OUTPUT_VARIABLE out ERROR_VARIABLE err TIMEOUT 5)
+if(NOT code EQUAL 0 OR NOT out MATCHES "2600-pal-color-joystick-p0[\r\n]")
+  message(FATAL_ERROR "CLI_MISMATCH: PAL launch must announce the PAL profile: ${code} ${out} ${err}")
+endif()
 execute_process(COMMAND "${TWX_TEST_HOST}" --rom "${TWX_GAME_IMAGE}" --board unbanked-2k --palette ntsc
   RESULT_VARIABLE code OUTPUT_VARIABLE out ERROR_VARIABLE err TIMEOUT 5)
 if(NOT code EQUAL 0 OR NOT out MATCHES "SDL3_ATTEMPTS: init=1 window=1[\r\n]" OR

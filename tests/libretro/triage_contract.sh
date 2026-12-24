@@ -272,13 +272,13 @@ check_positive() {
     # The bounded adapter chunk constants the record will cite must hold.
     grep -qF -- "TWX_LIBRETRO_CHUNK 228u" "$video_h" \
         || fail "video header lacks TWX_LIBRETRO_CHUNK 228u"
-    grep -qF -- "TWX_LIBRETRO_MAX_CHUNKS 352u" "$video_h" \
-        || fail "video header lacks TWX_LIBRETRO_MAX_CHUNKS 352u"
+    grep -qF -- "TWX_LIBRETRO_MAX_CHUNKS 353u" "$video_h" \
+        || fail "video header lacks TWX_LIBRETRO_MAX_CHUNKS 353u"
 
     # The measured pacing table must carry the exact harness and av_info
     # literals, scoped to that section so a stray digit elsewhere cannot satisfy
     # the check. Each token is exact, so a rounded value fails closed.
-    for pacing in 59.922743 48000 768 824 801.031314 228 352; do
+    for pacing in 59.922743 48000 768 824 801.031314 228 353; do
         section "## Measured libretro pacing" | grep -qF -- "$pacing" \
             || fail "section ## Measured libretro pacing lacks pacing literal: $pacing"
     done
@@ -304,10 +304,11 @@ check_positive() {
     # The adapter av_info must declare the exact rational frame rate and sample
     # rate the record cites. The published decimal 59.922743 is documentation
     # derived from the rational, so the adapter source must carry the rational
-    # tokens rather than a rounded literal.
-    grep -qF -- "TWX_NTSC_FRAME_RATE_NUM" "$av_info" \
+    # fields rather than a rounded literal. Since 60-05 the rate is row-driven,
+    # so the assertion names the presentation-row fields the adapter reads.
+    grep -qF -- "row->frame_rate_num" "$av_info" \
         || fail "av-info source lacks the rational frame-rate declaration"
-    grep -qF -- "TWX_NTSC_FRAME_RATE_DEN" "$av_info" \
+    grep -qF -- "row->frame_rate_den" "$av_info" \
         || fail "av-info source lacks the rational frame-rate declaration"
     grep -qF -- "48000.0" "$av_info" \
         || fail "av-info source lacks pacing literal: 48000.0"

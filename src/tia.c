@@ -717,8 +717,9 @@ void twx_tia_tick(twx_machine *machine)
 {
     const bool vsync_high =
         (machine->tia_registers[TIA_VSYNC] & VSYNC_MASK) != 0u;
+    const uint32_t caps = twx_profile_capabilities(machine->profile_id);
 
-    if (machine->profile_id == TWX_PROFILE_NTSC_COLOR) {
+    if ((caps & TWX_PROFILE_CAP_COLOR_OBJECTS) != 0u) {
         tia_latch_collisions(machine);
         players_tick(machine);
         objects_tick(machine);
@@ -732,7 +733,7 @@ void twx_tia_tick(twx_machine *machine)
     }
 
     if (machine->horizontal_clock == TWX_COLOR_CLOCKS_PER_LINE - 1u) {
-        if (machine->profile_id != TWX_PROFILE_NTSC_COLOR && vsync_high) {
+        if ((caps & TWX_PROFILE_CAP_DIAGNOSTIC_PATH) != 0u && vsync_high) {
             if (machine->vsync_line_high_entire &&
                 machine->vsync_complete_lines <
                     VSYNC_REQUIRED_COMPLETE_LINES) {
@@ -758,6 +759,7 @@ void twx_tia_tick(twx_machine *machine)
 void twx_tia_write(twx_machine *machine, uint8_t address, uint8_t value)
 {
     const uint8_t index = (uint8_t)(address & 0x3fu);
+    const uint32_t caps = twx_profile_capabilities(machine->profile_id);
     twx_tia_audio_channel *channel = NULL;
 
     if (index == 0x2cu) {
@@ -765,7 +767,7 @@ void twx_tia_write(twx_machine *machine, uint8_t address, uint8_t value)
         machine->tia_collisions = 0u;
     }
 
-    if (machine->profile_id == TWX_PROFILE_NTSC_COLOR) {
+    if ((caps & TWX_PROFILE_CAP_COLOR_OBJECTS) != 0u) {
         if (index == 0x1bu) {
             /* A GRP0 write sets only the P0 new latch and unconditionally
              * cross-loads the P1 new latch into the P1 old latch. No VDEL
@@ -912,7 +914,7 @@ void twx_tia_write(twx_machine *machine, uint8_t address, uint8_t value)
         const bool was_high =
             (machine->tia_registers[TIA_VSYNC] & VSYNC_MASK) != 0u;
         const bool will_be_high = (value & VSYNC_MASK) != 0u;
-        if (machine->profile_id == TWX_PROFILE_NTSC_COLOR) {
+        if ((caps & TWX_PROFILE_CAP_COLOR_OBJECTS) != 0u) {
             if (!was_high && will_be_high) {
                 machine->vsync_color_line_starts = 0u;
             } else if (was_high && !will_be_high) {

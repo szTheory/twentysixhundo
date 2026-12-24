@@ -39,8 +39,8 @@ interface is not installed or exported to package consumers.
 | Validation test [`test_fixture_layout_validation.c`](../unit/test_fixture_layout_validation.c) | `c61aac7c16a927b0158c06d89dded6c9c9f29b9e` | `4422a797bee238c51d49792001ba0db51101237f64a2cad01bb31f5f673b2563` |
 
 Phase 1 baseline recipe source revision: `c61aac7c16a927b0158c06d89dded6c9c9f29b9e`; baseline recipe source SHA-256: `df332e1d785b37a2d9b2b025fa2a6d8728712a593bdafa6042785e4d8170ae32`.
-header source revision: `949ddf4a9c2228368abcc8d11e821feec85c1d00`; header source SHA-256: `255871a1029ce5ceead618d19a3c85ec97238bdcba5208a997667c4b5172713c`.
-test source revision: `c61aac7c16a927b0158c06d89dded6c9c9f29b9e`; test source SHA-256: `0897cba4dc155ae9cdddf476e013e15d90608ad8c932e35b027d2656e40d9b47`.
+header source revision: `949ddf4a9c2228368abcc8d11e821feec85c1d00`; header source SHA-256: `37220a1e0807386d939ebea760872462ddf0ca606b6d14032b647162c953c25d`.
+test source revision: `c61aac7c16a927b0158c06d89dded6c9c9f29b9e`; test source SHA-256: `24b6c573da038f59e4bae6c6162621c60289ebe87d1dcee564bc2b6122968d76`.
 
 The boot layout is program `[0,11)` and reset vector `[4092,4094)`; the
 boot-variant layout is program `[64,75)` and reset vector `[4092,4094)`. The
@@ -149,49 +149,49 @@ alias, port pin and DDR expectations are independently listed in
 `diagnostic_expectations.h`. The recipes and generated images are
 project-authored for local diagnostics; no redistribution right is asserted.
 
-Current recipe source SHA-256: `1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39`.
+Current recipe source SHA-256: `5eaf7e48d105ca3e74a91c623846b4a91a6b7bb46f1ffc5867ce15418a892f32`.
 Current expectation source SHA-256: `5b500f6115ef579e0f52af4b03f29d46a1e13b8b6a7828b9965fbd3a37d08dbd`.
 These source digests identify the exact current text and are checked by the
 documentation lane.
 
 | Variant | Recipe source SHA-256 | Generated image SHA-256 |
 |---|---|---|
-| boot | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 2da56629c20efecec88758f6dad0a5632f0eccb96d4e5b0852789a6803ac969b |
-| boot-variant | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 15bfebb95d36ba38baf5581525724a78dac03e43283c523e66bf3651fdfb1e10 |
-| input | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 98bde91e82e75eb77dbb09fee0e3eee0e68a0f8219f260171e1c307f67d66ed3 |
-| input-variant | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 3d0199985c15bd4b1a15479787ad89bd4d491608ea3df3f4bbcc0c9032f0e4d9 |
-| console | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 04cc237655b8c08e5e55269306e7cb019f35510cc0e4b1d60a1c2e50abc0c488 |
-| console-variant | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 8c2205c2c39cf9c676f99f58affd0234c7521dc8023d5b5e200f04ddd706c24e |
-| riot-ports | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | b0cb7a2f0fc98aca6413306f053952b866f0a7904a5015658b708243f1fd8561 |
-| riot-ports-variant | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | cd35366abcb75da57e03fb59d7540587a1dd23bd52a01fd5f6611de1977742b5 |
-| riot-timer | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 9ecef00d09e2330327e378ed784b40aa740a9b74a58469fdcde064d5937a729a |
-| riot-timer-variant | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 0676a7f30fdaa0f802d031b2d50998c32c43f0b2bce235a8506bae113a0ad516 |
-| timed-wsync | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | ba3552a6ac7ed773625cc5c86cdfbb05e5254c4ad97b31912f5b30073b8d9976 |
-| timed-wsync-variant | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 1ddb76a52fb4d848cc667dbeb752be91fe7d655f65522228ae6585d3fef222bb |
-| audio | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | e56286f30b64a943619eab034c03972996ba810c41928ed8aebe5f310f821969 |
-| audio-variant | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | e8cff42e5f55b2cafc63ad3785dab6395c8fbfb3198868d13f2b9183a38d5ea3 |
-| stack | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 73f9dc4b515ae84768259b939954c3fdbf4eacbae9168f1ba19480557b36c7a7 |
-| edge | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 5abdf719214b717fadbadfa5c16faf10a9e16c385ef877b562adbe08fcc2c335 |
-| object-probe | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | d41163ee9288dc18537f2b79292dc9b2272e25a7d3b09c150a21e01bfed7a5c4 |
-| frame-probe | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | a4d251a61ae679f4c90e57af08428f3b7421f8c621e7ced77053756b32c70ff4 |
-| audio-probe | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 9b6e195b56fa80490d16c9960d88c2ad0d3b29e748c656563622240664020f71 |
-| frame-stall | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 6bc0b1f292f6721be080c6a3b416c124ddeda632f082039d44004a5b19e34651 |
-| input-probe | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 8be1f5adf51f447f84e77a327dc68ae2e3422d9ceb63ff223a3dd19e0267a6ed |
-| latency-probe | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 0deb2776f5de4895c61e726e2a6a4b067fe021bb729649f3d143395d0ed73bbb |
-| openbus-frame | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 505db6a3e3bac04bca2788f92c40e937ea40e6b144d070506a8c591964beaba9 |
-| openbus-input | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 90dae76684ac782aeed2003e64842e135420f7acde41a6046b6ec4214a01e6bb |
-| openbus-rmw-frame | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 4abd9715a2bae9a863f9cab27ee1c3236bb134e5d62ab6404d5d225b4e1e29e7 |
-| openbus-audio | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 68f0d72797b6e224bbbf5c20fcfc26b2eaec06e1e2bd03068f6c8c43a05110dd |
-| openbus-read-mask | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | a9ab19d6e5da3f8fa8c85e859ffd055745e2c4a8f0fc1d37898e3e352bfe74c6 |
-| openbus-alias | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 41b9048e5cbef7c4eaf81c80848b58430b4e7e629153c70a2f8ad44d2042baff |
-| openbus-riot-decode | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 3c461633ce405088c4f318ecce1e995949831992907d3735e8145600ece30a71 |
-| openbus-cart-chain | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 6201b252be38a3ed22e95e8e6dc3986ba4f2e9684a722475b7a4d49bb5ffe1ca |
-| f8-reset-any | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | ea39881d0f1fcafbdf53e476c7e7074018ea2670c42d61b9be597f1f9281b270 |
-| f8 | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 896b6e185e9e7ecf5b1c81739ce12f7542922db3ceb4f153339761d953b49600 |
-| f6-reset-any | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | fa3ba4b6ab3e53d393e77fc39c8a1f6626e6ae7a2ff92d6c1f0b9571f27f496c |
-| f6 | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 04123342a97ce0fe75ba997a7e35750beb652a19396ef576c10eb6148b3b06aa |
-| f4-reset-any | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | d60073be632d018e0519947d8d10f44b3b483ed5711fe66ae1738ad2d7e269ce |
-| f4 | 1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39 | 613b10eb08dbf25068fc295a05b1cfd7e6addbcd22e8b69ba53e70de2cb5080f |
+| boot | 5eaf7e48d105ca3e74a91c623846b4a91a6b7bb46f1ffc5867ce15418a892f32 | 2da56629c20efecec88758f6dad0a5632f0eccb96d4e5b0852789a6803ac969b |
+| boot-variant | 5eaf7e48d105ca3e74a91c623846b4a91a6b7bb46f1ffc5867ce15418a892f32 | 15bfebb95d36ba38baf5581525724a78dac03e43283c523e66bf3651fdfb1e10 |
+| input | 5eaf7e48d105ca3e74a91c623846b4a91a6b7bb46f1ffc5867ce15418a892f32 | 98bde91e82e75eb77dbb09fee0e3eee0e68a0f8219f260171e1c307f67d66ed3 |
+| input-variant | 5eaf7e48d105ca3e74a91c623846b4a91a6b7bb46f1ffc5867ce15418a892f32 | 3d0199985c15bd4b1a15479787ad89bd4d491608ea3df3f4bbcc0c9032f0e4d9 |
+| console | 5eaf7e48d105ca3e74a91c623846b4a91a6b7bb46f1ffc5867ce15418a892f32 | 04cc237655b8c08e5e55269306e7cb019f35510cc0e4b1d60a1c2e50abc0c488 |
+| console-variant | 5eaf7e48d105ca3e74a91c623846b4a91a6b7bb46f1ffc5867ce15418a892f32 | 8c2205c2c39cf9c676f99f58affd0234c7521dc8023d5b5e200f04ddd706c24e |
+| riot-ports | 5eaf7e48d105ca3e74a91c623846b4a91a6b7bb46f1ffc5867ce15418a892f32 | b0cb7a2f0fc98aca6413306f053952b866f0a7904a5015658b708243f1fd8561 |
+| riot-ports-variant | 5eaf7e48d105ca3e74a91c623846b4a91a6b7bb46f1ffc5867ce15418a892f32 | cd35366abcb75da57e03fb59d7540587a1dd23bd52a01fd5f6611de1977742b5 |
+| riot-timer | 5eaf7e48d105ca3e74a91c623846b4a91a6b7bb46f1ffc5867ce15418a892f32 | 9ecef00d09e2330327e378ed784b40aa740a9b74a58469fdcde064d5937a729a |
+| riot-timer-variant | 5eaf7e48d105ca3e74a91c623846b4a91a6b7bb46f1ffc5867ce15418a892f32 | 0676a7f30fdaa0f802d031b2d50998c32c43f0b2bce235a8506bae113a0ad516 |
+| timed-wsync | 5eaf7e48d105ca3e74a91c623846b4a91a6b7bb46f1ffc5867ce15418a892f32 | ba3552a6ac7ed773625cc5c86cdfbb05e5254c4ad97b31912f5b30073b8d9976 |
+| timed-wsync-variant | 5eaf7e48d105ca3e74a91c623846b4a91a6b7bb46f1ffc5867ce15418a892f32 | 1ddb76a52fb4d848cc667dbeb752be91fe7d655f65522228ae6585d3fef222bb |
+| audio | 5eaf7e48d105ca3e74a91c623846b4a91a6b7bb46f1ffc5867ce15418a892f32 | e56286f30b64a943619eab034c03972996ba810c41928ed8aebe5f310f821969 |
+| audio-variant | 5eaf7e48d105ca3e74a91c623846b4a91a6b7bb46f1ffc5867ce15418a892f32 | e8cff42e5f55b2cafc63ad3785dab6395c8fbfb3198868d13f2b9183a38d5ea3 |
+| stack | 5eaf7e48d105ca3e74a91c623846b4a91a6b7bb46f1ffc5867ce15418a892f32 | 73f9dc4b515ae84768259b939954c3fdbf4eacbae9168f1ba19480557b36c7a7 |
+| edge | 5eaf7e48d105ca3e74a91c623846b4a91a6b7bb46f1ffc5867ce15418a892f32 | 5abdf719214b717fadbadfa5c16faf10a9e16c385ef877b562adbe08fcc2c335 |
+| object-probe | 5eaf7e48d105ca3e74a91c623846b4a91a6b7bb46f1ffc5867ce15418a892f32 | d41163ee9288dc18537f2b79292dc9b2272e25a7d3b09c150a21e01bfed7a5c4 |
+| frame-probe | 5eaf7e48d105ca3e74a91c623846b4a91a6b7bb46f1ffc5867ce15418a892f32 | a4d251a61ae679f4c90e57af08428f3b7421f8c621e7ced77053756b32c70ff4 |
+| audio-probe | 5eaf7e48d105ca3e74a91c623846b4a91a6b7bb46f1ffc5867ce15418a892f32 | 9b6e195b56fa80490d16c9960d88c2ad0d3b29e748c656563622240664020f71 |
+| frame-stall | 5eaf7e48d105ca3e74a91c623846b4a91a6b7bb46f1ffc5867ce15418a892f32 | 6bc0b1f292f6721be080c6a3b416c124ddeda632f082039d44004a5b19e34651 |
+| input-probe | 5eaf7e48d105ca3e74a91c623846b4a91a6b7bb46f1ffc5867ce15418a892f32 | 8be1f5adf51f447f84e77a327dc68ae2e3422d9ceb63ff223a3dd19e0267a6ed |
+| latency-probe | 5eaf7e48d105ca3e74a91c623846b4a91a6b7bb46f1ffc5867ce15418a892f32 | 0deb2776f5de4895c61e726e2a6a4b067fe021bb729649f3d143395d0ed73bbb |
+| openbus-frame | 5eaf7e48d105ca3e74a91c623846b4a91a6b7bb46f1ffc5867ce15418a892f32 | 505db6a3e3bac04bca2788f92c40e937ea40e6b144d070506a8c591964beaba9 |
+| openbus-input | 5eaf7e48d105ca3e74a91c623846b4a91a6b7bb46f1ffc5867ce15418a892f32 | 90dae76684ac782aeed2003e64842e135420f7acde41a6046b6ec4214a01e6bb |
+| openbus-rmw-frame | 5eaf7e48d105ca3e74a91c623846b4a91a6b7bb46f1ffc5867ce15418a892f32 | 4abd9715a2bae9a863f9cab27ee1c3236bb134e5d62ab6404d5d225b4e1e29e7 |
+| openbus-audio | 5eaf7e48d105ca3e74a91c623846b4a91a6b7bb46f1ffc5867ce15418a892f32 | 68f0d72797b6e224bbbf5c20fcfc26b2eaec06e1e2bd03068f6c8c43a05110dd |
+| openbus-read-mask | 5eaf7e48d105ca3e74a91c623846b4a91a6b7bb46f1ffc5867ce15418a892f32 | a9ab19d6e5da3f8fa8c85e859ffd055745e2c4a8f0fc1d37898e3e352bfe74c6 |
+| openbus-alias | 5eaf7e48d105ca3e74a91c623846b4a91a6b7bb46f1ffc5867ce15418a892f32 | 41b9048e5cbef7c4eaf81c80848b58430b4e7e629153c70a2f8ad44d2042baff |
+| openbus-riot-decode | 5eaf7e48d105ca3e74a91c623846b4a91a6b7bb46f1ffc5867ce15418a892f32 | 3c461633ce405088c4f318ecce1e995949831992907d3735e8145600ece30a71 |
+| openbus-cart-chain | 5eaf7e48d105ca3e74a91c623846b4a91a6b7bb46f1ffc5867ce15418a892f32 | 6201b252be38a3ed22e95e8e6dc3986ba4f2e9684a722475b7a4d49bb5ffe1ca |
+| f8-reset-any | 5eaf7e48d105ca3e74a91c623846b4a91a6b7bb46f1ffc5867ce15418a892f32 | ea39881d0f1fcafbdf53e476c7e7074018ea2670c42d61b9be597f1f9281b270 |
+| f8 | 5eaf7e48d105ca3e74a91c623846b4a91a6b7bb46f1ffc5867ce15418a892f32 | 896b6e185e9e7ecf5b1c81739ce12f7542922db3ceb4f153339761d953b49600 |
+| f6-reset-any | 5eaf7e48d105ca3e74a91c623846b4a91a6b7bb46f1ffc5867ce15418a892f32 | fa3ba4b6ab3e53d393e77fc39c8a1f6626e6ae7a2ff92d6c1f0b9571f27f496c |
+| f6 | 5eaf7e48d105ca3e74a91c623846b4a91a6b7bb46f1ffc5867ce15418a892f32 | 04123342a97ce0fe75ba997a7e35750beb652a19396ef576c10eb6148b3b06aa |
+| f4-reset-any | 5eaf7e48d105ca3e74a91c623846b4a91a6b7bb46f1ffc5867ce15418a892f32 | d60073be632d018e0519947d8d10f44b3b483ed5711fe66ae1738ad2d7e269ce |
+| f4 | 5eaf7e48d105ca3e74a91c623846b4a91a6b7bb46f1ffc5867ce15418a892f32 | 613b10eb08dbf25068fc295a05b1cfd7e6addbcd22e8b69ba53e70de2cb5080f |
 
 The `audio` guest resets at `$F000`; `audio-variant` resets at `$F200` and
 uses a different marker, color, and delayed register-write layout. Both
@@ -439,7 +439,7 @@ project-authored variants.
 ## Stack and subroutine guest
 
 Variant `stack` is generated with `diagnostic_recipe <output-file> stack`; it
-is listed before `edge` in `--list-variants`. Recipe source SHA-256: `1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39`.
+is listed before `edge` in `--list-variants`. Recipe source SHA-256: `5eaf7e48d105ca3e74a91c623846b4a91a6b7bb46f1ffc5867ce15418a892f32`.
 Generated image SHA-256: `73f9dc4b515ae84768259b939954c3fdbf4eacbae9168f1ba19480557b36c7a7` (the `stack` row of the inventory table above).
 The image is 4096 bytes. The reset vector `$F000` is at image offset `0xFFC`
 and the IRQ/BRK vector `$F200` at offset `0xFFE`; unused bytes are `$EA`.
@@ -486,7 +486,7 @@ patches the entry to a self jump (`ORACLE_MISMATCH: no progress`), and
 ## Edge-opcode guest
 
 Variant `edge` is generated with `diagnostic_recipe <output-file> edge`; it is
-listed after `stack` and before the F-series variants in `--list-variants`. Recipe source SHA-256: `1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39`.
+listed after `stack` and before the F-series variants in `--list-variants`. Recipe source SHA-256: `5eaf7e48d105ca3e74a91c623846b4a91a6b7bb46f1ffc5867ce15418a892f32`.
 Generated image SHA-256: `5abdf719214b717fadbadfa5c16faf10a9e16c385ef877b562adbe08fcc2c335` (the `edge` row of the inventory table above).
 The image is 4096 bytes. The reset vector `$F000` is at image offset `0xFFC`;
 unused bytes are `$EA`. Fragments sit at the image offsets matching their CPU
@@ -563,7 +563,7 @@ Variants `f8-reset-any`, `f8`, `f6-reset-any`, `f6`, `f4-reset-any` and `f4`
 are generated with `diagnostic_recipe <output-file> <variant>`; they are the
 last six entries of `--list-variants`, in that order. The F8 images are
 exactly 8192 bytes (two 4096-byte banks), the F6 images 16384 bytes (four
-banks) and the F4 images 32768 bytes (eight banks). Recipe source SHA-256: `1dd2a79fab61989c2e262cde4fab9090b336414baab2fde80f6d323217bd4e39`. Generated image
+banks) and the F4 images 32768 bytes (eight banks). Recipe source SHA-256: `5eaf7e48d105ca3e74a91c623846b4a91a6b7bb46f1ffc5867ce15418a892f32`. Generated image
 SHA-256 values are the `f8-reset-any` and `f8` rows of the inventory table
 above, together with the four F6 and F4 rows. The F6 and F4 expectations are
 in the same expectation header, each with its own step-by-step derivation
@@ -818,7 +818,7 @@ int main(int argc, char **argv)
 oracle for unbanked 2 KiB mapping, normal reset-vector reads, refused and
 successful board replacement, caller-storage canaries, exact budgets, and
 deterministic profile seeds. Its exact source SHA-256 is
-`d30a94a828754fdec39ae2dbc066d0eab32a6dd67955a5348862d2c4ee2c42a4`; the
+`5ed382a376795505bdd3f37b07e09fc437cf2436c7291ecf06811041d7d8c2df`; the
 canonical check recomputes and requires this identity. Rebuild and run command:
 `cmake -DTWX_DASM_ARCHIVE=build/inputs/dasm-v2.20.18.tar.gz -P scripts/check.cmake`, which registers the `cartridge_2k` lane and its
 semantic wrong-marker control.
@@ -1409,6 +1409,103 @@ together. No other defect was found, and no expectation was changed.
 Limits. Agreement is with hand-derived rules and an independent reference model,
 not with physical hardware, and no physical-hardware claim is made. The starting
 bank is emulator model policy as described in the native API document.
+
+## Atari 2600 PAL diagnostic fixture
+
+The PAL diagnostic is a 4,096-byte cartridge assembled from the tracked
+[`pal_diagnostic.asm`](pal_diagnostic/pal_diagnostic.asm) and
+[`regs.h`](pal_diagnostic/regs.h) with the same pinned DASM that builds the 2048,
+F8, F6 and F4 fixtures. The source is original, project-authored work;
+[`pal_diagnostic/NOTICE.md`](pal_diagnostic/NOTICE.md) states the rights
+boundary. No third-party code, graphics, binary or DASM-distributed header or
+macro file is included, and the register offsets come from public register
+tables (the Stella Programmer's Guide and the R6532 data sheet), which are
+hardware facts. The guest uses only the documented 6502 opcode set. It exercises
+the vertical structure of the recommended 312-line PAL field, the 284 to 342
+line sweep, the four VSYNC widths 1, 2, 3 and 4, all 128 TIA colour codes, the
+authored audio schedule, the two-load RIOT schedule and a
+one-input-sample-per-visible-line cadence. It asserts no PAL machine behaviour;
+the structure is proven from the authored bytes and the cited public standards.
+
+| Artifact | SHA-256 / identity |
+|---|---|
+| `pal_diagnostic.asm` | `e0083598f48f1fe3f2e43d80db3460e7e233b6fc3cae8ab1d76c5771059164cf` |
+| `regs.h` | `dee9a54c3f5cd55d6a2497226ada4c16f8fc140b7e77967f02574958386e0280` |
+| `pal_diagnostic/NOTICE.md` | `f41fbe80a68e4aed6437e7d535fca961540483a12c1ea085ade298449424ee3c` |
+| `pal_diagnostic_expectations.h` (frozen contract) | `4132590ea90abcb0645a2219cee32373592277c2084c869deaa056df801df655` |
+| `pal_diagnostic_order.lock.cmake` (commit-order lock) | `c3e9379c8f1b9f116a89dee93d31112d6e6a3fd3208f070e23f1b4c0611fd51c` |
+| DASM source | Version 2.20.18; commit `e629d260b92dd8d2b5c2ff11cbbc6265ebb46946` |
+| DASM source archive | SHA-256 `7d10b78096ba7de0ca6f7a4efe42f5696cae015a1fee0980bb64dc8b29e819a1` |
+| Generated image | 4,096 bytes; `30d3175ad5e0af9a2615601fe8a4c27de2b19756882479c917b3a8f4ca526130` |
+| DASM listing | `731f7f2e80cb0f4658af38f979b3aa2896076e47e7e8f9268e0020b16682eb01` |
+| DASM symbol file | `64aa430898988def0dd747c95b20b4f77f89f47dd10a40377a1db42063b3b20e` |
+
+The image, listing and symbol digests identify build output. They are recorded
+from two clean assemblies that agree and are pinned in
+[`pal_diagnostic/admission.cmake`](pal_diagnostic/admission.cmake); they are not expected behaviour. The builder re-assembles twice on every run, compares the two
+images, listings and symbol files, then compares each digest here, so a
+disagreement fails closed rather than refreshing a pin.
+
+Recipe. Standalone, from a verified local archive (nothing is downloaded):
+
+```sh
+cmake -DTWX_DASM_ARCHIVE=build/inputs/dasm-v2.20.18.tar.gz \
+  -DTWX_PAL_DIAG_WORK_DIR=build/pal-diagnostic-work \
+  -P scripts/build-pal-diagnostic.cmake
+```
+
+Staged, inside the canonical check: `scripts/build-pal-diagnostic.cmake` runs as
+the `PAL diagnostic content admission` timed stage with the DASM executable and
+provenance file the check has already provisioned and verified, and the admitted
+image, listing, symbols, report and controls root are passed on to the core
+configure and the seven PAL lanes.
+
+Layout contract (`scripts/verify-pal-diagnostic-layout.cmake`, one diagnostic
+kind per check: size, vector, fill, color-table, vsync-widths, variant-table,
+samples-table, region-markers, audio-schedule, header-tables, symbol). The image
+is exactly 4,096 bytes. The
+code region is `Reset..CODE_END` and every byte not given a value is an explicit
+`$EA` fill; the covered intervals are `Reset..CODE_END`, each table
+`name..name_END`, and `$FFFA-$FFFF`, and every other byte is fill. The tables are
+`COLOR_TABLE` (128 bytes, byte i is i), `VSYNC_WIDTHS` (1, 2, 3, 4),
+`FRAME_VARIANTS` (284, 312, 336, 342 as 16-bit line counts), `VARIANT_SAMPLES`
+(877, 963, 1037, 1056), `AUDIO_SCHEDULE` (three visible-line/`AUDV0` pairs,
+bytes 0, 4, 76, 8, 152, 0) and
+`REGION_MARKERS` (1 VSYNC, 2 VBLANK, 3 kernel, 4 overscan); the vectors at
+`$FFFA-$FFFF` all point to `$F000`. The `header-tables` check requires the
+image's authored tables to equal the frozen header's tables, so a header edited
+together with its own defines cannot pass while the image keeps the old values.
+The symbol mutation control moves an interior
+label outside the image so only the `symbol` kind fires.
+
+Expected-result sources. The frozen header `pal_diagnostic_expectations.h` was
+committed before the guest source in the same fixture directory; the header
+states the frame geometry, the sweep, the VSYNC widths, the line timing, the 128
+colours, the audio schedule, the RIOT counts and the input cadence, and it is
+never refreshed from a run. The cited public standards are the independent
+source. Emulator output is never an expectation for this fixture.
+`scripts/pal-expectations-order.cmake` re-derives each add-commit from git and
+refuses a hand-written sha; on a fresh-history snapshot clone it reports
+`PAL_DIAGNOSTIC_ORDER_HISTORY_UNAVAILABLE`, names the missing fact and still
+verifies the pinned expectations digest, so it never passes silently.
+
+Rights. The source is original and project-authored, public register tables are
+cited as hardware facts, and no third-party code, graphics or binaries are
+included. The source, the generated image, the listing and the symbol file are
+covered by the repository's Apache License 2.0 (`LICENSE`); this fixture adds no
+third-party content and makes no license claim beyond that repository license.
+No commercial title or protected content is involved.
+
+Admission and layout controls. Lane `pal_diagnostic_content` re-hashes the
+check's own admission report against the manifest. Lane
+`pal_diagnostic_content_controls` rejects, each with its own diagnostic: a
+changed guest source or register file, a changed notice, a changed expectations
+header, a missing notice, a changed DASM executable, an invalid tool provenance
+file, a wrong pinned image, listing or symbol digest, a mutated image that trips
+exactly one layout kind, and an inverted commit pair driven through the real
+guard. Lane `pal_diagnostic_order` runs the commit-order guard and accepts either
+`PAL_DIAGNOSTIC_ORDER_OK` or the unavailable status. Related lanes are
+`pal_doc_check` and its control, `pal_arithmetic` and its control.
 
 ## Beacon Relay F6/F4 authored gameplay fixtures
 

@@ -41,6 +41,9 @@ typedef struct twx_host {
     uint64_t anchor_ns, anchor_cc, underflows, wakeups;
     bool quit, paused, clock_initialized, slept_last_turn;
     twx_cartridge_id board;
+    /* The machine profile selected at open. The presentation region is the
+     * public identity; this is the resolved core profile it maps to. */
+    twx_profile_id profile;
     twx_file_ops files;
     twx_rom_result rom_result;
     twx_status (*load)(twx_machine *,twx_cartridge_id,const uint8_t *,size_t);
@@ -62,6 +65,11 @@ typedef struct twx_host {
     twx_diagnostics diagnostics;
 } twx_host;
 bool twx_host_open(twx_host *host, const char *path, twx_cartridge_id board);
+/* Selects the machine profile and the presentation region together. The
+ * legacy twx_host_open stays the NTSC wrapper so every existing call site is
+ * unchanged. An invalid region is refused before the ROM is read. */
+bool twx_host_open_region(twx_host *host, const char *path, twx_cartridge_id board,
+                          twx_presentation_region region);
 bool twx_host_select_palette(twx_host *host, twx_palette_id id);
 bool twx_host_advance(twx_host *host, uint64_t budget);
 bool twx_host_replace(twx_host *host, const char *path);

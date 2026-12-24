@@ -570,6 +570,81 @@ static int run_control_audio_after_stop(const char *path)
     return 0;
 }
 
+/* The PAL stop-silence lane: load the frame-stall guest with the region set to
+ * pal, drive the adapter into its bounded stop, and assert exactly one
+ * 808-frame all-zero batch and no audio on three later stopped calls. The
+ * option is restored to ntsc so the process leaves the recording frontend in
+ * its default state. */
+static int run_pal_stop_silence_lane(const char *path)
+{
+    twx_harness_lib api;
+    struct retro_game_info game;
+    uint8_t stall_image[TWX_FIXTURE_ROM_SIZE];
+    unsigned before_batch;
+    unsigned before_audio;
+    unsigned call;
+    size_t i;
+
+    if (twx_harness_open(path, &api) != 0)
+        return 1;
+    twx_harness_install(&api);
+    twx_harness_phase = TWX_PHASE_INIT;
+    api.init();
+
+    twx_harness_require(
+        twx_fixture_build_frame_stall(stall_image, sizeof stall_image) ==
+            sizeof stall_image,
+        "frame-stall fixture build failed");
+
+    twx_harness_option_region = "pal";
+    memset(&game, 0, sizeof game);
+    game.data = stall_image;
+    game.size = sizeof stall_image;
+    twx_harness_phase = TWX_PHASE_LOADED;
+    twx_harness_require(api.load_game(&game),
+        "frame-stall PAL content load was refused");
+
+    before_batch = twx_harness_rec.audio_batch_calls;
+    before_audio = twx_harness_rec.audio_calls;
+    api.run();
+    twx_harness_require(twx_harness_rec.audio_batch_calls == before_batch + 1u,
+        "the PAL stop call did not submit exactly one audio batch");
+    twx_harness_require(twx_harness_rec.audio_calls == before_audio,
+        "the PAL stop call used the single-sample audio callback");
+    twx_harness_require(!twx_harness_rec.audio_batch_overflow,
+        "the PAL stop silence exceeded the capture buffer");
+    twx_harness_require(twx_harness_rec.audio_batch_frames ==
+                            TWX_LIBRETRO_STOP_SILENCE_FRAMES_PAL,
+        "the PAL stop silence frame count is not 808");
+    for (i = 0; i < twx_harness_rec.audio_batch_frames; ++i) {
+        twx_harness_require(
+            twx_harness_rec.audio_batch_data[2u * i] == 0 &&
+            twx_harness_rec.audio_batch_data[2u * i + 1u] == 0,
+            "the PAL stop silence is not all zero");
+    }
+
+    before_batch = twx_harness_rec.audio_batch_calls;
+    before_audio = twx_harness_rec.audio_calls;
+    for (call = 0; call < TWX_LIFECYCLE_LATER_CALLS; ++call)
+        api.run();
+    twx_harness_require(twx_harness_rec.audio_batch_calls == before_batch,
+        "a later PAL stopped call submitted an audio batch");
+    twx_harness_require(twx_harness_rec.audio_calls == before_audio,
+        "a later PAL stopped call used the single-sample audio callback");
+
+    twx_harness_option_region = "ntsc";
+    twx_harness_phase = TWX_PHASE_UNLOADING;
+    api.unload_game();
+    twx_harness_phase = TWX_PHASE_DEINITING;
+    api.deinit();
+
+    (void)printf("LIBRETRO_AUDIO_LIFECYCLE_PAL_STOP_SILENCE_PASS\n");
+
+    if (twx_harness_close(&api) != 0)
+        return 1;
+    return 0;
+}
+
 static void usage(const char *program)
 {
     (void)fprintf(stderr, "usage: %s [--control <case>] <twx_libretro.so>\n",
@@ -605,6 +680,8 @@ int main(int argc, char **argv)
             return run_control_missing_stop_silence(path);
         if (strcmp(control, "audio-after-stop") == 0)
             return run_control_audio_after_stop(path);
+        if (strcmp(control, "pal-stop-silence") == 0)
+            return run_pal_stop_silence_lane(path);
         (void)fprintf(stderr, "unknown control: %s\n", control);
         return 2;
     }

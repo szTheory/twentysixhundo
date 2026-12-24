@@ -110,7 +110,7 @@ static int check_unknown_profile_refusals(void)
 
     memset(&descriptor, 0xa5, sizeof(descriptor));
     memcpy(&descriptor_copy, &descriptor, sizeof(descriptor));
-    if (twx_profile_get((twx_profile_id)2, &descriptor) !=
+    if (twx_profile_get((twx_profile_id)3, &descriptor) !=
             TWX_UNSUPPORTED_PROFILE ||
         memcmp(&descriptor, &descriptor_copy, sizeof(descriptor)) != 0 ||
         twx_machine_create(TWX_PROFILE_NTSC_DIAGNOSTIC, &machine) != TWX_OK ||
@@ -119,7 +119,7 @@ static int check_unknown_profile_refusals(void)
         return fail("invalid profile changed its descriptor or failed setup");
     }
     sentinel = machine;
-    if (twx_machine_create((twx_profile_id)2, &sentinel) !=
+    if (twx_machine_create((twx_profile_id)3, &sentinel) !=
             TWX_UNSUPPORTED_PROFILE ||
         sentinel != machine) {
         twx_machine_destroy(machine);

@@ -19,7 +19,7 @@ if(TWX_ENABLE_SDL3_HOST)
   endif()
 endif()
 if(DEFINED TWX_HOST_FOCUSED_LANE)
-  if(NOT TWX_HOST_FOCUSED_LANE MATCHES "^(installed_sdl3_tracer|installed_sdl3_build_controls|installed_sdl3_presentation|installed_sdl3_source_pixels|installed_sdl3_palette|installed_sdl3_video|installed_sdl3_files|installed_sdl3_controls|installed_sdl3_events|installed_sdl3_pcm|installed_sdl3_pacing|installed_sdl3_audio_queue|installed_sdl3_perf_controls|installed_sdl3_inventory_controls|installed_sdl3_f8game|installed_sdl3_object_picture|installed_sdl3_first_fault|installed_sdl3_owner_launch_controls)$")
+  if(NOT TWX_HOST_FOCUSED_LANE MATCHES "^(installed_sdl3_tracer|installed_sdl3_build_controls|installed_sdl3_presentation|installed_sdl3_source_pixels|installed_sdl3_palette|installed_sdl3_palette_pal|installed_sdl3_palette_pal_drift|installed_sdl3_palette_pal_native_index|installed_sdl3_pal_presentation|installed_sdl3_pal_presentation_controls|installed_sdl3_video|installed_sdl3_files|installed_sdl3_controls|installed_sdl3_events|installed_sdl3_pcm|installed_sdl3_pacing|installed_sdl3_audio_queue|installed_sdl3_perf_controls|installed_sdl3_inventory_controls|installed_sdl3_f8game|installed_sdl3_object_picture|installed_sdl3_first_fault|installed_sdl3_owner_launch_controls)$")
     message(FATAL_ERROR "HOST_SELECTOR_INVALID: unknown focused lane")
   endif()
   set(TWX_BUILD_HOST ON)
@@ -123,14 +123,14 @@ function(twx_assert_required_counts)
   list(LENGTH TWX_REQUIRED_HOST_TESTS TWX_COUNT_HOST)
   list(LENGTH TWX_REQUIRED_LIBRETRO_TESTS TWX_COUNT_LIBRETRO)
   if(UNIX)
-    set(TWX_COUNT_EXPECTED_CORE 230)
-    set(TWX_COUNT_EXPECTED_HOST 34)
+    set(TWX_COUNT_EXPECTED_CORE 253)
+    set(TWX_COUNT_EXPECTED_HOST 39)
   else()
-    set(TWX_COUNT_EXPECTED_CORE 224)
-    set(TWX_COUNT_EXPECTED_HOST 31)
+    set(TWX_COUNT_EXPECTED_CORE 247)
+    set(TWX_COUNT_EXPECTED_HOST 36)
   endif()
   set(TWX_COUNT_EXPECTED_CONSUMER 103)
-  set(TWX_COUNT_EXPECTED_LIBRETRO 114)
+  set(TWX_COUNT_EXPECTED_LIBRETRO 121)
   foreach(TWX_COUNT_PAIR
       "core;${TWX_COUNT_CORE};${TWX_COUNT_EXPECTED_CORE}"
       "consumer;${TWX_COUNT_CONSUMER};${TWX_COUNT_EXPECTED_CONSUMER}"
@@ -645,6 +645,37 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "Replay coverage"
     "boundary"
     "coverage")
+  foreach(TWX_PAL_DIAG_DOCUMENTED IN ITEMS
+      pal_diagnostic/pal_diagnostic.asm pal_diagnostic/regs.h
+      pal_diagnostic/NOTICE.md pal_diagnostic/pal_diagnostic_expectations.h
+      pal_diagnostic/pal_diagnostic_order.lock.cmake)
+    string(MAKE_C_IDENTIFIER "${TWX_PAL_DIAG_DOCUMENTED}" TWX_PAL_DIAG_DOC_ID)
+    file(SHA256 "${TWX_PROJECT_ROOT}/tests/fixtures/${TWX_PAL_DIAG_DOCUMENTED}"
+      TWX_PAL_DIAG_DOC_SHA256_${TWX_PAL_DIAG_DOC_ID})
+  endforeach()
+  include("${TWX_PROJECT_ROOT}/tests/fixtures/pal_diagnostic/admission.cmake")
+  include("${TWX_PROJECT_ROOT}/tests/fixtures/pal_diagnostic/pal_diagnostic_order.lock.cmake")
+  twx_require_document_fields("${TWX_PROJECT_ROOT}/tests/fixtures/PROVENANCE.md"
+    pal-diagnostic-provenance
+    "## Atari 2600 PAL diagnostic fixture"
+    "identify build output"
+    "not expected behaviour"
+    "never an expectation"
+    "Apache License 2.0"
+    "pal_diagnostic_content"
+    "pal_diagnostic_content_controls"
+    "pal_diagnostic_order"
+    "PAL_DIAGNOSTIC_ORDER_HISTORY_UNAVAILABLE"
+    "${TWX_PAL_DIAG_DOC_SHA256_pal_diagnostic_pal_diagnostic_asm}"
+    "${TWX_PAL_DIAG_DOC_SHA256_pal_diagnostic_regs_h}"
+    "${TWX_PAL_DIAG_DOC_SHA256_pal_diagnostic_NOTICE_md}"
+    "${TWX_PAL_DIAG_DOC_SHA256_pal_diagnostic_pal_diagnostic_expectations_h}"
+    "${TWX_PAL_DIAG_DOC_SHA256_pal_diagnostic_pal_diagnostic_order_lock_cmake}"
+    "${TWX_PAL_DIAG_PIN_IMAGE_SHA256}"
+    "${TWX_PAL_DIAG_PIN_LISTING_SHA256}"
+    "${TWX_PAL_DIAG_PIN_SYMBOL_SHA256}"
+    "${TWX_PAL_DIAG_ADMISSION_DASM_SOURCE_REVISION}"
+    "${TWX_PAL_DIAG_ADMISSION_DASM_ARCHIVE_SHA256}")
   twx_require_document_fields("${TWX_PROJECT_ROOT}/docs/qualification.md" qualification-record
     "## Current paired run"
     "## Control matrix for banked cartridges, the F8 game and host selection"
@@ -662,10 +693,10 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "103 installed consumer lanes"
     "29 SDL3 host lanes"
     "131 installed consumer and host lanes"
-    "230 required core lanes"
-    "137 installed consumer and host lanes"
-    "34 SDL3 host lanes"
-    "114 required libretro lanes"
+    "253 required core lanes"
+    "142 installed consumer and host lanes"
+    "39 SDL3 host lanes"
+    "121 required libretro lanes"
     "## Phase 39 band-limited audio output stage matrix"
     "`audio_output_resampler`"
     "`audio_output_coefficients`"
@@ -723,10 +754,34 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "201/201 core and 131/131"
     "101 required libretro lanes"
     "101/101 libretro"
-    "230 required core lanes"
-    "137 installed consumer and host lanes"
-    "34 SDL3 host lanes"
-    "114 required libretro lanes")
+    "253 required core lanes"
+    "142 installed consumer and host lanes"
+    "39 SDL3 host lanes"
+    "121 required libretro lanes")
+  # Phase 56 count cascade: a present-tense total that still says 230 while the
+  # decomposition says 237 leaves the public record self-contradictory. Dated
+  # run-observation rows keep their measured 230 and are not scanned here; only
+  # the present-tense "current" forms are refused. Phase 61 extends the same
+  # shape to the superseded 237 total, so the next stale edit fails closed.
+  foreach(TWX_STALE_COUNT_DOC IN ITEMS
+      "${TWX_PROJECT_ROOT}/docs/qualification.md"
+      "${TWX_PROJECT_ROOT}/docs/sdl3-qualification.md")
+    file(READ "${TWX_STALE_COUNT_DOC}" TWX_STALE_COUNT_TEXT)
+    foreach(TWX_STALE_COUNT_PHRASE IN ITEMS
+        "current inventory is 230"
+        "current required inventory is 230"
+        "230-lane inventory"
+        "current inventory is 237"
+        "current required inventory is 237"
+        "237-lane inventory")
+      string(FIND "${TWX_STALE_COUNT_TEXT}" "${TWX_STALE_COUNT_PHRASE}"
+        TWX_STALE_COUNT_POS)
+      if(NOT TWX_STALE_COUNT_POS EQUAL -1)
+        message(FATAL_ERROR
+          "INVENTORY_COUNT_MISMATCH: ${TWX_STALE_COUNT_DOC} retains a present-tense '${TWX_STALE_COUNT_PHRASE}' total")
+      endif()
+    endforeach()
+  endforeach()
   twx_require_document_fields("${TWX_PROJECT_ROOT}/docs/libfuturo-extension-request.md"
     libfuturo-extension-request
     "# LibFuturo extension request"
@@ -815,6 +870,33 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "561"
     "0xFF"
     "A legacy restore cannot recover a pre-save latch")
+  twx_require_document_fields("${TWX_PROJECT_ROOT}/docs/snapshot-format-v7.md"
+    snapshot-format-v7
+    "# Native snapshot format 7"
+    "New saves are exactly **562 bytes**"
+    "498"
+    "561"
+    "0xFF"
+    "profile byte"
+    "format 6")
+  twx_require_document_fields("${TWX_PROJECT_ROOT}/docs/snapshot-format.md"
+    snapshot-format-wire-table
+    "(7,562)"
+    "(6,562)")
+  twx_require_document_fields("${TWX_PROJECT_ROOT}/docs/releases/v0.12.0-preview.1.md"
+    release-note-v0.12.0-preview.1
+    "3546894/71136"
+    "160x228"
+    "format 6"
+    "format 7"
+    "SECAM"
+    "CO11903"
+    "CO12296"
+    "palette model fit"
+    "no-sync bound"
+    "reference-side defect"
+    "LADDER-03"
+    "claims no compatibility rate")
   twx_require_document_fields("${TWX_PROJECT_ROOT}/docs/deck-repro-triage.md"
     deck-repro-triage
     "# twentysixhundo Deck repro triage"
@@ -1028,7 +1110,15 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "not a measured composite"
     "twx_palette"
     "presentation-only"
-    "No PAL profile"
+    "phase alternation is an encoder property"
+    "absorbed into the palette"
+    "no per-line machine state"
+    "colour loss is a documented limit"
+    "seven sourced colour names"
+    "one explicitly hardware-confirmed"
+    "palette model fit"
+    "PAL profile"
+    "docs/pal-profile.md"
     "SECAM"
     "permitted PAL workload"
     "reviewed primary-source"
@@ -1056,6 +1146,35 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     ERROR_VARIABLE twx_palette_doc_err)
   if(NOT twx_palette_doc_result EQUAL 0)
     message(FATAL_ERROR "${twx_palette_doc_out}${twx_palette_doc_err}")
+  endif()
+  # Phase 58: the PAL block is pinned beside the NTSC block by the same gate,
+  # scoped to the marked PAL region so neither count can see the other.
+  execute_process(
+    COMMAND "${CMAKE_COMMAND}"
+      "-DTWX_PALETTE_HEADER=${TWX_PROJECT_ROOT}/tests/fixtures/palette_pal_expectations.h"
+      "-DTWX_PALETTE_DOC=${TWX_PROJECT_ROOT}/docs/video-presentation.md"
+      "-DTWX_PALETTE_NAME=pal"
+      -P "${TWX_PROJECT_ROOT}/scripts/palette-doc-check.cmake"
+    RESULT_VARIABLE twx_palette_pal_doc_result
+    OUTPUT_VARIABLE twx_palette_pal_doc_out
+    ERROR_VARIABLE twx_palette_pal_doc_err)
+  if(NOT twx_palette_pal_doc_result EQUAL 0)
+    message(FATAL_ERROR "${twx_palette_pal_doc_out}${twx_palette_pal_doc_err}")
+  endif()
+  # Phase 56: the PAL profile record carries the milestone's single public
+  # figure authority. This branch is exercised by the contract_documentation
+  # core lane, which the canonical check runs with the pinned archive and a
+  # built cartridge_banked executable, so the PAL gate is part of the
+  # fail-closed suite rather than an unused script.
+  execute_process(
+    COMMAND "${CMAKE_COMMAND}"
+      "-DTWX_PAL_DOC=${TWX_PROJECT_ROOT}/docs/pal-profile.md"
+      -P "${TWX_PROJECT_ROOT}/scripts/pal-doc-check.cmake"
+    RESULT_VARIABLE twx_pal_doc_result
+    OUTPUT_VARIABLE twx_pal_doc_out
+    ERROR_VARIABLE twx_pal_doc_err)
+  if(NOT twx_pal_doc_result EQUAL 0)
+    message(FATAL_ERROR "${twx_pal_doc_out}${twx_pal_doc_err}")
   endif()
   # Control matrix: every named lane must be in the matrix section of the
   # qualification record and in the fail-closed required inventory.
@@ -1676,13 +1795,17 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
   # Phase 43 adds the two zero-allocation lanes (the in-process retro_run lane
   # and its injection control), raising it to 107, plus the no-op-replay
   # progress control, raising it to 108. Phase 53 adds the two legacy-extent
-  # savestate lanes, raising it to 114.
+  # savestate lanes, raising it to 114. Phase 59 adds the two PAL audio parity
+  # lanes (the direct-adapter lane and its wrong-sample control), raising it to
+  # 116. Phase 60 adds the region-option lane and the PAL stop-silence control,
+  # raising it to 118, then the wrong-fps, post-load-change and auto region
+  # controls, raising it to 121.
   # The Phase 34 section keeps its historical
   # 49-lane statement; the live count is asserted here and again by the Phase
   # 35, Phase 36 and Phase 41 blocks.
-  if(NOT TWX_REQUIRED_LIBRETRO_COUNT EQUAL 114)
+  if(NOT TWX_REQUIRED_LIBRETRO_COUNT EQUAL 121)
     message(FATAL_ERROR
-      "INVENTORY_MATRIX_MISSING: required libretro inventory has ${TWX_REQUIRED_LIBRETRO_COUNT}, expected 114")
+      "INVENTORY_MATRIX_MISSING: required libretro inventory has ${TWX_REQUIRED_LIBRETRO_COUNT}, expected 121")
   endif()
   foreach(TWX_PHASE34_FIELD IN ITEMS
       "7 Phase 34 lanes"
@@ -1776,9 +1899,9 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
       "INVENTORY_MATRIX_MISSING: Phase 35 lane list has ${TWX_PHASE35_LANE_COUNT}, expected 25")
   endif()
   list(LENGTH TWX_REQUIRED_LIBRETRO_TESTS TWX_REQUIRED_LIBRETRO_COUNT)
-  if(NOT TWX_REQUIRED_LIBRETRO_COUNT EQUAL 114)
+  if(NOT TWX_REQUIRED_LIBRETRO_COUNT EQUAL 121)
     message(FATAL_ERROR
-      "INVENTORY_MATRIX_MISSING: required libretro inventory has ${TWX_REQUIRED_LIBRETRO_COUNT}, expected 114")
+      "INVENTORY_MATRIX_MISSING: required libretro inventory has ${TWX_REQUIRED_LIBRETRO_COUNT}, expected 121")
   endif()
   foreach(TWX_PHASE35_FIELD IN ITEMS
       "25 Phase 35 lanes"
@@ -1861,9 +1984,9 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
       "INVENTORY_MATRIX_MISSING: Phase 36 lane list has ${TWX_PHASE36_LANE_COUNT}, expected 7")
   endif()
   list(LENGTH TWX_REQUIRED_LIBRETRO_TESTS TWX_REQUIRED_LIBRETRO_COUNT)
-  if(NOT TWX_REQUIRED_LIBRETRO_COUNT EQUAL 114)
+  if(NOT TWX_REQUIRED_LIBRETRO_COUNT EQUAL 121)
     message(FATAL_ERROR
-      "INVENTORY_MATRIX_MISSING: required libretro inventory has ${TWX_REQUIRED_LIBRETRO_COUNT}, expected 114")
+      "INVENTORY_MATRIX_MISSING: required libretro inventory has ${TWX_REQUIRED_LIBRETRO_COUNT}, expected 121")
   endif()
   foreach(TWX_PHASE36_FIELD IN ITEMS
       "7 Phase 36 lanes"
@@ -2011,9 +2134,9 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
       "INVENTORY_MATRIX_MISSING: Phase 42 lane list has ${TWX_PHASE42_LANE_COUNT}, expected 11")
   endif()
   foreach(TWX_PHASE42_FIELD IN ITEMS
-      "230 required core lanes"
-      "137 installed consumer and host lanes"
-      "114 required libretro lanes")
+      "253 required core lanes"
+      "142 installed consumer and host lanes"
+      "121 required libretro lanes")
     string(FIND "${TWX_PHASE42_MATRIX_SECTION}" "${TWX_PHASE42_FIELD}"
       TWX_PHASE42_FIELD_POSITION)
     if(TWX_PHASE42_FIELD_POSITION EQUAL -1)
@@ -2094,9 +2217,9 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
       "INVENTORY_MATRIX_MISSING: Phase 43 lane list has ${TWX_PHASE43_LANE_COUNT}, expected 16")
   endif()
   foreach(TWX_PHASE43_FIELD IN ITEMS
-      "230 required core lanes"
-      "137 installed consumer and host lanes"
-      "114 required libretro lanes")
+      "253 required core lanes"
+      "142 installed consumer and host lanes"
+      "121 required libretro lanes")
     string(FIND "${TWX_PHASE43_MATRIX_SECTION}" "${TWX_PHASE43_FIELD}"
       TWX_PHASE43_FIELD_POSITION)
     if(TWX_PHASE43_FIELD_POSITION EQUAL -1)
@@ -2154,9 +2277,9 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
       "INVENTORY_MATRIX_MISSING: Phase 45 lane list has ${TWX_PHASE45_LANE_COUNT}, expected 1")
   endif()
   foreach(TWX_PHASE45_FIELD IN ITEMS
-      "230 required core lanes"
-      "137 installed consumer and host lanes"
-      "114 required libretro lanes"
+      "253 required core lanes"
+      "142 installed consumer and host lanes"
+      "121 required libretro lanes"
       "SWEEP_CONTROLS_PASSED"
       "SWEEP_PASSED")
     string(FIND "${TWX_PHASE45_MATRIX_SECTION}" "${TWX_PHASE45_FIELD}"
@@ -2950,6 +3073,22 @@ twx_run_timed_stage("f8game content admission"
   -P "${TWX_PROJECT_ROOT}/scripts/build-f8game.cmake")
 include("${TWX_F8GAME_REPORT}")
 
+# Phase 56: the authored PAL diagnostic is admitted with the same already
+# verified DASM tool and provenance, after the f8game stage. The builder
+# assembles twice, compares the two clean builds, pins every output digest and
+# runs the structural layout verifier before it writes the report.
+set(TWX_PAL_DIAG_WORK_DIR "${TWX_CHECK_ROOT}/pal-diagnostic")
+set(TWX_PAL_DIAG_REPORT "${TWX_PAL_DIAG_WORK_DIR}/admission-report.cmake")
+set(TWX_PAL_DIAG_CONTROLS_ROOT "${TWX_CHECK_ROOT}/pal-diagnostic-controls")
+twx_run_timed_stage("PAL diagnostic content admission"
+  "${CMAKE_COMMAND}"
+  "-DTWX_PAL_DIAG_ROOT=${TWX_PROJECT_ROOT}"
+  "-DTWX_DASM_EXECUTABLE=${TWX_GAME2048_DASM_EXECUTABLE}"
+  "-DTWX_DASM_PROVENANCE=${TWX_GAME2048_DASM_PROVENANCE}"
+  "-DTWX_PAL_DIAG_WORK_DIR=${TWX_PAL_DIAG_WORK_DIR}"
+  -P "${TWX_PROJECT_ROOT}/scripts/build-pal-diagnostic.cmake")
+include("${TWX_PAL_DIAG_REPORT}")
+
 set(TWX_BEACON_F6_WORK_DIR "${TWX_CHECK_ROOT}/beacon-relay/f6-16k")
 set(TWX_BEACON_F6_REPORT "${TWX_BEACON_F6_WORK_DIR}/admission-report.cmake")
 set(TWX_BEACON_F4_WORK_DIR "${TWX_CHECK_ROOT}/beacon-relay/f4-32k")
@@ -3037,6 +3176,12 @@ twx_run_timed_stage("core configure"
   "-DTWX_BEACON_F4_REPORT=${TWX_BEACON_F4_REPORT}"
   "-DTWX_BEACON_LAYOUT_CONTROLS_ROOT=${TWX_BEACON_LAYOUT_CONTROLS_ROOT}"
   "-DTWX_BEACON_CONTENT_CONTROLS_ROOT=${TWX_BEACON_CONTENT_CONTROLS_ROOT}"
+  "-DTWX_PAL_DIAG_REPORT=${TWX_PAL_DIAG_REPORT}"
+  "-DTWX_PAL_DIAG_IMAGE=${TWX_PAL_DIAG_IMAGE}"
+  "-DTWX_PAL_DIAG_LISTING=${TWX_PAL_DIAG_LISTING}"
+  "-DTWX_PAL_DIAG_SYMBOLS=${TWX_PAL_DIAG_SYMBOLS}"
+  "-DTWX_PAL_DIAG_CONTROLS_ROOT=${TWX_PAL_DIAG_CONTROLS_ROOT}"
+  "-DTWX_PAL_DIAG_ROOT=${TWX_PROJECT_ROOT}"
 )
 twx_run_timed_stage("core build"
   "${CMAKE_COMMAND}" --build "${TWX_CORE_BUILD}" --config Release --parallel
@@ -3464,6 +3609,7 @@ twx_run_timed_stage("independent oracle and fixture copy"
   "${TWX_PROJECT_ROOT}/tests/fixtures/game2048_video_expectations.h"
   "${TWX_PROJECT_ROOT}/tests/fixtures/game2048_host_expectations.h"
   "${TWX_PROJECT_ROOT}/tests/fixtures/palette_expectations.h"
+  "${TWX_PROJECT_ROOT}/tests/fixtures/palette_pal_expectations.h"
   "${TWX_PROJECT_ROOT}/tests/fixtures/game2048_scenario_expectations.h"
   "${TWX_PROJECT_ROOT}/tests/fixtures/tia_audio_model.h"
   "${TWX_EXTERNAL_SOURCE}/fixtures"

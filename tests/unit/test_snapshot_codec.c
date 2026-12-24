@@ -915,11 +915,14 @@ static int advance_one_with_input(twx_machine *machine,
 }
 
 /* A refused decode must leave the caller's record untouched as well as the
- * live machine: the snapshot bytes are caller-owned input. */
-static int expect_refusal_preserves_record(const char *name,
-                                           twx_machine *target,
-                                           const uint8_t *bytes,
-                                           size_t size)
+ * live machine: the snapshot bytes are caller-owned input. The expected result
+ * is a parameter so cross-region refusals (identity-mismatch) reuse the same
+ * machine-and-buffer preservation proof as domain refusals (invalid). */
+static int expect_result_preserves_record(const char *name,
+                                          twx_machine *target,
+                                          const uint8_t *bytes,
+                                          size_t size,
+                                          twx_snapshot_result expected)
 {
     uint8_t offered[TWX_SNAPSHOT_SIZE];
     size_t index;
@@ -930,8 +933,7 @@ static int expect_refusal_preserves_record(const char *name,
         return 0;
     }
     (void)memcpy(offered, bytes, size);
-    if (!expect_decode_result_unchanged(name, target, offered, size,
-                                        TWX_SNAPSHOT_RESULT_INVALID)) {
+    if (!expect_decode_result_unchanged(name, target, offered, size, expected)) {
         return 0;
     }
     for (index = 0u; index < size; ++index) {
@@ -942,6 +944,15 @@ static int expect_refusal_preserves_record(const char *name,
         }
     }
     return 1;
+}
+
+static int expect_refusal_preserves_record(const char *name,
+                                           twx_machine *target,
+                                           const uint8_t *bytes,
+                                           size_t size)
+{
+    return expect_result_preserves_record(name, target, bytes, size,
+                                          TWX_SNAPSHOT_RESULT_INVALID);
 }
 
 static void set_vector(uint8_t *image, uint16_t address)
@@ -2880,6 +2891,117 @@ done:
     return ok;
 }
 
+/* PAL continuation: the version-7 wire, the version x profile domain table,
+ * the profile-resolved resample-phase bound and cross-region refusal. NTSC
+ * writes version 6 with wire 0/1; PAL writes version 7 with wire 2, at the
+ * same 562-byte extent. A record whose version and wire disagree is a timing
+ * domain confusion (INVALID); a record from the other region is an identity
+ * mismatch (MISMATCH). Both leave the machine and the caller buffer
+ * byte-identical. */
+static int case_pal_continuation(void)
+{
+    uint8_t image[TWX_ROM_SIZE] = {0};
+    uint8_t ntsc_record[TWX_SNAPSHOT_SIZE];
+    uint8_t pal_record[TWX_SNAPSHOT_SIZE];
+    uint8_t offered[TWX_SNAPSHOT_SIZE];
+    twx_machine *ntsc_source = NULL;
+    twx_machine *ntsc_target = NULL;
+    twx_machine *pal_source = NULL;
+    twx_machine *pal_target = NULL;
+    int ok = 0;
+
+    if (!create_loaded_machine(TWX_PROFILE_NTSC_COLOR, TWX_CART_UNBANKED_4K,
+                               image, sizeof(image), &ntsc_source) ||
+        !create_loaded_machine(TWX_PROFILE_NTSC_COLOR, TWX_CART_UNBANKED_4K,
+                               image, sizeof(image), &ntsc_target) ||
+        !create_loaded_machine(TWX_PROFILE_PAL_COLOR, TWX_CART_UNBANKED_4K,
+                               image, sizeof(image), &pal_source) ||
+        !create_loaded_machine(TWX_PROFILE_PAL_COLOR, TWX_CART_UNBANKED_4K,
+                               image, sizeof(image), &pal_target) ||
+        !encode_snapshot("NTSC v6 record", ntsc_source, ntsc_record) ||
+        !encode_snapshot("PAL v7 record", pal_source, pal_record)) {
+        fail("PAL continuation", "could not create the PAL/NTSC pair");
+        goto done;
+    }
+
+    /* The version is selected from the profile wire, not the extent. */
+    if (ntsc_record[8] != (uint8_t)TWX_SNAPSHOT_FORMAT_VERSION ||
+        ntsc_record[9] != 0u || ntsc_record[16] != 1u ||
+        pal_record[8] != (uint8_t)TWX_SNAPSHOT_FORMAT_VERSION_PAL ||
+        pal_record[9] != 0u || pal_record[16] != 2u) {
+        fail("PAL continuation", "wire version/profile selection is wrong");
+        goto done;
+    }
+
+    /* Positive siblings: both records restore and re-encode byte-identically. */
+    if (!expect_valid_restore("v6 + NTSC color wire", ntsc_target, ntsc_record) ||
+        !expect_valid_restore("v7 + PAL wire", pal_target, pal_record)) {
+        goto done;
+    }
+
+    /* Domain table: version 6 with the PAL wire is the refused interim. */
+    (void)memcpy(offered, ntsc_record, sizeof(offered));
+    offered[16] = 2u;
+    if (!expect_refusal_preserves_record("v6 + PAL wire", ntsc_target, offered,
+                                         sizeof(offered))) {
+        goto done;
+    }
+
+    /* Domain table: version 7 with an NTSC wire is the mirror image. */
+    (void)memcpy(offered, ntsc_record, sizeof(offered));
+    offered[8] = (uint8_t)TWX_SNAPSHOT_FORMAT_VERSION_PAL;
+    if (!expect_refusal_preserves_record("v7 + NTSC wire", ntsc_target, offered,
+                                         sizeof(offered))) {
+        goto done;
+    }
+
+    /* Profile-resolved phase bound: the PAL denominator refuses the exact
+     * bound (39015834, LE 9a 55 53 02). The resampler advances by 528,000 per
+     * clock, so encoder-reachable phases are multiples of
+     * gcd(528000, 39015834) = 66. 39015768 = 66 * 591148 (LE 58 55 53 02) is
+     * reachable, so restoring it proves a genuine PAL save round-trips.
+     * 39015833 (LE 99 55 53 02) is not reachable and is kept only as a
+     * boundary case for the validator's `<`. */
+    (void)memcpy(offered, pal_record, sizeof(offered));
+    store_le_value(offered + 405u, 4u, 39015834u);
+    if (!expect_refusal_preserves_record("PAL phase at the denominator",
+                                         pal_target, offered, sizeof(offered))) {
+        goto done;
+    }
+    (void)memcpy(offered, pal_record, sizeof(offered));
+    store_le_value(offered + 405u, 4u, 39015768u);
+    if (!expect_valid_restore("PAL phase at an encoder-reachable value",
+                              pal_target, offered)) {
+        goto done;
+    }
+    (void)memcpy(offered, pal_record, sizeof(offered));
+    store_le_value(offered + 405u, 4u, 39015833u);
+    if (!expect_valid_restore("PAL phase boundary just below the denominator",
+                              pal_target, offered)) {
+        goto done;
+    }
+
+    /* Cross-region restore is an identity mismatch in both directions. */
+    if (!expect_result_preserves_record("v7 PAL record into NTSC target",
+                                        ntsc_target, pal_record,
+                                        sizeof(pal_record),
+                                        TWX_SNAPSHOT_RESULT_MISMATCH) ||
+        !expect_result_preserves_record("v6 NTSC record into PAL target",
+                                        pal_target, ntsc_record,
+                                        sizeof(ntsc_record),
+                                        TWX_SNAPSHOT_RESULT_MISMATCH)) {
+        goto done;
+    }
+
+    ok = 1;
+done:
+    twx_machine_destroy(ntsc_target);
+    twx_machine_destroy(ntsc_source);
+    twx_machine_destroy(pal_target);
+    twx_machine_destroy(pal_source);
+    return ok;
+}
+
 static int case_domains(void)
 {
     uint8_t image[TWX_ROM_SIZE] = {0};
@@ -3136,9 +3258,9 @@ static int case_domains(void)
 
     /* Header, identity, exact extent and framing have stable reason classes. */
     (void)memcpy(offered, base, sizeof(offered));
-    offered[8] = 7u;
-    if (!expect_decode_result_unchanged("unsupported snapshot version", target,
-                                        offered, sizeof(offered),
+    offered[8] = 8u;
+    if (!expect_decode_result_unchanged("unsupported snapshot version 8",
+                                        target, offered, sizeof(offered),
                                         TWX_SNAPSHOT_RESULT_UNSUPPORTED_VERSION))
         goto done;
     (void)memcpy(offered, base, sizeof(offered));
@@ -3245,6 +3367,7 @@ static int case_domains(void)
         !case_stale_latch_control() || !case_format5_continuation() ||
         !case_audio_stop_retired(0u, "early audio stop retired") ||
         !case_audio_stop_retired(9u, "late audio stop retired") ||
+        !case_pal_continuation() ||
         !case_producer_boundaries() || !case_format5_mutants()) goto done;
     ok = 1;
 

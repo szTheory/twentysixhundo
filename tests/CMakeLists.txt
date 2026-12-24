@@ -1229,6 +1229,43 @@ set_tests_properties(audio_output_spectral_bypass PROPERTIES
     "AUDIO_OUTPUT_SPECTRAL_FAIL|AUDIO_OUTPUT_SPECTRAL_BYPASS_ACCEPTED"
 )
 
+# Phase 59 PAL spectral re-measurement: the same Blackman-Harris/Goertzel judge
+# and bypass/spur controls on the PAL color clock (3,546,894 Hz), plus the
+# measured PAL/NTSC fundamental ratio asserted within 1e-3 of 0.990878. The
+# PAL worst case is re-measured; the NTSC -95.049 dB figure is never carried.
+add_executable(pal_audio_spectral machine/test_audio_output_spectral_pal.c)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/machine/test_audio_output_spectral_pal.c"
+)
+set_target_properties(pal_audio_spectral PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO
+)
+target_include_directories(pal_audio_spectral PRIVATE
+  "${PROJECT_SOURCE_DIR}/src"
+)
+target_link_libraries(pal_audio_spectral PRIVATE twentysixhundo::core)
+twx_enable_test_sanitizers(pal_audio_spectral)
+if(UNIX)
+  target_link_libraries(pal_audio_spectral PRIVATE m)
+endif()
+add_test(NAME pal_audio_spectral COMMAND pal_audio_spectral)
+set_tests_properties(pal_audio_spectral PROPERTIES
+  TIMEOUT 120
+  PASS_REGULAR_EXPRESSION "AUDIO_OUTPUT_SPECTRAL_PAL_PASS"
+  FAIL_REGULAR_EXPRESSION
+    "AUDIO_OUTPUT_SPECTRAL_PAL_FAIL|AUDIO_OUTPUT_SPECTRAL_PAL_LIMIT|AUDIO_OUTPUT_SPECTRAL_PAL_SPUR_ACCEPTED|AUDIO_OUTPUT_SPECTRAL_PAL_BYPASS_ACCEPTED|AUDIO_OUTPUT_SPECTRAL_PAL_RATIO_FAIL"
+)
+add_test(NAME pal_audio_spectral_bypass
+  COMMAND pal_audio_spectral --bypass)
+set_tests_properties(pal_audio_spectral_bypass PROPERTIES
+  TIMEOUT 120
+  PASS_REGULAR_EXPRESSION "AUDIO_OUTPUT_SPECTRAL_PAL_BYPASS_PASS"
+  FAIL_REGULAR_EXPRESSION
+    "AUDIO_OUTPUT_SPECTRAL_PAL_FAIL|AUDIO_OUTPUT_SPECTRAL_PAL_BYPASS_ACCEPTED"
+)
+
 add_executable(ram_copy machine/test_ram_copy.c)
 set_target_properties(ram_copy PROPERTIES
   C_STANDARD 17
@@ -1416,6 +1453,198 @@ foreach(_control entry count rgb)
     PASS_REGULAR_EXPRESSION "PALETTE_DOC_DRIFT|PALETTE_DOC_COUNT")
 endforeach()
 
+# Phase 58: the PAL palette gate reuses the block-scoped doc gate with the PAL
+# header and selector, its three expected-side drift controls, a cross-block
+# control (the PAL selector against the NTSC header must fail), and the
+# committed generator lane that re-checks the frozen table and header.
+set(TWX_PALETTE_PAL_DOC_ARGS
+  "-DTWX_PALETTE_HEADER=${PROJECT_SOURCE_DIR}/tests/fixtures/palette_pal_expectations.h"
+  "-DTWX_PALETTE_DOC=${PROJECT_SOURCE_DIR}/docs/video-presentation.md"
+  "-DTWX_PALETTE_NAME=pal")
+add_test(NAME palette_pal_doc_check
+  COMMAND "${CMAKE_COMMAND}" ${TWX_PALETTE_PAL_DOC_ARGS}
+    -P "${PROJECT_SOURCE_DIR}/scripts/palette-doc-check.cmake")
+set_tests_properties(palette_pal_doc_check PROPERTIES TIMEOUT 10
+  PASS_REGULAR_EXPRESSION "PALETTE_DOC_OK entries=128")
+foreach(_control entry count rgb)
+  if(_control STREQUAL "entry")
+    set(_mode drop-entry)
+  elseif(_control STREQUAL "count")
+    set(_mode wrong-count)
+  else()
+    set(_mode mutate-rgb)
+  endif()
+  add_test(NAME palette_pal_doc_drift_${_control}
+    COMMAND "${CMAKE_COMMAND}" ${TWX_PALETTE_PAL_DOC_ARGS}
+      -DTWX_PALETTE_CONTROL=${_mode}
+      -P "${PROJECT_SOURCE_DIR}/scripts/palette-doc-check.cmake")
+  set_tests_properties(palette_pal_doc_drift_${_control} PROPERTIES TIMEOUT 10
+    PASS_REGULAR_EXPRESSION "PALETTE_DOC_DRIFT|PALETTE_DOC_COUNT")
+endforeach()
+add_test(NAME palette_pal_doc_cross_block
+  COMMAND "${CMAKE_COMMAND}"
+    "-DTWX_PALETTE_HEADER=${PROJECT_SOURCE_DIR}/tests/fixtures/palette_expectations.h"
+    "-DTWX_PALETTE_DOC=${PROJECT_SOURCE_DIR}/docs/video-presentation.md"
+    "-DTWX_PALETTE_NAME=pal"
+    -P "${PROJECT_SOURCE_DIR}/scripts/palette-doc-check.cmake")
+set_tests_properties(palette_pal_doc_cross_block PROPERTIES TIMEOUT 10
+  PASS_REGULAR_EXPRESSION "PALETTE_DOC_DRIFT|PALETTE_DOC_COUNT")
+
+add_executable(twx_palette_gen "${PROJECT_SOURCE_DIR}/tools/palette_gen.c")
+set_target_properties(twx_palette_gen PROPERTIES
+  C_STANDARD 17 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
+twx_enable_test_sanitizers(twx_palette_gen)
+add_test(NAME palette_pal_generator
+  COMMAND twx_palette_gen --check
+    --frozen-table "${PROJECT_SOURCE_DIR}/hosts/sdl3/presentation.c"
+    --frozen-header "${PROJECT_SOURCE_DIR}/tests/fixtures/palette_pal_expectations.h")
+set_tests_properties(palette_pal_generator PROPERTIES TIMEOUT 10
+  PASS_REGULAR_EXPRESSION "PALETTE_PAL_GENERATOR_OK")
+
+# T-61-01: the PAL palette derivation and its frozen table site stay integer-only.
+add_test(NAME palette_pal_source_guard
+  COMMAND "${CMAKE_COMMAND}"
+    "-DTWX_PALETTE_GENERATOR=${PROJECT_SOURCE_DIR}/tools/palette_gen.c"
+    "-DTWX_PALETTE_PRESENTATION=${PROJECT_SOURCE_DIR}/hosts/sdl3/presentation.c"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/palette_source_guard.cmake"
+)
+set_tests_properties(palette_pal_source_guard PROPERTIES TIMEOUT 10
+  PASS_REGULAR_EXPRESSION "PALETTE_SOURCE_GUARD_PASS")
+
+# Phase 56: the PAL gate lanes. The document check and the arithmetic lane are
+# cheap and self-contained. The admission and order lanes use the staged tool,
+# the admitted report and the controls root the canonical check already
+# produced, so they are registered only in a tree the check configured.
+add_test(NAME pal_doc_check
+  COMMAND "${CMAKE_COMMAND}"
+    "-DTWX_PAL_DOC=${PROJECT_SOURCE_DIR}/docs/pal-profile.md"
+    -P "${PROJECT_SOURCE_DIR}/scripts/pal-doc-check.cmake")
+set_tests_properties(pal_doc_check PROPERTIES TIMEOUT 10
+  PASS_REGULAR_EXPRESSION "PAL_DOC_OK")
+
+add_test(NAME pal_doc_controls
+  COMMAND "${CMAKE_COMMAND}"
+    "-DTWX_PAL_DOC=${PROJECT_SOURCE_DIR}/docs/pal-profile.md"
+    "-DTWX_PAL_DOC_CONTROL=all"
+    -P "${PROJECT_SOURCE_DIR}/scripts/pal-doc-check.cmake")
+set_tests_properties(pal_doc_controls PROPERTIES TIMEOUT 10
+  PASS_REGULAR_EXPRESSION "PAL_DOC_CONTROLS_OK modes=4")
+
+add_test(NAME pal_arithmetic
+  COMMAND "${CMAKE_COMMAND}"
+    "-DTWX_PAL_DOC=${PROJECT_SOURCE_DIR}/docs/pal-profile.md"
+    -P "${PROJECT_SOURCE_DIR}/tests/pal_arithmetic.cmake")
+set_tests_properties(pal_arithmetic PROPERTIES TIMEOUT 10
+  PASS_REGULAR_EXPRESSION "PAL_ARITHMETIC_OK")
+
+add_test(NAME pal_arithmetic_controls
+  COMMAND "${CMAKE_COMMAND}"
+    "-DTWX_PAL_DOC=${PROJECT_SOURCE_DIR}/docs/pal-profile.md"
+    "-DTWX_PAL_ARITHMETIC_CONTROL=all"
+    -P "${PROJECT_SOURCE_DIR}/tests/pal_arithmetic.cmake")
+set_tests_properties(pal_arithmetic_controls PROPERTIES TIMEOUT 10
+  PASS_REGULAR_EXPRESSION "PAL_ARITHMETIC_CONTROLS_OK modes=3")
+
+# Phase 57: the profile-equality guard proves zero profile-equality comparisons
+# and exactly 13 capability-flag tests against a pinned path:count allowlist.
+# The control lane plants an equality violation and a missing-site source and
+# requires the guard's own scan to reject both.
+add_test(NAME profile_equality_guard
+  COMMAND "${CMAKE_COMMAND}"
+    "-DTWX_SRC_DIR=${PROJECT_SOURCE_DIR}/src"
+    -P "${PROJECT_SOURCE_DIR}/tests/profile_equality_guard.cmake")
+set_tests_properties(profile_equality_guard PROPERTIES TIMEOUT 10
+  PASS_REGULAR_EXPRESSION "PROFILE_EQUALITY_GUARD_PASS")
+
+add_test(NAME profile_equality_guard_controls
+  COMMAND "${CMAKE_COMMAND}"
+    "-DTWX_SRC_DIR=${PROJECT_SOURCE_DIR}/src"
+    "-DTWX_PROFILE_EQUALITY_CONTROL=all"
+    -P "${PROJECT_SOURCE_DIR}/tests/profile_equality_guard.cmake")
+set_tests_properties(profile_equality_guard_controls PROPERTIES TIMEOUT 10
+  PASS_REGULAR_EXPRESSION "PROFILE_EQUALITY_GUARD_CONTROLS_PASS")
+
+# Phase 57: the profile/board orthogonality guard proves that no profile
+# identity appears in a cartridge source and no board identity appears in the
+# profile module. The control lane plants one token on each axis and requires
+# the guard's own scan to reject both.
+add_test(NAME profile_board_orthogonality
+  COMMAND "${CMAKE_COMMAND}"
+    "-DTWX_SRC_DIR=${PROJECT_SOURCE_DIR}/src"
+    -P "${PROJECT_SOURCE_DIR}/tests/profile_board_orthogonality.cmake")
+set_tests_properties(profile_board_orthogonality PROPERTIES TIMEOUT 10
+  PASS_REGULAR_EXPRESSION "PROFILE_BOARD_ORTHOGONALITY_PASS")
+
+add_test(NAME profile_board_orthogonality_controls
+  COMMAND "${CMAKE_COMMAND}"
+    "-DTWX_SRC_DIR=${PROJECT_SOURCE_DIR}/src"
+    "-DTWX_PROFILE_BOARD_CONTROL=all"
+    -P "${PROJECT_SOURCE_DIR}/tests/profile_board_orthogonality.cmake")
+set_tests_properties(profile_board_orthogonality_controls PROPERTIES TIMEOUT 10
+  PASS_REGULAR_EXPRESSION "PROFILE_BOARD_ORTHOGONALITY_CONTROLS_PASS")
+
+add_test(NAME pal_diagnostic_content
+  COMMAND "${CMAKE_COMMAND}"
+    "-DTWX_PAL_DIAG_CONTROL=verify"
+    "-DTWX_PAL_DIAG_REPORT=${TWX_PAL_DIAG_REPORT}"
+    "-DTWX_PAL_DIAG_ROOT=${PROJECT_SOURCE_DIR}"
+    -P "${PROJECT_SOURCE_DIR}/tests/pal_diagnostic_content_controls.cmake")
+set_tests_properties(pal_diagnostic_content PROPERTIES TIMEOUT 60
+  PASS_REGULAR_EXPRESSION "PAL_DIAGNOSTIC_CONTENT_OK")
+
+add_test(NAME pal_diagnostic_content_controls
+  COMMAND "${CMAKE_COMMAND}"
+    "-DTWX_PAL_DIAG_CONTROL=all"
+    "-DTWX_PAL_DIAG_ROOT=${PROJECT_SOURCE_DIR}"
+    "-DTWX_PAL_DIAG_CONTROLS_ROOT=${TWX_PAL_DIAG_CONTROLS_ROOT}"
+    "-DTWX_DASM_ARCHIVE=${TWX_DASM_ARCHIVE}"
+    -P "${PROJECT_SOURCE_DIR}/tests/pal_diagnostic_content_controls.cmake")
+set_tests_properties(pal_diagnostic_content_controls PROPERTIES TIMEOUT 300
+  PASS_REGULAR_EXPRESSION "PAL_DIAGNOSTIC_CONTENT_CONTROLS_OK cases=12")
+
+add_test(NAME pal_diagnostic_order
+  COMMAND "${CMAKE_COMMAND}"
+    "-DTWX_PAL_DIAG_ROOT=${PROJECT_SOURCE_DIR}"
+    -P "${PROJECT_SOURCE_DIR}/scripts/pal-expectations-order.cmake")
+set_tests_properties(pal_diagnostic_order PROPERTIES TIMEOUT 60
+  PASS_REGULAR_EXPRESSION "PAL_DIAGNOSTIC_ORDER_OK|PAL_DIAGNOSTIC_ORDER_HISTORY_UNAVAILABLE")
+
+# Phase 60 PAL-HOST-01: the warm-machine rendered-alignment lane. The admitted
+# PAL diagnostic is warmed past its short-VSYNC section and its published window
+# is compared against a lockstep reference built from the recorded raw stream.
+# The executable is registered unconditionally so the inventory does not depend
+# on the variable; a missing image path is the lane's own HARNESS_FAILURE.
+add_executable(pal_region_alignment
+  host/pal_region_alignment.c
+  fixtures/diagnostic_recipe.c
+  "${PROJECT_SOURCE_DIR}/hosts/sdl3/presentation.c"
+)
+set_target_properties(pal_region_alignment PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO
+)
+target_include_directories(pal_region_alignment PRIVATE
+  "${PROJECT_SOURCE_DIR}/hosts/sdl3"
+  "${PROJECT_SOURCE_DIR}/tests/fixtures"
+  "${PROJECT_SOURCE_DIR}/include"
+)
+target_compile_definitions(pal_region_alignment PRIVATE TWX_FIXTURE_NO_MAIN=1)
+target_link_libraries(pal_region_alignment PRIVATE twx_test_core)
+twx_enable_test_sanitizers(pal_region_alignment)
+add_test(NAME pal_region_alignment
+  COMMAND pal_region_alignment "${TWX_PAL_DIAG_IMAGE}")
+set_tests_properties(pal_region_alignment PROPERTIES TIMEOUT 60
+  PASS_REGULAR_EXPRESSION "PAL_REGION_ALIGNMENT_PASS"
+  FAIL_REGULAR_EXPRESSION "PAL_REGION_ALIGNMENT_MISMATCH|HARNESS_FAILURE")
+# The control mutates one expected picture code and one expected blank-tail code
+# and requires both comparisons to reject, so neither can pass vacuously.
+add_test(NAME pal_region_alignment_controls
+  COMMAND pal_region_alignment --control all)
+set_tests_properties(pal_region_alignment_controls PROPERTIES TIMEOUT 60
+  PASS_REGULAR_EXPRESSION "PAL_REGION_ALIGNMENT_CONTROLS_PASS"
+  FAIL_REGULAR_EXPRESSION "PAL_REGION_ALIGNMENT_MISMATCH|HARNESS_FAILURE")
+
 add_executable(diagnostic_perf perf/diagnostic_perf.c)
 add_executable(twx_allocation_probe perf/allocation_probe.c)
 target_compile_definitions(twx_allocation_probe PRIVATE TWX_TEST_TRACE=1)
@@ -1505,6 +1734,33 @@ add_test(NAME work_ratchet_refuse COMMAND twx_work_ratchet --control refuse)
 set_tests_properties(work_ratchet_refuse PROPERTIES
   TIMEOUT 60
   PASS_REGULAR_EXPRESSION "WORK_RATCHET_REFUSE_PASS"
+)
+
+# Phase 57: profile identity and capability refactor byte-identity lane. The
+# positive mode pins the five pre-refactor NTSC values and the PAL path proof;
+# --observe bootstraps the measured values on the pre-refactor tree.
+add_executable(twx_profile_identity
+  machine/test_profile_identity.c
+  fixtures/diagnostic_recipe.c
+)
+set_target_properties(twx_profile_identity PROPERTIES
+  C_STANDARD 17
+  C_STANDARD_REQUIRED YES
+  C_EXTENSIONS NO
+)
+target_compile_definitions(twx_profile_identity PRIVATE
+  TWX_TEST_TRACE=1
+  TWX_FIXTURE_NO_MAIN=1
+)
+target_include_directories(twx_profile_identity PRIVATE
+  "${PROJECT_SOURCE_DIR}/tests/fixtures"
+)
+target_link_libraries(twx_profile_identity PRIVATE twx_test_core)
+twx_enable_test_sanitizers(twx_profile_identity)
+add_test(NAME profile_identity COMMAND twx_profile_identity)
+set_tests_properties(profile_identity PROPERTIES
+  TIMEOUT 180
+  PASS_REGULAR_EXPRESSION "PROFILE_IDENTITY_PASS"
 )
 set_target_properties(diagnostic_perf PROPERTIES
   C_STANDARD 17

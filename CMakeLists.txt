@@ -57,6 +57,7 @@ set(TWX_CORE_SOURCES
   src/audio_output.c
   src/snapshot.c
   src/diagnostics.c
+  src/profile.c
 )
 
 add_library(twentysixhundo STATIC ${TWX_CORE_SOURCES})

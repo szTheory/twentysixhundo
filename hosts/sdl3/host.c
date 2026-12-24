@@ -35,22 +35,42 @@ static bool supported_snapshot_extent(size_t size)
         size==TWX_HOST_STATE_SIZE_V5 || size==TWX_HOST_STATE_SIZE_V6;
 }
 
+/* TWX_SNAPSHOT_MISMATCH also covers a wrong cartridge identity, which must stay
+ * silent. The public snapshot contract documents the 16-bit little-endian
+ * format version at offset 8, and formats 6 and 7 name the NTSC and PAL timing
+ * domains. A refused record is cross-region only when its documented domain
+ * differs from the live machine's profile. */
+static bool snapshot_is_cross_region(const uint8_t *bytes,size_t size,twx_profile_id profile)
+{
+    unsigned version;
+    if(size<10) return false;
+    version=(unsigned)bytes[8] | ((unsigned)bytes[9]<<8);
+    if(version==TWX_SNAPSHOT_FORMAT_VERSION_PAL) return profile!=TWX_PROFILE_PAL_COLOR;
+    if(version==TWX_SNAPSHOT_FORMAT_VERSION) return profile==TWX_PROFILE_PAL_COLOR;
+    return false;
+}
+
 static twx_input snapshot_input(const uint8_t *bytes)
 {
     return (twx_input){bytes[364]!=0,bytes[365]!=0,bytes[366]!=0,
         bytes[367]!=0,bytes[368]!=0,bytes[369]!=0,bytes[370]!=0};
 }
 
-bool twx_host_open(twx_host *h, const char *path, twx_cartridge_id board)
+bool twx_host_open_region(twx_host *h, const char *path, twx_cartridge_id board,
+                          twx_presentation_region region)
 {
     uint8_t bytes[TWX_ROM_BUFFER];
+    const twx_profile_id profile=twx_presentation_profile_for_region(region);
     memset(h, 0, sizeof(*h));
     h->board=board; h->files=twx_file_defaults(); h->load=twx_machine_load_cartridge;
     h->advance=twx_machine_advance; h->reset=twx_machine_reset;
+    /* The sentinel means the region has no modeled profile. Refuse before the
+     * ROM is read so an unmodeled region cannot even open a content file. */
+    if(profile==(twx_profile_id)-1) { h->rom_result=TWX_ROM_NATIVE; return false; }
     size_t n=0;
     h->rom_result=twx_rom_read(path,board,bytes,&n,&h->files);
     if(h->rom_result!=TWX_ROM_OK) return false;
-    if(twx_machine_create(TWX_PROFILE_NTSC_COLOR, &h->machine) != TWX_OK) { h->rom_result=TWX_ROM_NATIVE; return false; }
+    if(twx_machine_create(profile, &h->machine) != TWX_OK) { h->rom_result=TWX_ROM_NATIVE; return false; }
     if (h->load(h->machine, board, bytes, n) != TWX_OK) {
         h->rom_result=TWX_ROM_NATIVE;
         twx_host_close(h); return false;
@@ -60,7 +80,16 @@ bool twx_host_open(twx_host *h, const char *path, twx_cartridge_id board)
         twx_host_close(h); return false;
     }
     twx_machine_set_diagnostics(h->machine, &h->diagnostics);
+    /* The machine and the presentation row are selected from the same region,
+     * so they cannot disagree. This must run after the open memset, which
+     * clears the presentation's region byte. */
+    twx_presentation_select_region(&h->presentation, region);
+    h->profile=profile;
     return true;
+}
+bool twx_host_open(twx_host *h, const char *path, twx_cartridge_id board)
+{
+    return twx_host_open_region(h,path,board,TWX_PRESENTATION_NTSC);
 }
 /* Presentation-only selection. Applied by the caller after twx_host_open,
  * because the open memsets the host (and its presentation) first. */
@@ -257,8 +286,21 @@ static bool resume_state(twx_host *h)
         h->state_action=TWX_HOST_STATE_MISSING;
         return true;
     }
-    if(file_result!=TWX_STATE_FILE_OK || !supported_snapshot_extent(size) ||
-        twx_machine_restore_snapshot(h->machine,bytes,size)!=TWX_OK) {
+    if(file_result!=TWX_STATE_FILE_OK || !supported_snapshot_extent(size)) {
+        h->state_action=TWX_HOST_STATE_RESUME_FAILED;
+        return true;
+    }
+    /* Keep the restore status distinct so a cross-region snapshot is refused
+     * with one fixed path-free line. A wrong cartridge identity also returns
+     * MISMATCH but is not a region refusal, so it stays silent. Every other
+     * refusal stays silent too. The core leaves the machine and the caller
+     * buffer unchanged on every refusal, so this path neither retries, unloads
+     * nor partially restores. */
+    const twx_status restore_status=twx_machine_restore_snapshot(h->machine,bytes,size);
+    if(restore_status!=TWX_OK) {
+        if(restore_status==TWX_SNAPSHOT_MISMATCH &&
+            snapshot_is_cross_region(bytes,size,h->profile))
+            fputs("twentysixhundo: resume refused; the saved state is for a different television region. The game is unchanged.\n",stderr);
         h->state_action=TWX_HOST_STATE_RESUME_FAILED;
         return true;
     }
@@ -403,8 +445,14 @@ void twx_host_rebase(twx_host *h, uint64_t now)
 }
 bool twx_host_clock(twx_host *h, uint64_t now)
 {
+    /* Re-resolve the row every call: the open memset clears the presentation,
+     * so a cached pointer could be stale across a host lifecycle. */
+    const twx_presentation_row *row =
+        twx_presentation_row_for_region((twx_presentation_region)h->presentation.region);
+    if (!row) return stop(h,TWX_HOST_CLOCK_FAILURE);
+    const uint64_t den_ns = (uint64_t)row->pacing_den * UINT64_C(1000000000);
     if (!h->clock_initialized || h->paused) { twx_host_rebase(h, now); return true; }
-    if (now < h->now_ns || h->remainder>=UINT64_C(11000000000)) return stop(h,TWX_HOST_CLOCK_FAILURE);
+    if (now < h->now_ns || h->remainder>=den_ns) return stop(h,TWX_HOST_CLOCK_FAILURE);
     const bool slept = h->slept_last_turn;
     h->slept_last_turn = false;
     uint64_t delta = now - h->now_ns; h->now_ns = now;
@@ -419,13 +467,13 @@ bool twx_host_clock(twx_host *h, uint64_t now)
     /* Absolute anchored target, split so neither the multiplication nor the
      * addition can overflow uint64. */
     const uint64_t elapsed = now - h->anchor_ns;
-    const uint64_t seconds = elapsed / UINT64_C(11000000000);
-    const uint64_t rem = elapsed % UINT64_C(11000000000);
-    if (seconds > UINT64_MAX / UINT64_C(39375000)) return stop(h,TWX_HOST_CLOCK_FAILURE);
-    const uint64_t whole = seconds * UINT64_C(39375000);
+    const uint64_t seconds = elapsed / den_ns;
+    const uint64_t rem = elapsed % den_ns;
+    if (seconds > UINT64_MAX / row->pacing_num) return stop(h,TWX_HOST_CLOCK_FAILURE);
+    const uint64_t whole = seconds * row->pacing_num;
     if (h->anchor_cc > UINT64_MAX - whole) return stop(h,TWX_HOST_CLOCK_FAILURE);
     const uint64_t target_whole = h->anchor_cc + whole;
-    const uint64_t fractional = (rem * UINT64_C(39375000)) / UINT64_C(11000000000);
+    const uint64_t fractional = (rem * row->pacing_num) / den_ns;
     if (target_whole > UINT64_MAX - fractional) return stop(h,TWX_HOST_CLOCK_FAILURE);
     const uint64_t target_cc = target_whole + fractional;
     const uint64_t behind = target_cc > h->guest_cc ? target_cc - h->guest_cc : 0;
@@ -438,9 +486,9 @@ bool twx_host_clock(twx_host *h, uint64_t now)
             ++h->wakeups;
         }
     }
-    if (behind > UINT64_C(59736)) {
-        /* One full 262x228 frame behind: rebase wall time instead of skipping
-         * guest execution. */
+    if (behind > row->frame_color_clocks) {
+        /* One full frame behind: rebase wall time instead of skipping guest
+         * execution. */
         if(h->overruns==UINT64_MAX) return stop(h,TWX_HOST_CLOCK_FAILURE);
         ++h->overruns; twx_host_rebase(h, now); h->audio_pcm_count=0u; ++h->audio_epoch;
         return true;
@@ -452,6 +500,9 @@ bool twx_host_turn(twx_host *h,const twx_turn_ops *ops)
 {
     if(!ops || !ops->now_ns || !ops->frequency || !ops->events || !ops->audio ||
         !ops->sleep_ns || !ops->frequency(ops->context)) return stop(h,TWX_HOST_CLOCK_FAILURE);
+    const twx_presentation_row *row =
+        twx_presentation_row_for_region((twx_presentation_region)h->presentation.region);
+    if (!row) return stop(h,TWX_HOST_CLOCK_FAILURE);
     if(h->stopped)return false;
     if(!ops->events(ops->context,h))return false;
     if(h->quit)return true;
@@ -473,12 +524,15 @@ bool twx_host_turn(twx_host *h,const twx_turn_ops *ops)
         /* Sleep toward the next frame deadline remainder. The remainder is
          * derived from the bounded next_frame_cc - guest_cc delta, never from
          * the unbounded next_frame_cc - anchor_cc, so the product below cannot
-         * overflow however long the session runs. */
-        const uint64_t frame_index = h->guest_cc / UINT64_C(59736);
-        if (frame_index >= UINT64_MAX / UINT64_C(59736)) return stop(h,TWX_HOST_CLOCK_FAILURE);
-        const uint64_t next_frame_cc = (frame_index + 1u) * UINT64_C(59736);
+         * overflow however long the session runs. The multiply-then-divide
+         * order is deliberate: a precomputed quotient would truncate and move
+         * NTSC's existing sleep values. */
+        const uint64_t frame_index = h->guest_cc / row->frame_color_clocks;
+        if (frame_index >= UINT64_MAX / row->frame_color_clocks) return stop(h,TWX_HOST_CLOCK_FAILURE);
+        const uint64_t next_frame_cc = (frame_index + 1u) * row->frame_color_clocks;
         const uint64_t remaining_cc = next_frame_cc - h->guest_cc;
-        uint64_t sleep = (remaining_cc * UINT64_C(11000000000)) / UINT64_C(39375000);
+        uint64_t sleep = (remaining_cc * ((uint64_t)row->pacing_den * UINT64_C(1000000000))) /
+            row->pacing_num;
         if (sleep < UINT64_C(1000000)) sleep = UINT64_C(1000000);
         if (sleep > UINT64_C(4000000)) sleep = UINT64_C(4000000);
         ops->sleep_ns(ops->context, sleep);

@@ -167,11 +167,19 @@ static const snapshot_wire_row snapshot_wire_rows[] = {
      TWX_SNAPSHOT_V5_HEADER_SIZE, true, true, true, true, false},
     {TWX_SNAPSHOT_FORMAT_VERSION, TWX_SNAPSHOT_V6_SIZE,
      TWX_SNAPSHOT_V6_PAYLOAD_SIZE, TWX_SNAPSHOT_V6_HEADER_SIZE,
+     true, true, true, true, true},
+    /* Version 7 is the PAL timing domain. It reuses the format-6 layout
+     * unchanged (same extent, header and payload) and sets format6_state so
+     * every appended read is gated exactly as for version 6. */
+    {TWX_SNAPSHOT_FORMAT_VERSION_PAL, TWX_SNAPSHOT_V6_SIZE,
+     TWX_SNAPSHOT_V6_PAYLOAD_SIZE, TWX_SNAPSHOT_V6_HEADER_SIZE,
      true, true, true, true, true}
 };
 
 _Static_assert(TWX_SNAPSHOT_FORMAT_VERSION == 6u,
-               "the current wire row must describe snapshot format 6");
+               "the current NTSC wire row must describe snapshot format 6");
+_Static_assert(TWX_SNAPSHOT_FORMAT_VERSION_PAL == 7u,
+               "the PAL wire row must describe snapshot format 7");
 
 static const snapshot_wire_row *snapshot_row_for_version(uint16_t version)
 {
@@ -193,6 +201,37 @@ static bool snapshot_size_accepted(size_t size)
     for (i = 0u; i < sizeof(snapshot_wire_rows) / sizeof(snapshot_wire_rows[0]);
          ++i) {
         if ((size_t)snapshot_wire_rows[i].size == size) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Version x profile domain table. The version number names the timing domain
+ * and the profile wire names the profile; the two must agree. Version 6 with
+ * the PAL wire is Phase 57's unreleased interim shape, and version 7 with an
+ * NTSC wire is its mirror image; both are timing-domain confusions and are
+ * refused before any payload field is read. Formats 1-5 carry no such
+ * constraint and keep their existing validation. */
+static bool snapshot_version_profile_accepted(uint16_t version,
+                                              uint32_t wire_profile)
+{
+    static const struct {
+        uint16_t version;
+        uint32_t wire;
+    } domains[] = {
+        {TWX_SNAPSHOT_FORMAT_VERSION, TWX_PROFILE_WIRE_NTSC_DIAGNOSTIC},
+        {TWX_SNAPSHOT_FORMAT_VERSION, TWX_PROFILE_WIRE_NTSC_COLOR},
+        {TWX_SNAPSHOT_FORMAT_VERSION_PAL, TWX_PROFILE_WIRE_PAL_COLOR}
+    };
+    size_t i;
+
+    if (version != TWX_SNAPSHOT_FORMAT_VERSION &&
+        version != TWX_SNAPSHOT_FORMAT_VERSION_PAL) {
+        return true;
+    }
+    for (i = 0u; i < sizeof(domains) / sizeof(domains[0]); ++i) {
+        if (domains[i].version == version && domains[i].wire == wire_profile) {
             return true;
         }
     }
@@ -264,34 +303,6 @@ static int64_t get_i64(const uint8_t *bytes)
     int64_t value;
     memcpy(&value, &bits, sizeof(value));
     return value;
-}
-
-static bool profile_to_wire(twx_profile_id profile, uint32_t *wire)
-{
-    switch (profile) {
-    case TWX_PROFILE_NTSC_DIAGNOSTIC:
-        *wire = 0u;
-        return true;
-    case TWX_PROFILE_NTSC_COLOR:
-        *wire = 1u;
-        return true;
-    default:
-        return false;
-    }
-}
-
-static bool profile_from_wire(uint32_t wire, twx_profile_id *profile)
-{
-    switch (wire) {
-    case 0u:
-        *profile = TWX_PROFILE_NTSC_DIAGNOSTIC;
-        return true;
-    case 1u:
-        *profile = TWX_PROFILE_NTSC_COLOR;
-        return true;
-    default:
-        return false;
-    }
 }
 
 static bool board_to_wire(twx_cartridge_id board, uint32_t *wire)
@@ -438,7 +449,7 @@ bool twx_snapshot_encode(const twx_machine *machine,
     };
 
     if (machine == NULL || out == NULL || !machine->cartridge_loaded ||
-        !profile_to_wire(machine->profile_id, &profile_wire) ||
+        !twx_profile_to_wire(machine->profile_id, &profile_wire) ||
         !board_to_wire(machine->cartridge_board, &board_wire) ||
         twx_cartridge_board_find(machine->cartridge_board) == NULL ||
         machine->cartridge_size > UINT32_MAX ||
@@ -448,7 +459,14 @@ bool twx_snapshot_encode(const twx_machine *machine,
 
     memset(out, 0, TWX_SNAPSHOT_SIZE);
     memcpy(out + SNAP_OFF_MAGIC, snapshot_magic, sizeof(snapshot_magic));
-    put_u16(out + SNAP_OFF_VERSION, TWX_SNAPSHOT_FORMAT_VERSION);
+    /* The version number names the record's timing domain. It is selected from
+     * the already-resolved profile wire (a published domain token), never from
+     * a profile-enumerator comparison: NTSC keeps writing version 6 and PAL
+     * writes version 7 at the same extent. */
+    put_u16(out + SNAP_OFF_VERSION,
+            profile_wire == TWX_PROFILE_WIRE_PAL_COLOR
+                ? (uint16_t)TWX_SNAPSHOT_FORMAT_VERSION_PAL
+                : (uint16_t)TWX_SNAPSHOT_FORMAT_VERSION);
     put_u16(out + SNAP_OFF_HEADER_SIZE, TWX_SNAPSHOT_V6_HEADER_SIZE);
     put_u32(out + SNAP_OFF_PROFILE, profile_wire);
     put_u32(out + SNAP_OFF_BOARD, board_wire);
@@ -773,14 +791,16 @@ static bool decode_candidate(const uint8_t *bytes,
                 has_format4_state
                     ? bytes[i == 0u ? SNAP_OFF_TIA_NEW_GRAPHICS_0
                                     : SNAP_OFF_TIA_NEW_GRAPHICS_1]
-                    : (profile == TWX_PROFILE_NTSC_DIAGNOSTIC
+                    : ((twx_profile_capabilities(profile) &
+                        TWX_PROFILE_CAP_DIAGNOSTIC_PATH) != 0u
                            ? 0u
                            : candidate->tia_registers[0x1bu + i]);
             if (has_graphics_latches) {
                 player->old_graphics =
                     bytes[i == 0u ? SNAP_OFF_TIA_GRAPHICS_LATCH_0
                                   : SNAP_OFF_TIA_GRAPHICS_LATCH_1];
-            } else if (profile == TWX_PROFILE_NTSC_DIAGNOSTIC) {
+            } else if ((twx_profile_capabilities(profile) &
+                        TWX_PROFILE_CAP_DIAGNOSTIC_PATH) != 0u) {
                 player->old_graphics = 0u;
             } else {
                 /* Byte 1 of the 5-byte player record is old_graphics, written
@@ -914,7 +934,8 @@ static bool audio_channel_state_valid(twx_profile_id profile,
         channel->pending_volume != (uint8_t)(volume_register & 0x0fu)) {
         return false;
     }
-    if (profile == TWX_PROFILE_NTSC_DIAGNOSTIC &&
+    if ((twx_profile_capabilities(profile) &
+         TWX_PROFILE_CAP_DIAGNOSTIC_PATH) != 0u &&
         (channel->poly4_state != 15u || channel->poly9_state != 511u)) {
         return false;
     }
@@ -924,7 +945,8 @@ static bool audio_channel_state_valid(twx_profile_id profile,
 static bool player_state_valid(twx_profile_id profile,
                                const twx_tia_player *player)
 {
-    if (profile == TWX_PROFILE_NTSC_DIAGNOSTIC) {
+    if ((twx_profile_capabilities(profile) &
+         TWX_PROFILE_CAP_DIAGNOSTIC_PATH) != 0u) {
         return player->phase == 0u && player->old_graphics == 0u &&
                player->motion_remaining == 0u && player->motion_delay == 0u &&
                !player->motion_left;
@@ -936,7 +958,8 @@ static bool player_state_valid(twx_profile_id profile,
 static bool object_state_valid(twx_profile_id profile,
                                const twx_tia_object *object)
 {
-    if (profile == TWX_PROFILE_NTSC_DIAGNOSTIC) {
+    if ((twx_profile_capabilities(profile) &
+         TWX_PROFILE_CAP_DIAGNOSTIC_PATH) != 0u) {
         return object->phase == 0u && object->motion_remaining == 0u &&
                object->motion_delay == 0u && !object->motion_left;
     }
@@ -952,7 +975,8 @@ static bool observer_state_valid(twx_profile_id profile,
      * latch or the observer counter. Preserve only the profile's inactive
      * counter and saturation bounds; cross-field equality would reject real
      * post-write boundaries. */
-    if (profile == TWX_PROFILE_NTSC_DIAGNOSTIC) {
+    if ((twx_profile_capabilities(profile) &
+         TWX_PROFILE_CAP_DIAGNOSTIC_PATH) != 0u) {
         return candidate->vsync_color_line_starts == 0u &&
                candidate->vsync_complete_lines <= 3u;
     }
@@ -969,7 +993,8 @@ static bool format4_producible_state_valid(
     /* Formats 1-3 legacy seeding seeds these appended fields within the bounds
      * below, so this call is behaviorally a no-op for them. Only a format-4
      * record can carry an out-of-domain value. */
-    if (profile == TWX_PROFILE_NTSC_DIAGNOSTIC) {
+    if ((twx_profile_capabilities(profile) &
+         TWX_PROFILE_CAP_DIAGNOSTIC_PATH) != 0u) {
         /* Diagnostic never latches collisions, never extends the comb and never
          * updates the new-graphics latch; restart and legacy seeding both leave
          * these fields at their reset values. */
@@ -1009,14 +1034,15 @@ static const int64_t snapshot_filter_history_bound = INT64_C(1) << 40;
 static const int64_t snapshot_dc_input_bound = INT64_C(1) << 46;
 static const int64_t snapshot_dc_output_bound = INT64_C(1) << 48;
 
-static bool audio_output_state_valid(const twx_audio_output_state *state)
+static bool audio_output_state_valid(const twx_audio_output_state *state,
+                                     uint32_t denominator)
 {
     int64_t ring_sum = 0;
     int64_t level_q23;
     int64_t level;
     size_t i;
 
-    if (state->resample_phase >= TWX_AUDIO_RESAMPLE_DENOMINATOR) {
+    if (state->resample_phase >= denominator) {
         return false;
     }
     for (i = 0u; i < 16u; ++i) {
@@ -1076,7 +1102,8 @@ static bool audio_output_state_valid(const twx_audio_output_state *state)
  * frequency while it wraps, and that relation would refuse clock-reachable
  * states. Formats 1-4 seed both groups at zero, which satisfies every rule
  * below. */
-static bool format5_state_valid(const twx_snapshot_candidate *candidate)
+static bool format5_state_valid(const twx_snapshot_candidate *candidate,
+                                uint32_t denominator)
 {
     size_t i;
 
@@ -1093,7 +1120,7 @@ static bool format5_state_valid(const twx_snapshot_candidate *candidate)
             return false;
         }
     }
-    return audio_output_state_valid(&candidate->audio_output);
+    return audio_output_state_valid(&candidate->audio_output, denominator);
 }
 
 static bool candidate_state_valid(const twx_machine *machine,
@@ -1124,7 +1151,7 @@ static bool candidate_state_valid(const twx_machine *machine,
                                 candidate->unsupported_execution) ||
         !observer_state_valid(machine->profile_id, candidate) ||
         !format4_producible_state_valid(machine->profile_id, candidate) ||
-        !format5_state_valid(candidate)) {
+        !format5_state_valid(candidate, machine->audio_denominator)) {
         return false;
     }
 
@@ -1153,7 +1180,8 @@ static bool candidate_state_valid(const twx_machine *machine,
 
     /* These constants are reset seeds and remain unchanged in Diagnostic;
      * Color advances them only through the production audio edge. */
-    if (machine->profile_id == TWX_PROFILE_NTSC_DIAGNOSTIC &&
+    if ((twx_profile_capabilities(machine->profile_id) &
+         TWX_PROFILE_CAP_DIAGNOSTIC_PATH) != 0u &&
         (candidate->tia_players[0].phase != 0u ||
          candidate->tia_players[1].phase != 0u ||
          candidate->tia_missiles[0].phase != 0u ||
@@ -1291,8 +1319,15 @@ twx_snapshot_result twx_snapshot_decode(twx_machine *machine,
     }
     wire_profile = get_u32(bytes + SNAP_OFF_PROFILE);
     wire_board = get_u32(bytes + SNAP_OFF_BOARD);
-    if (!profile_from_wire(wire_profile, &snapshot_profile) ||
+    if (!twx_profile_from_wire(wire_profile, &snapshot_profile) ||
         !board_from_wire(wire_board, &snapshot_board)) {
+        return TWX_SNAPSHOT_RESULT_INVALID;
+    }
+    /* The record's version and profile wire must name the same timing domain.
+     * This runs after the wire decode and before the identity compare, so a
+     * domain disagreement is INVALID even when the profile also differs from
+     * the live machine. */
+    if (!snapshot_version_profile_accepted(version, wire_profile)) {
         return TWX_SNAPSHOT_RESULT_INVALID;
     }
     board = twx_cartridge_board_find(snapshot_board);

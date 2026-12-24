@@ -11,6 +11,23 @@ extern "C" {
 
 #define TWX_API_VERSION 1u
 #define TWX_SNAPSHOT_FORMAT_VERSION 6u
+/* The version number names the timing domain of a snapshot record. NTSC keeps
+ * writing version 6; PAL writes version 7 at the same 562-byte extent (the
+ * version, not the extent, is the domain). A record whose version and profile
+ * wire disagree is refused at decode. */
+#define TWX_SNAPSHOT_FORMAT_VERSION_PAL 7u
+
+/* Per-domain audio resampler pair. The output stage advances its rational
+ * phase by STEP per color clock and emits a sample each time the phase reaches
+ * DENOMINATOR. The PAL pair 528000/39015834 reduces to 8000/591149 and is
+ * exactly 48 kHz under the PAL color clock: 528000 * 3546894 ==
+ * 39015834 * 48000 == 1872760032000. (NTSC uses 528000/39375000, whose
+ * denominator is not eleven times its clock, so it sits just under 48 kHz by
+ * design.) These are the single public definitions; the libretro adapter reads
+ * this pair through instance.h's include of this same header, so no adapter
+ * translation unit needs a src/ internal include. */
+#define TWX_AUDIO_RESAMPLE_STEP_PAL 528000u
+#define TWX_AUDIO_RESAMPLE_DENOMINATOR_PAL 39015834u
 
 #define TWX_VIDEO_HBLANK (1u << 0)
 #define TWX_VIDEO_VBLANK (1u << 1)
@@ -34,9 +51,22 @@ typedef enum twx_status {
     TWX_SNAPSHOT_MISMATCH
 } twx_status;
 
+/* Profile identities are append-only: values 0 and 1 never move, and PAL is
+ * appended at 2 with the wire value 2 (a published snapshot contract pinned by
+ * static asserts in src/internal/twx_internal.h). This list is the single
+ * statement of identity. The enum is generated from it, and the internal
+ * header re-invokes it to size the profile row table, so appending an
+ * enumerator without adding a row fails the build. Only an enumerator was
+ * appended, so TWX_API_VERSION stays 1u. */
+#define TWX_PROFILE_LIST(X)             \
+    X(TWX_PROFILE_NTSC_DIAGNOSTIC, 0)   \
+    X(TWX_PROFILE_NTSC_COLOR, 1)        \
+    X(TWX_PROFILE_PAL_COLOR, 2)
+
 typedef enum twx_profile_id {
-    TWX_PROFILE_NTSC_DIAGNOSTIC = 0,
-    TWX_PROFILE_NTSC_COLOR = 1
+#define TWX_PROFILE_ENUM_ENTRY(name, value) name = value,
+    TWX_PROFILE_LIST(TWX_PROFILE_ENUM_ENTRY)
+#undef TWX_PROFILE_ENUM_ENTRY
 } twx_profile_id;
 
 typedef enum twx_cartridge_id {
@@ -183,8 +213,13 @@ twx_status twx_machine_reset(twx_machine *machine);
  * the per-channel TIA audio generator state (bytes 393-404) and the core-owned
  * output-stage state (bytes 405-560). Format 6 appends the shared bus latch as
  * a single byte at absolute offset 561, after the unchanged format-5 prefix.
- * This implementation saves format 6 only and accepts valid exact formats 1-6
- * for matching identity. Formats 1-5 seed the appended groups at their
+ * This implementation saves format 6 on an NTSC profile wire and format 7 on
+ * the PAL wire; both are the same 562-byte extent and the v7 layout is the v6
+ * layout unchanged. Restore accepts valid exact formats 1-7 for matching
+ * identity: format 6 is accepted only with an NTSC profile wire and format 7
+ * only with the PAL wire, while formats 1-5 carry the profile wire (which must
+ * match the machine's loaded profile) and add no version-domain constraint.
+ * Formats 1-5 seed the appended groups at their
  * documented reset values and seed the bus latch to 0xFF, because a legacy
  * restore cannot recover a pre-save latch. The format-1 player
  * new latch is seeded from GRP and the old latch from the captured delayed
@@ -194,7 +229,8 @@ twx_status twx_machine_reset(twx_machine *machine);
  * meaning requires a new version. This does not promise equal guest behavior
  * across emulator builds. Format version is independent of TWX_API_VERSION.
  *
- * The format-6 field reference is docs/snapshot-format-v6.md.
+ * The format-6 field reference is docs/snapshot-format-v6.md; it also
+ * describes the unchanged format-7 layout.
  *
  * The core encodes only deterministic machine state: these calls perform no
  * allocation, file I/O, host-clock reads, or presentation work. Snapshot
@@ -202,7 +238,7 @@ twx_status twx_machine_reset(twx_machine *machine);
  * Calls on the same machine handle must be serialized. */
 /* Null arguments return TWX_INVALID_ARGUMENT. A machine without content
  * returns TWX_NO_CARTRIDGE and leaves `out_size` unchanged; success reports
- * exactly 562 bytes for format 6. */
+ * exactly 562 bytes for format 6 (NTSC) or format 7 (PAL). */
 twx_status twx_machine_snapshot_size(const twx_machine *machine,
                                      size_t *out_size);
 
@@ -219,8 +255,10 @@ twx_status twx_machine_save_snapshot(const twx_machine *machine,
                                      size_t *written);
 
 /* Restore accepts an exact format-1, format-2, format-3, format-4, format-5,
- * or format-6 snapshot bound to the machine's loaded profile and exact
- * cartridge identity.
+ * format-6, or format-7 snapshot bound to the machine's loaded profile and
+ * exact cartridge identity. Format 6 requires an NTSC profile wire and format
+ * 7 requires the PAL wire; formats 1-5 must match the loaded profile wire but
+ * carry no version-domain constraint.
  * Malformed data returns
  * TWX_INVALID_SNAPSHOT, an unknown format version returns
  * TWX_UNSUPPORTED_SNAPSHOT_VERSION, and a different loaded identity returns

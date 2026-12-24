@@ -2,6 +2,7 @@
 #define TWX_LIBRETRO_HARNESS_COMMON_H
 
 #include "libretro.h"
+#include "audio.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -80,25 +81,31 @@ typedef struct twx_harness_lib {
 
 #define TWX_HARNESS_FRAME_WIDTH 160u
 #define TWX_HARNESS_FRAME_HEIGHT 192u
+#define TWX_HARNESS_FRAME_MAX_HEIGHT 228u
 #define TWX_HARNESS_MAX_FORMAT_REQUESTS 8u
 #define TWX_HARNESS_MAX_DESCRIPTORS 8u
 #define TWX_HARNESS_MAX_CONTROLLER_PORTS 2u
 
 /* The recorder captures the most recent video submission across the ABI
  * boundary: the submitted pointer (for stability checks), the geometry and
- * pitch, and a copied buffer. A copy happens only when the pointer is non-NULL,
- * the dimensions are exactly 160x192 and the pitch is exactly 640 (XRGB8888)
- * or 320 (RGB565). */
+ * pitch, and a copied buffer. A 160x192 submission is copied into the existing
+ * NTSC buffers; a 160x228 submission is copied into the separate PAL buffers,
+ * so the NTSC assertions are unchanged and the PAL frame is never truncated.
+ * A copy happens only when the pointer is non-NULL, the dimensions match one of
+ * those two crops and the pitch matches the format. */
 typedef struct twx_harness_recorder {
     unsigned video_calls;
     unsigned audio_calls;
     unsigned audio_batch_calls;
     /* The most recent audio batch across the ABI boundary: its frame count
-     * (mono samples, i.e. L/R pairs), a copy of at most 1024 interleaved
-     * int16 frames, and an overflow flag when a batch exceeds the capture
-     * buffer. */
+     * (mono samples, i.e. L/R pairs), a copy of at most
+     * TWX_LIBRETRO_AUDIO_CAPACITY interleaved int16 frames, and an overflow
+     * flag when a batch exceeds the capture buffer. The bound is the adapter's
+     * own TWX_LIBRETRO_AUDIO_CAPACITY (1152), not a harness copy, so a full PAL
+     * 352-line batch (1,087 samples) is never truncated and the harness cannot
+     * lag a future adapter capacity change. */
     unsigned audio_batch_frames;
-    int16_t audio_batch_data[2u * 1024u];
+    int16_t audio_batch_data[2u * TWX_LIBRETRO_AUDIO_CAPACITY];
     bool audio_batch_overflow;
     unsigned input_poll_calls;
     unsigned input_state_calls;
@@ -138,6 +145,13 @@ typedef struct twx_harness_recorder {
     bool video_has_frame;
     uint32_t video_argb[TWX_HARNESS_FRAME_WIDTH * TWX_HARNESS_FRAME_HEIGHT];
     uint16_t video_rgb565[TWX_HARNESS_FRAME_WIDTH * TWX_HARNESS_FRAME_HEIGHT];
+    /* The PAL 160x228 capture, kept separate so the existing NTSC 160x192
+     * assertions are untouched. */
+    uint32_t video_argb_pal[TWX_HARNESS_FRAME_WIDTH *
+                            TWX_HARNESS_FRAME_MAX_HEIGHT];
+    uint16_t video_rgb565_pal[TWX_HARNESS_FRAME_WIDTH *
+                              TWX_HARNESS_FRAME_MAX_HEIGHT];
+    bool video_has_frame_pal;
     unsigned video_nonnull_calls;
     unsigned pixel_format_requests[TWX_HARNESS_MAX_FORMAT_REQUESTS];
     unsigned pixel_format_request_count;
@@ -156,6 +170,11 @@ extern int twx_harness_pixel_format_accept;
  * unbanked-4k. A Beacon route lane sets the board's canonical value before
  * load_game. */
 extern const char *twx_harness_option_mapper;
+
+/* The value the recording frontend answers for the twx_region core option.
+ * Defined as "ntsc" so existing lanes load the NTSC default without an unset
+ * message; a PAL lane sets it to "pal" before load_game. */
+extern const char *twx_harness_option_region;
 
 /* The answer for RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE. Defaults to false so
  * the adapter's post-load mapper-change check never fires in a route lane. */

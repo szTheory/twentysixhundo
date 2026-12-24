@@ -121,11 +121,17 @@ native refusal leaves the prior session playable. No path or cartridge name appe
 The host never alters cartridge content or writes sidecar metadata. Its only
 persistent output is the explicit native machine-state slot described above.
 
-The fixed `2600-ntsc-color-joystick-p0` profile supplies raw audio/video. The
-canvas uses a 160×192 crop with the documented 128-entry palette in
-[`docs/video-presentation.md`](../../docs/video-presentation.md), nearest
-integer scaling, a centered 4:3 area and black bars. It adds no overlays or launcher.
-The palette is a deterministic project-authored conversion, not measured composite/CRT
+The region is explicit: `--region ntsc` or `--region pal`, with `ntsc` as the
+default, selects the machine profile and the presentation row. An NTSC session
+publishes a 160x192 crop at 59.922743 fps; a PAL session publishes a 160x228
+crop at the exact PAL frame rate; both present a centered 4:3 area with nearest
+integer scaling and black bars. The exact PAL figures, crop and derivation are
+in [`docs/pal-profile.md`](../../docs/pal-profile.md). The canvas uses the
+documented 128-entry palette in
+[`docs/video-presentation.md`](../../docs/video-presentation.md); `--palette
+ntsc|pal` selects a table and is presentation-only, never changing the region,
+the profile, the geometry or the audio. It adds no overlays or launcher. The
+palette is a deterministic project-authored conversion, not measured composite/CRT
 color or original hardware.
 The admitted game's normal single-player source draws the inactive P1 score black-on-black; the host preserves those guest pixels.
 

@@ -21,12 +21,19 @@ typedef struct twx_video {
     SDL_Window *window;
     SDL_Renderer *renderer;
     SDL_Texture *texture;
+    /* The created texture's dimensions. Draw compares them with the selected
+     * presentation row so a mismatched region cannot over-read the plane. */
+    unsigned texture_width, texture_height;
     twx_video_ops ops;
     bool drawable;
     const char *failure;
 } twx_video;
 twx_video_ops twx_video_defaults(void);
 bool twx_video_open(twx_video *v,bool hidden,const twx_video_ops *ops);
+/* Opens at the selected profile's crop size. twx_video_open stays the 160x192
+ * NTSC wrapper so every existing call site is unchanged. */
+bool twx_video_open_geometry(twx_video *v,bool hidden,const twx_video_ops *ops,
+                             unsigned width,unsigned height);
 void twx_video_close(twx_video *v);
 /* draw is separated from present so readback observes the actual backbuffer,
  * before SDL_RenderPresent invalidates it. */

@@ -2,17 +2,30 @@
 #
 #   cmake -DTWX_PALETTE_HEADER=<tests/fixtures/palette_expectations.h> \
 #         -DTWX_PALETTE_DOC=<docs/video-presentation.md> \
+#         [-DTWX_PALETTE_NAME=ntsc|pal] \
 #         [-DTWX_PALETTE_CONTROL=drop-entry|wrong-count|mutate-rgb] \
 #         -P scripts/palette-doc-check.cmake
 #
 # The expected entries are derived from the header's {code, 0xrrggbb} rows. The
 # control variable mutates only the expected side, so the real document must
 # then fail. Each failure is `CODE: detail` with the code first.
+#
+# TWX_PALETTE_NAME selects the marked document region (`palette-block: <name>`)
+# and defaults to ntsc. Both the contiguity check and the entry count are
+# scoped to that region, so a second documented block cannot break the first.
 cmake_minimum_required(VERSION 3.21)
 
 function(palette_doc_fail CODE DETAIL)
   message(FATAL_ERROR "${CODE}: ${DETAIL}")
 endfunction()
+
+if(NOT DEFINED TWX_PALETTE_NAME OR "${TWX_PALETTE_NAME}" STREQUAL "")
+  set(TWX_PALETTE_NAME ntsc)
+endif()
+if(NOT "${TWX_PALETTE_NAME}" MATCHES "^(ntsc|pal)$")
+  palette_doc_fail(PALETTE_DOC_INPUT
+    "TWX_PALETTE_NAME must be ntsc or pal, not ${TWX_PALETTE_NAME}")
+endif()
 
 foreach(_need TWX_PALETTE_HEADER TWX_PALETTE_DOC)
   if(NOT DEFINED ${_need} OR "${${_need}}" STREQUAL "")
@@ -97,23 +110,42 @@ if(NOT _planning_at EQUAL -1)
     "${TWX_PALETTE_DOC} names a planning-directory locator")
 endif()
 
-# The documented table must contain the expected canonical block verbatim. A
+# Select the marked region for this palette block. Both the contiguity check
+# and the count below are scoped to it, so a second block is independent.
+set(_region_start "<!-- palette-block: ${TWX_PALETTE_NAME} -->")
+set(_region_end "<!-- /palette-block: ${TWX_PALETTE_NAME} -->")
+string(FIND "${_doc}" "${_region_start}" _region_at)
+if(_region_at EQUAL -1)
+  palette_doc_fail(PALETTE_DOC_REGION
+    "document has no ${_region_start} marker")
+endif()
+string(LENGTH "${_region_start}" _region_start_len)
+math(EXPR _region_body_at "${_region_at} + ${_region_start_len}")
+string(SUBSTRING "${_doc}" ${_region_body_at} -1 _region_tail)
+string(FIND "${_region_tail}" "${_region_end}" _region_end_at)
+if(_region_end_at EQUAL -1)
+  palette_doc_fail(PALETTE_DOC_REGION
+    "document has no ${_region_end} marker")
+endif()
+string(SUBSTRING "${_region_tail}" 0 ${_region_end_at} _region)
+
+# The selected region must contain the expected canonical block verbatim. A
 # dropped middle entry breaks contiguity, so the control fails closed.
 string(REPLACE ";" "\n" _expected_block "${_expected_lines}")
-set(_doc_lines "\n${_doc}\n")
-string(FIND "${_doc_lines}" "\n${_expected_block}\n" _block_at)
+set(_region_lines "\n${_region}\n")
+string(FIND "${_region_lines}" "\n${_expected_block}\n" _block_at)
 if(_block_at EQUAL -1)
   palette_doc_fail(PALETTE_DOC_DRIFT
-    "documented palette block differs from the expected header")
+    "documented ${TWX_PALETTE_NAME} palette block differs from the expected header")
 endif()
 
 string(REGEX MATCHALL
   "code [0-9][0-9][0-9] hue [0-9][0-9] luma [0-9] rgb [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]"
-  _doc_entries "${_doc}")
+  _doc_entries "${_region}")
 list(LENGTH _doc_entries _doc_count)
 if(NOT _doc_count EQUAL _claim_count)
   palette_doc_fail(PALETTE_DOC_COUNT
-    "documented table has ${_doc_count} entries, not ${_claim_count}")
+    "documented ${TWX_PALETTE_NAME} table has ${_doc_count} entries, not ${_claim_count}")
 endif()
 
 message(STATUS "PALETTE_DOC_OK entries=128")

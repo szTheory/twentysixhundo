@@ -15,7 +15,7 @@
 #include <string.h>
 
 #ifndef TWX_LIBRETRO_VERSION
-#define TWX_LIBRETRO_VERSION "0.11.0"
+#define TWX_LIBRETRO_VERSION "0.12.0"
 #endif
 
 /* The one non-static definition. */
@@ -102,6 +102,36 @@ void twx_libretro_emit_message(const char *text, enum retro_log_level level)
     fprintf(stderr, "%s\n", text);
 }
 
+const char *twx_libretro_region_value(twx_presentation_region region)
+{
+    return region == TWX_PRESENTATION_PAL ? "pal" : "ntsc";
+}
+
+/* Read twx_region once at load and map it onto the fixed allowlist. An unset,
+ * empty or unknown value falls back to NTSC with one bounded, path-free
+ * message; the caller value is never echoed. */
+twx_presentation_region twx_libretro_resolve_region(void)
+{
+    struct retro_variable variable;
+    const char *value;
+
+    memset(&variable, 0, sizeof variable);
+    variable.key = "twx_region";
+    variable.value = NULL;
+    if (g_instance.environ_cb)
+        (void)g_instance.environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &variable);
+
+    value = variable.value;
+    if (value && strcmp(value, "pal") == 0)
+        return TWX_PRESENTATION_PAL;
+    if (value && strcmp(value, "ntsc") == 0)
+        return TWX_PRESENTATION_NTSC;
+    twx_libretro_emit_message(
+        "twentysixhundo: twx_region is unset or unknown; using ntsc.",
+        RETRO_LOG_WARN);
+    return TWX_PRESENTATION_NTSC;
+}
+
 RETRO_API void retro_set_environment(retro_environment_t cb)
 {
     g_instance.environ_cb = cb;
@@ -154,6 +184,12 @@ RETRO_API void retro_init(void)
     g_instance.loaded_mapper = TWX_CART_UNBANKED_4K;
     g_instance.loaded_mapper_value = NULL;
     g_instance.reported_mapper_value = NULL;
+    g_instance.loaded_region = TWX_PRESENTATION_NTSC;
+    g_instance.loaded_region_value = NULL;
+    g_instance.reported_region_value = NULL;
+    g_instance.region_update_reported = false;
+    g_instance.loaded_palette_value = NULL;
+    g_instance.reported_palette_value = NULL;
     g_instance.palette_update_reported = false;
     memset(&g_instance.input, 0, sizeof g_instance.input);
     g_instance.port0_device = RETRO_DEVICE_JOYPAD;
@@ -173,6 +209,12 @@ RETRO_API void retro_deinit(void)
     g_instance.loaded_mapper = TWX_CART_UNBANKED_4K;
     g_instance.loaded_mapper_value = NULL;
     g_instance.reported_mapper_value = NULL;
+    g_instance.loaded_region = TWX_PRESENTATION_NTSC;
+    g_instance.loaded_region_value = NULL;
+    g_instance.reported_region_value = NULL;
+    g_instance.region_update_reported = false;
+    g_instance.loaded_palette_value = NULL;
+    g_instance.reported_palette_value = NULL;
     g_instance.palette_update_reported = false;
     memset(&g_instance.input, 0, sizeof g_instance.input);
     g_instance.port0_device = RETRO_DEVICE_JOYPAD;
@@ -199,16 +241,28 @@ RETRO_API void retro_get_system_info(struct retro_system_info *info)
 
 RETRO_API void retro_get_system_av_info(struct retro_system_av_info *info)
 {
+    /* The loaded row drives every A/V field, so geometry, aspect and fps
+     * cannot disagree. Before load the NTSC row is reported, keeping the
+     * pinned NTSC ABI contract; after a PAL load the same row lookup yields
+     * the PAL crop and the exact PAL rational. A NULL row fails closed with
+     * the struct zeroed rather than reporting a default. */
+    const twx_presentation_row *row;
+
     if (!info)
         return;
-    info->geometry.base_width = 160;
-    info->geometry.base_height = 192;
-    info->geometry.max_width = 160;
-    info->geometry.max_height = 192;
-    info->geometry.aspect_ratio = (float)TWX_DISPLAY_ASPECT_NUM /
-        (float)TWX_DISPLAY_ASPECT_DEN;
-    info->timing.fps = (double)TWX_NTSC_FRAME_RATE_NUM /
-        (double)TWX_NTSC_FRAME_RATE_DEN;
+    memset(info, 0, sizeof *info);
+    row = twx_presentation_row_for_region(g_instance.loaded ?
+        g_instance.loaded_region : TWX_PRESENTATION_NTSC);
+    if (!row)
+        return;
+    info->geometry.base_width = row->crop_width;
+    info->geometry.base_height = row->crop_height;
+    info->geometry.max_width = row->crop_width;
+    info->geometry.max_height = row->crop_height;
+    info->geometry.aspect_ratio = (float)row->aspect_num /
+        (float)row->aspect_den;
+    info->timing.fps = (double)row->frame_rate_num /
+        (double)row->frame_rate_den;
     info->timing.sample_rate = 48000.0;
 }
 
@@ -236,32 +290,75 @@ RETRO_API void retro_reset(void)
     twx_libretro_video_reset(false);
 }
 
-/* The mapper is captured at load. A frontend option change after load is never
- * applied live: it is reported once as requiring a content restart, and the
- * loaded machine, cartridge and board are left untouched.
+/* The region observed through the frontend's single update flag. An unset,
+ * empty or unknown value resolves silently to ntsc: only the load path reports
+ * an unknown region value, so a post-load observation never repeats it. */
+static const char *twx_libretro_observed_region_value(const char *value)
+{
+    if (value && strcmp(value, "pal") == 0)
+        return "pal";
+    return "ntsc";
+}
+
+/* The palette value normalized for the update comparison: an unset, empty or
+ * unknown value resolves to the follow-region default, so it compares equal to
+ * the loaded region value and never reports a spurious change. */
+static const char *twx_libretro_normalized_palette_value(const char *value)
+{
+    if (value && strcmp(value, "ntsc") == 0)
+        return "ntsc";
+    if (value && strcmp(value, "pal") == 0)
+        return "pal";
+    return "region";
+}
+
+/* The region, mapper and palette are captured at load. A frontend option change
+ * after load is never applied live: it is reported once as requiring a content
+ * restart, and the loaded machine, cartridge, board and presentation are left
+ * untouched.
  *
- * The presentation-only palette is captured at load in the same way. The two
- * observations share the frontend's single update flag, so this function reads
- * GET_VARIABLE_UPDATE exactly once and resolves the mapper first. When the
- * mapper changed it reports and returns before the palette read, preserving the
- * mapper lane's one-update/one-variable expectation and its message order. */
+ * The three observations share the frontend's single update flag, so this
+ * function reads GET_VARIABLE_UPDATE exactly once and then observes the region,
+ * the mapper and the presentation-only palette in that same call. Every changed
+ * option is reported in the call: a simultaneous region and mapper (or palette)
+ * change must not drop the lower-precedence notice, because the next retro_run
+ * sees the update flag already cleared. The loaded/reported latches keep each
+ * message to at most once per load. */
 static void twx_libretro_check_option_updates(void)
 {
     struct retro_variable variable;
     const twx_mapper_entry *entry;
     const char *requested;
-    const char *palette;
     bool updated = false;
     char text[TWX_LIBRETRO_MESSAGE_CAPACITY];
 
     if (!g_instance.environ_cb)
         return;
     /* GET_VARIABLE_UPDATE must be checked first: the first GET_VARIABLE clears
-     * the frontend's update flag. */
+     * the frontend's update flag, so all three observations are made here. */
     if (!g_instance.environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &updated) ||
         !updated)
         return;
 
+    /* The region is observed first. */
+    memset(&variable, 0, sizeof variable);
+    variable.key = "twx_region";
+    variable.value = NULL;
+    (void)g_instance.environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &variable);
+    requested = twx_libretro_observed_region_value(variable.value);
+    if (!((g_instance.loaded_region_value &&
+           strcmp(requested, g_instance.loaded_region_value) == 0) ||
+          (g_instance.reported_region_value &&
+           strcmp(requested, g_instance.reported_region_value) == 0))) {
+        snprintf(text, sizeof text,
+            "twentysixhundo: twx_region changed to %s; restart content for it to take effect.",
+            requested);
+        twx_libretro_emit_message(text, RETRO_LOG_WARN);
+        g_instance.reported_region_value = requested;
+        g_instance.region_update_reported = true;
+    }
+
+    /* The mapper is observed second. */
     memset(&variable, 0, sizeof variable);
     variable.key = "twx_mapper";
     variable.value = NULL;
@@ -278,48 +375,76 @@ static void twx_libretro_check_option_updates(void)
             requested);
         twx_libretro_emit_message(text, RETRO_LOG_WARN);
         g_instance.reported_mapper_value = requested;
-        return;
     }
 
-    /* The mapper is unchanged, so the palette observation may use the second
-     * GET_VARIABLE. Only the literal ntsc is ever applied; any other post-load
-     * value is reported once per loaded session with fixed text and never
-     * echoed. */
+    /* The palette is observed third. The requested value is normalized (unset,
+     * empty or unknown resolving to the follow-region default) and compared
+     * against the loaded and already-reported values, so a repeated value emits
+     * no duplicate and a change is reported once with fixed text. */
     memset(&variable, 0, sizeof variable);
     variable.key = "twx_palette";
     variable.value = NULL;
     (void)g_instance.environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &variable);
-    palette = variable.value;
-    if (!palette || palette[0] == '\0' || strcmp(palette, "ntsc") == 0)
-        return;
-    if (g_instance.palette_update_reported)
+    requested = twx_libretro_normalized_palette_value(variable.value);
+    if ((g_instance.loaded_palette_value &&
+         strcmp(requested, g_instance.loaded_palette_value) == 0) ||
+        (g_instance.reported_palette_value &&
+         strcmp(requested, g_instance.reported_palette_value) == 0))
         return;
     twx_libretro_emit_message(
         "twentysixhundo: twx_palette selection is applied at load; restart content for a change to take effect.",
         RETRO_LOG_WARN);
+    g_instance.reported_palette_value = requested;
     g_instance.palette_update_reported = true;
 }
 
-/* Apply the presentation palette once per content load. Only the literal ntsc
- * is accepted; an unset or unknown value falls back to ntsc with one bounded,
- * path-free message. The selection never reaches machine state. */
+/* Apply the presentation palette once per content load. `region` (and an
+ * unset or empty value) selects no explicit palette, so the presentation keeps
+ * the loaded region's default. An explicit ntsc or pal selects that table and,
+ * when it differs from the region's default, emits one bounded warning because
+ * it changes presented colors only. An unknown value follows the region with
+ * one bounded, path-free message. The selection never reaches machine state. */
 static void twx_libretro_select_palette(void)
 {
     struct retro_variable variable;
-    bool known = false;
+    const char *value = NULL;
+    const char *normalized = "region";
+    twx_palette_id selected = TWX_PALETTE_NTSC;
+    bool explicit_selection = false;
 
     if (g_instance.environ_cb) {
         memset(&variable, 0, sizeof variable);
         variable.key = "twx_palette";
         variable.value = NULL;
         (void)g_instance.environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &variable);
-        known = variable.value && strcmp(variable.value, "ntsc") == 0;
-        if (!known)
+        value = variable.value;
+    }
+    if (value && strcmp(value, "ntsc") == 0) {
+        normalized = "ntsc";
+        selected = TWX_PALETTE_NTSC;
+        explicit_selection = true;
+    } else if (value && strcmp(value, "pal") == 0) {
+        normalized = "pal";
+        selected = TWX_PALETTE_PAL;
+        explicit_selection = true;
+    } else if (value && value[0] != '\0' && strcmp(value, "region") != 0) {
+        twx_libretro_emit_message(
+            "twentysixhundo: twx_palette is unset or unknown; following the loaded region.",
+            RETRO_LOG_WARN);
+    }
+
+    if (explicit_selection) {
+        const twx_presentation_row *row =
+            twx_presentation_row_for_region(g_instance.loaded_region);
+
+        twx_libretro_video_select_palette(selected);
+        if (row && row->default_palette != selected)
             twx_libretro_emit_message(
-                "twentysixhundo: twx_palette is unset or unknown; using ntsc.",
+                "twentysixhundo: twx_palette selects a cross-region palette; it applies to presented colors only and does not change the region.",
                 RETRO_LOG_WARN);
     }
-    twx_libretro_video_select_palette(TWX_PALETTE_NTSC);
+    g_instance.loaded_palette_value = normalized;
+    g_instance.reported_palette_value = normalized;
     g_instance.palette_update_reported = false;
 }
 
@@ -479,6 +604,8 @@ RETRO_API bool retro_load_game(const struct retro_game_info *game)
 {
     twx_cartridge_id board;
     twx_cartridge_info info;
+    twx_presentation_region region;
+    twx_profile_id profile;
     twx_machine *machine = NULL;
 
     if (g_instance.loaded) {
@@ -519,7 +646,20 @@ RETRO_API bool retro_load_game(const struct retro_game_info *game)
         return false;
     }
 
-    if (twx_machine_create(TWX_PROFILE_NTSC_COLOR, &machine) != TWX_OK) {
+    /* The region is captured once at load, after the wrong-size refusal and the
+     * pixel-format negotiation, so a refusal still emits exactly one message.
+     * The profile is derived through the single region-to-profile conversion
+     * and the machine is created on that profile; an invalid region fails
+     * closed before any machine exists. */
+    region = twx_libretro_resolve_region();
+    profile = twx_presentation_profile_for_region(region);
+    if (profile == (twx_profile_id)-1) {
+        twx_libretro_emit_message(
+            "twentysixhundo: machine creation failed.",
+            RETRO_LOG_ERROR);
+        return false;
+    }
+    if (twx_machine_create(profile, &machine) != TWX_OK) {
         twx_libretro_emit_message(
             "twentysixhundo: machine creation failed.",
             RETRO_LOG_ERROR);
@@ -539,6 +679,15 @@ RETRO_API bool retro_load_game(const struct retro_game_info *game)
     g_instance.loaded_mapper = board;
     g_instance.loaded_mapper_value = twx_libretro_mapper_value(board);
     g_instance.reported_mapper_value = g_instance.loaded_mapper_value;
+    g_instance.loaded_region = region;
+    g_instance.loaded_region_value = twx_libretro_region_value(region);
+    g_instance.reported_region_value = g_instance.loaded_region_value;
+    g_instance.region_update_reported = false;
+    /* Select the region's presentation row and stop silence after the machine
+     * exists and before the palette selection, so a PAL machine assembles the
+     * PAL crop and submits the PAL silence. */
+    twx_libretro_video_select_region(region);
+    twx_libretro_audio_select_region(region);
     /* The palette is presentation-only and is selected once per content load.
      * It is applied after the machine exists so a load that fails earlier
      * never touches presentation state. */
@@ -572,12 +721,22 @@ RETRO_API void retro_unload_game(void)
     g_instance.loaded_mapper = TWX_CART_UNBANKED_4K;
     g_instance.loaded_mapper_value = NULL;
     g_instance.reported_mapper_value = NULL;
+    g_instance.loaded_region = TWX_PRESENTATION_NTSC;
+    g_instance.loaded_region_value = NULL;
+    g_instance.reported_region_value = NULL;
+    g_instance.region_update_reported = false;
+    g_instance.loaded_palette_value = NULL;
+    g_instance.reported_palette_value = NULL;
     g_instance.palette_update_reported = false;
     twx_libretro_video_reset(true);
 }
 
 RETRO_API unsigned retro_get_region(void)
 {
+    /* The loaded region only: NTSC before load and after unload, PAL only while
+     * a PAL machine is loaded. */
+    if (g_instance.loaded && g_instance.loaded_region == TWX_PRESENTATION_PAL)
+        return RETRO_REGION_PAL;
     return RETRO_REGION_NTSC;
 }
 

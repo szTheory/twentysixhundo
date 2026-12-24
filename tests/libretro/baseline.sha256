@@ -1,30 +1,41 @@
-# baseline=4a5a1750f110bc47d09644a4335075b08b8a3a4e
-c99c923157e59c3f69233a63e62ceb5512d1cefad136afca4d24564032120264  hosts/sdl3/CMakeLists.txt
-d5c093348062c48f410b29332ed84805f54ee67f96ba6e41c193c8ba1c9b660e  hosts/sdl3/README.md
-c8bae0888cf64cd55f2c925c4c0c7cd16b35be02b3466c103fc9e10937a0ad81  hosts/sdl3/app.c
-e55ab99c14bbca42a37614802b4fde863d725ed5c333797a74c45b58f23aa39a  hosts/sdl3/app.h
+# baseline=43f53c6679d51ffae48674a260572c236e2eeef3
+# Phase 57: add src/profile.c and refresh the changed protected sources.
+# Phase 58: add the PAL palette table, lookup and host lane; refresh the changed protected sources.
+# Phase 58 plan 02: add the per-profile row, PAL geometry and the row-driven assembly path.
+# Phase 58 review: make the PAL crop origin fall-relative (45) in presentation.h.
+# Phase 58 review: guard the copy pitch divisor, unify the crop stride, and blank
+# the published front on a region switch.
+# Phase 59 plan 01: cache the per-profile audio pair, add per-domain asserts and
+# correct the NTSC nominal frame count.
+# Phase 59 plan 02: add the version-7 PAL wire and the profile-resolved phase bound.
+e5b7be14e8fc67bac8a91665b63e72079d097ff798962285efdeb857b1c861e3  hosts/sdl3/CMakeLists.txt
+# Phase 61 plan 04: describe the region surface and both snapshot formats in the host README.
+dcf21e749d328d0b3bdedec42971d2bae3f0384e9812c88f2c7379f3b04a26af  hosts/sdl3/README.md
+10ad61dd80107cddc7da5660453bd601b82ae3eb82fb50402eb41f6f9dbb869c  hosts/sdl3/app.c
+bd7c96314380b98f475cd4563b39ca8933f052c993b6e59ab81b3d041c9ebd21  hosts/sdl3/app.h
 9b5f6819480aee72936021a976481b2ec03fe369ca87a013f6591ee26b34cf4a  hosts/sdl3/driver_probe.c
-7d5a68d1e34020b0765d1c02730fa5d535b8e08c39408673d94ebf805e9d4fc9  hosts/sdl3/host.c
-fb58468679dd1361b2e5a73030d37ae19b2a02c71fa77bc0baa762b176ef8bfb  hosts/sdl3/host.h
-a8e28c4e9a1cb8020d3d639f0054ba630d9fab7b35c117dfac7ed5aba22893a4  hosts/sdl3/main.c
-2314324ed86b83e9e5a98633cdd3a3975892c113e4d81bd41a4d1b5366f15b2e  hosts/sdl3/presentation.c
-64001c946b1ab49c120efe3fdfa239efe52d6955c0066aeab95692c1d0ae29cf  hosts/sdl3/presentation.h
+283737c6d9b77482cfeabf740a782a30cb828e6ca4adf99efba4b1e3c34d9969  hosts/sdl3/host.c
+9dd631359ef1fe7eda7cac7d39b990793ed42dce4968d32a6b34d7121691ed1d  hosts/sdl3/host.h
+429119662158d092b049100a3027e5bd43c428d482b10cce2152e2111c649fda  hosts/sdl3/main.c
+390113653e3b4a898b17f13994546393c1a2382c06611e853ca655157e990be2  hosts/sdl3/presentation.c
+acc6470bcc5d76df9d8af6df9134151e7b44049cc09845681447cb1238252e12  hosts/sdl3/presentation.h
 1a8a3ce7f48f01d04d6873c5b789bc14e79870527112e97a78ddb879d97ee321  hosts/sdl3/rom.c
 c8803ed0945d8a2f920918bece46dc69e85e66d4dee029b7263fea8142d326e3  hosts/sdl3/rom.h
 bd1ddf376e42ead29d3d0d46c0b56bebeb3bd6ee12cb11b118597f238d0565cc  hosts/sdl3/state_file.c
 3fe9d3908ea45dce9cfcfdc72829b1ef67c12154c14b7c8e69ac3f5ab4025c93  hosts/sdl3/state_file.h
-834b4da1fc1943f160accdf990a0b23f47cdd8ea34430ff4aa87704e9a3a8529  hosts/sdl3/video.c
-1a6516b20c1220af5ef37f42940b85ea0fa09ee91b3084fe0882c1e5701d08d3  hosts/sdl3/video.h
-faea67a37defea00190daaae1c92d220011f07dda407e30e33731721dfe8036a  include/twentysixhundo/twentysixhundo.h
-488ad5bfb7856e793b9a9c6e8d45ab6ec413e85775bfc3cf3fe7907947f6cc32  src/audio_output.c
+0efb5dea697ac1da31eed7e1d2cb7aa3d6ae6b51e9ace636d3ec18fe40d46798  hosts/sdl3/video.c
+c050e44ae971cb52bcb93228e6ab0ea76e1496ce793527b6f88e869d27e13b7f  hosts/sdl3/video.h
+36495a3ba47674844d4db25b2c01b0e297495f84d3e534ecf2b07fa02b5e222b  include/twentysixhundo/twentysixhundo.h
+4f04d1be9b0f0034861a832621ac86a5cdaf13109254716b0e4978d163e64b4e  src/audio_output.c
 b7b6bcc971d67fbe941c49150c11cda3918c6197b7e783ca9532542ec714f17c  src/bus.c
 0c0cf1536a0b18578c3cbcd0e29b9f530779eb5a2a20d78f81e7fda47996c6ec  src/cartridge_4k.c
 3d10885410f69a092f7409017733c52229f0deab80ca24572c3ac9be6a584cc5  src/cpu6507.c
 fa7ab63daf5e99fe63a57e43a0c775936c81b9093a2169dc4d6cc5566764ccc1  src/diagnostics.c
-58cfcac0382fcdf230d78be76fd6f62ba098308f188ae38c64773ec01e1b4200  src/internal/twx_internal.h
-8944096674b17e1e68918cbb140dfaa85d5c3ddcdd65c4ae1a7fd6efb1e3f608  src/machine.c
+87bd0b5d3c0acd2721fc70a9410a0e65ee2c4321651e0e2a2615fd1ec646b0af  src/internal/twx_internal.h
+50ddcac08279215c889863f27333d2487d3ac9beb9f98553d3c96814a5885982  src/machine.c
+3b60713d9d26d0fc6a6224a4609aac279795eede6a617193de8492d6120f98d8  src/profile.c
 53ba73fcf04e96de989d79e47146f7d603e89b2180bcf5e42f701b81d2d8c2fc  src/riot.c
 5278c81870490dc12db38b264d1813ff5d5ce87f677da7d54002756fa7fb3ff3  src/sha256.c
-ac74cbf06b1efdc758357603f8f4bf7987021d0a4f5348bc1236cfb33617e925  src/snapshot.c
-69dd70ee291b76342a45d18b5e8f54fb0c459e18857d76ff0c50f0ef155df551  src/tia.c
-4017051f81670363d027889a11ce1f0c6dd60f087c95717a287ba61977ceb600  src/twx_api.c
+73af32977591eff01d4e32a71b3db3e7a1da6750227b6009c0712654251118bf  src/snapshot.c
+587343c0a091dd56a62b9dd36406844578cd75c62cbd50c96755e39461c3d1c3  src/tia.c
+39b4978a6e703a8712ea83721d22a5452d1f0e8f37ca2208d7a7e7fb228e2bfa  src/twx_api.c

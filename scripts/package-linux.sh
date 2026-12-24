@@ -98,10 +98,10 @@ X11/Wayland, PipeWire) come from the host system.
 
 Evidence and limits
 -------------------
-Built from the tagged source on Ubuntu 25.04 x86_64 with GCC and SDL3 3.2.8.
+Built from the tagged source on Ubuntu 24.04 x86_64 with GCC and SDL3 3.2.8.
 The exact product binary passed the project's launch probe under SDL dummy
 drivers (ready line, SIGINT and SIGTERM, clean exit 0). The macOS canonical
-check (182 core and 131 installed lanes) passed on the same source. This
+check (253 core and 142 installed consumer and host lanes) passed on the same source. This
 build has not yet been validated on physical Steam Deck hardware; that smoke
 test is the user's. No game content is included. Performance and behavior on
 other hosts are unmeasured.

@@ -551,9 +551,17 @@ static size_t build_snapshot_cases(const uint8_t *base,
                        TWX_INVALID_SNAPSHOT);
     row[SNAPSHOT_OFF_PAYLOAD_SIZE] = 0x33u;
 
-    row = add_mutation(cases, &count, storage, base, "version_7",
-                       TWX_UNSUPPORTED_SNAPSHOT_VERSION);
+    /* Version 7 is a known version (PAL). On an NTSC record it is a
+     * version x profile domain mismatch, which is INVALID, not UNSUPPORTED.
+     * Version 8 stays outside the known set and must remain UNSUPPORTED. */
+    row = add_mutation(cases, &count, storage, base, "version_7_ntsc_domain",
+                       TWX_INVALID_SNAPSHOT);
     row[SNAPSHOT_OFF_VERSION] = 7u;
+    row[SNAPSHOT_OFF_VERSION + 1u] = 0u;
+
+    row = add_mutation(cases, &count, storage, base, "version_8_unsupported",
+                       TWX_UNSUPPORTED_SNAPSHOT_VERSION);
+    row[SNAPSHOT_OFF_VERSION] = 8u;
     row[SNAPSHOT_OFF_VERSION + 1u] = 0u;
 
     row = add_mutation(cases, &count, storage, base, "profile_flip",

@@ -766,8 +766,19 @@ static bool test_restore_refusal_matrix(void)
                                    TWX_INVALID_SNAPSHOT)) {
         return false;
     }
+    /* Version 7 is a known version (PAL); on an NTSC record it is a version x
+     * profile domain mismatch, which is INVALID rather than UNSUPPORTED. */
     memcpy(malformed, offered, sizeof(offered));
     malformed[8] = 7u;
+    if (!refused_restore_preserves(TWX_PROFILE_NTSC_DIAGNOSTIC,
+                                   TWX_CART_UNBANKED_4K, image, sizeof(image),
+                                   malformed, SNAPSHOT_SIZE,
+                                   TWX_INVALID_SNAPSHOT)) {
+        return false;
+    }
+    /* Version 8 stays outside the known set and must remain UNSUPPORTED. */
+    memcpy(malformed, offered, sizeof(offered));
+    malformed[8] = 8u;
     if (!refused_restore_preserves(TWX_PROFILE_NTSC_DIAGNOSTIC,
                                    TWX_CART_UNBANKED_4K, image, sizeof(image),
                                    malformed, SNAPSHOT_SIZE,

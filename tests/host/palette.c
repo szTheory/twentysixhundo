@@ -61,6 +61,80 @@ static bool run_card(twx_presentation *p, twx_palette_id id)
            p->frames == 1u;
 }
 
+/* Synthetic PAL-region stream, not a second raster implementation: 312 lines
+ * per frame with the qualified fall on line 4, so the PAL crop (top 45) and
+ * its partial-write publish rule are exercised. Every visible, non-sync clock
+ * carries a deterministic code with video_flags 0. */
+static twx_av_sample pal_signal(unsigned clock)
+{
+    unsigned h = clock % 228u, line = clock / 228u;
+    unsigned phase = line % 312u;
+    bool sync = (phase >= 2u && phase <= 3u) || (phase == 4u && h < 12u);
+    twx_av_sample s = {
+        0,
+        (uint8_t)((h < 68u ? TWX_VIDEO_HBLANK : 0u) |
+                  (sync ? TWX_VIDEO_VSYNC : 0u)),
+        0, 0
+    };
+    if (h >= 68u && !sync) s.color_code = (uint8_t)((h - 68u + line) % 128u);
+    return s;
+}
+
+static bool feed_pal(twx_presentation *p, unsigned begin, unsigned end,
+                     unsigned chunk)
+{
+    twx_av_sample samples[CARD_CHUNK];
+    while (begin < end) {
+        size_t n = end - begin;
+        if (n > chunk) n = chunk;
+        for (size_t i = 0; i < n; ++i)
+            samples[i] = pal_signal(begin + (unsigned)i);
+        if (!twx_presentation_consume(p, samples, n)) return false;
+        begin += (unsigned)n;
+    }
+    return true;
+}
+
+/* Follow-versus-explicit: a zeroed presentation with the PAL region selected
+ * and no palette selection presents the PAL table, while an explicit NTSC
+ * selection on the same PAL presentation presents the NTSC table. The native
+ * index plane and the frame counters must stay identical, proving the choice
+ * is presentation-only. */
+static int test_follow_vs_explicit(void)
+{
+    twx_presentation follow, explicit_ntsc;
+    const unsigned end = 3u * 312u * 228u;
+
+    memset(&follow, 0, sizeof follow);
+    twx_presentation_select_region(&follow, TWX_PRESENTATION_PAL);
+    memset(&explicit_ntsc, 0, sizeof explicit_ntsc);
+    twx_presentation_select_region(&explicit_ntsc, TWX_PRESENTATION_PAL);
+    twx_presentation_select_palette(&explicit_ntsc, TWX_PALETTE_NTSC);
+    REQUIRE(!follow.palette_selected && explicit_ntsc.palette_selected,
+            "follow and explicit palette flags differ");
+    REQUIRE(feed_pal(&follow, 100u, end, CARD_CHUNK) &&
+                feed_pal(&explicit_ntsc, 100u, end, CARD_CHUNK),
+            "PAL follow/explicit stream was refused");
+    REQUIRE(follow.frames >= 1u && follow.frames == explicit_ntsc.frames &&
+                follow.boundaries == explicit_ntsc.boundaries,
+            "explicit palette changed machine-side frames or boundaries");
+    REQUIRE(!memcmp(follow.codes, explicit_ntsc.codes, sizeof follow.codes),
+            "explicit palette changed the native-index plane");
+    for (unsigned at = 0; at < CARD_PIXELS; ++at) {
+        uint8_t code = follow.codes[at];
+        REQUIRE(follow.pixels[at] == twx_palette_lookup(TWX_PALETTE_PAL, code),
+                "follow-region presentation did not use the PAL table");
+        REQUIRE(explicit_ntsc.pixels[at] ==
+                    twx_palette_lookup(TWX_PALETTE_NTSC, code),
+                "explicit NTSC presentation did not use the NTSC table");
+    }
+    REQUIRE(memcmp(follow.pixels, explicit_ntsc.pixels,
+                   sizeof follow.pixels) != 0,
+            "follow and explicit presentations are identical");
+    puts("SDL3_PALETTE_FOLLOW_PASS: PAL follows region, explicit NTSC is presentation-only");
+    return 0;
+}
+
 static uint64_t fnv1a64(const void *data, size_t size)
 {
     const uint8_t *bytes = (const uint8_t *)data;
@@ -214,7 +288,7 @@ int main(int argc, char **argv)
 
     /* Test 4: the FNV-1a 64 fingerprint of the published native-index plane
      * equals the fingerprint of the independently built expected card. */
-    uint64_t native_hash = fnv1a64(p.codes, sizeof p.codes);
+    uint64_t native_hash = fnv1a64(p.codes, CARD_PIXELS);
     REQUIRE(native_hash == fnv1a64(expected_codes, sizeof expected_codes),
             "native-index card hash differs");
 
@@ -257,6 +331,10 @@ int main(int argc, char **argv)
             "NTSC reselect did not publish a second frame");
     REQUIRE(!memcmp(alt.pixels, p.pixels, sizeof alt.pixels),
             "NTSC reselect did not restore the reference pixels");
+
+    /* Test 6: the palette follows the selected region by default, and an
+     * explicit cross-region selection is presentation-only. */
+    if (test_follow_vs_explicit() != 0) return 1;
 
     printf("SDL3_PALETTE_PASS: entries=128 card=160x192 native-hash=%016" PRIx64
            " reset-preserved\n", native_hash);

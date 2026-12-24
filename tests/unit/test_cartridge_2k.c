@@ -138,7 +138,7 @@ static bool test_profile_seeds_and_guest_startup(uint8_t expected_marker)
 
     memset(&rejected_profile, 0xa5, sizeof(rejected_profile));
     memcpy(&rejected_copy, &rejected_profile, sizeof(rejected_copy));
-    ok = twx_profile_get((twx_profile_id)2, &rejected_profile) ==
+    ok = twx_profile_get((twx_profile_id)3, &rejected_profile) ==
              TWX_UNSUPPORTED_PROFILE &&
          memcmp(&rejected_profile, &rejected_copy,
                 sizeof(rejected_profile)) == 0 &&
@@ -149,7 +149,7 @@ static bool test_profile_seeds_and_guest_startup(uint8_t expected_marker)
         return false;
     }
     sentinel = machine;
-    ok = twx_machine_create((twx_profile_id)2, &sentinel) ==
+    ok = twx_machine_create((twx_profile_id)3, &sentinel) ==
              TWX_UNSUPPORTED_PROFILE &&
          sentinel == machine && machine->accumulator == 0u &&
          machine->x_register == 0u && machine->y_register == 0u &&

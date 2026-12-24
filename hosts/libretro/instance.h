@@ -2,6 +2,7 @@
 #define TWX_LIBRETRO_INSTANCE_H
 
 #include "libretro.h"
+#include "presentation.h"
 #include "twentysixhundo/twentysixhundo.h"
 
 #define TWX_LIBRETRO_MESSAGE_CAPACITY 192
@@ -24,9 +25,21 @@ typedef struct twx_libretro_instance {
     twx_cartridge_id loaded_mapper;
     const char *loaded_mapper_value;
     const char *reported_mapper_value;
-    /* The palette selection is applied at load. This flag records that a
-     * post-load change has already been reported for the loaded session, so
+    /* The region is captured once at load: the machine is created on the
+     * matching profile and this value is what retro_get_region reports. The
+     * value strings are the fixed static ntsc/pal literals; the reported
+     * latch records a post-load change already reported for this session. */
+    twx_presentation_region loaded_region;
+    const char *loaded_region_value;
+    const char *reported_region_value;
+    bool region_update_reported;
+    /* The palette selection is applied at load. The value strings are the
+     * normalized region/ntsc/pal values; an unset or unknown option resolves
+     * to `region`, which follows the loaded region's default. The reported
+     * latch records a post-load change already reported for this session, so
      * the restart-required message is emitted at most once per load. */
+    const char *loaded_palette_value;
+    const char *reported_palette_value;
     bool palette_update_reported;
     retro_environment_t environ_cb;
     retro_video_refresh_t video_cb;
@@ -52,6 +65,13 @@ void twx_libretro_register_options(void);
 const twx_mapper_entry *twx_libretro_mapper_lookup(const char *value);
 twx_cartridge_id twx_libretro_resolve_mapper(void);
 const char *twx_libretro_mapper_value(twx_cartridge_id board);
+/* Read twx_region exactly once and resolve it to a presentation region. An
+ * unset, empty or unknown value returns NTSC after one bounded, path-free
+ * message that never echoes the caller value. */
+twx_presentation_region twx_libretro_resolve_region(void);
+/* The fixed ntsc/pal value string for a region; any non-PAL value maps to
+ * ntsc. */
+const char *twx_libretro_region_value(twx_presentation_region region);
 void twx_libretro_emit_message(const char *text, enum retro_log_level level);
 
 #endif

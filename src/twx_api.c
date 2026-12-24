@@ -72,89 +72,31 @@ twx_test_io_counter_stats twx_test_io_counter_query(const twx_machine *machine)
 }
 #endif
 
-static const twx_profile_info diagnostic_profile = {
-    TWX_PROFILE_NTSC_DIAGNOSTIC,
-    "2600-ntsc-linear4k-joystick-p0",
-    3u,
-    1u,
-    TWX_MAX_ADVANCE_COLOR_CLOCKS,
-    "NTSC TIA color-clock model; cartridge board is selected separately by "
-    "load_cartridge; both profiles run the "
-    "documented 16-control TIA audio generator; "
-    "this profile's verified claim is mode 4 plus silent mode 0",
-    "228 clocks per line; 68 blank and 160 picture clocks; raw seven-bit "
-    "background color code with separate HBLANK, VBLANK, and VSYNC flags",
-    "Counts a VSYNC falling edge only after at least three complete lines "
-    "were high; does not require a fixed frame length",
-    "P0 directions are active-low on SWCHA D7-D4; P0 fire is INPT4 D7 when "
-    "VBLANK D6 latching is disabled; P1 is disconnected; active-low guest "
-    "Reset/Select are SWCHB D0/D1; other console switch lines are seeded high",
-    "A=X=Y=00, P=24, SP=00 before seven reset bus cycles; reset leaves "
-    "SP=FD, clears 128-byte RIOT RAM, RIOT port latches/DDRs, and TIA "
-    "registers, and starts guest time and CPU divider at zero; zeroed seeds "
-    "are deterministic emulator policy, not physical power-on claims"
-};
-
-static const twx_profile_info ntsc_color_profile = {
-    TWX_PROFILE_NTSC_COLOR,
-    "2600-ntsc-color-joystick-p0",
-    3u,
-    1u,
-    TWX_MAX_ADVANCE_COLOR_CLOCKS,
-    "NTSC TIA color-clock model; cartridge board is selected separately by "
-    "load_cartridge; both profiles run the "
-    "documented 16-control TIA audio generator; legacy poly4/poly9 seeds "
-    "remain deterministic compatibility state",
-    "228 clocks per line; 68 blank and 160 picture clocks; raw seven-bit "
-    "winning playfield/player/background compositor color code with separate "
-    "HBLANK, VBLANK, and VSYNC flags",
-    "Counts a VSYNC falling edge after three consecutive VSYNC-high h=0 "
-    "samples within one uninterrupted pulse; does not require a fixed frame "
-    "length",
-    "P0 directions are active-low on SWCHA D7-D4; P0 fire is INPT4 D7 when "
-    "VBLANK D6 latching is disabled; P1 is disconnected; active-low guest "
-    "Reset/Select are SWCHB D0/D1; other console switch lines are seeded high",
-    "A=X=Y=00, P=24, SP=00 before seven reset bus cycles; reset leaves "
-    "SP=FD, clears 128-byte RIOT RAM, RIOT port latches/DDRs, and TIA "
-    "registers, and starts guest time and CPU divider at zero; zeroed seeds "
-    "are deterministic emulator policy, not physical power-on claims"
-};
-
-static const twx_profile_info *profile_for_id(twx_profile_id profile)
-{
-    switch (profile) {
-    case TWX_PROFILE_NTSC_DIAGNOSTIC:
-        return &diagnostic_profile;
-    case TWX_PROFILE_NTSC_COLOR:
-        return &ntsc_color_profile;
-    default:
-        return NULL;
-    }
-}
-
 twx_status twx_profile_get(twx_profile_id profile, twx_profile_info *out)
 {
-    const twx_profile_info *info;
+    const twx_profile_row *row;
 
     if (out == NULL) {
         return TWX_INVALID_ARGUMENT;
     }
-    info = profile_for_id(profile);
-    if (info == NULL) {
+    row = twx_profile_row_find(profile);
+    if (row == NULL) {
         return TWX_UNSUPPORTED_PROFILE;
     }
-    *out = *info;
+    *out = *row->info;
     return TWX_OK;
 }
 
 twx_status twx_machine_create(twx_profile_id profile, twx_machine **out)
 {
     twx_machine *machine;
+    const twx_profile_row *row;
 
     if (out == NULL) {
         return TWX_INVALID_ARGUMENT;
     }
-    if (profile_for_id(profile) == NULL) {
+    row = twx_profile_row_find(profile);
+    if (row == NULL) {
         return TWX_UNSUPPORTED_PROFILE;
     }
 #ifdef TWX_TEST_TRACE
@@ -180,6 +122,10 @@ twx_status twx_machine_create(twx_profile_id profile, twx_machine **out)
     }
 #endif
     machine->profile_id = profile;
+    /* The row validated above is reused: cache its per-profile resampler pair
+     * so the output stage never reads the compile-time NTSC globals. */
+    machine->audio_step = row->audio_step;
+    machine->audio_denominator = row->audio_denominator;
     twx_machine_restart_internal(machine);
     *out = machine;
     return TWX_OK;

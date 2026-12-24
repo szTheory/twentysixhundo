@@ -3,6 +3,7 @@
 #define _DARWIN_C_SOURCE
 #endif
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -68,6 +69,24 @@ static int capture_read(int fd, char *out, size_t capacity)
     }
     out[total] = '\0';
     return 0;
+}
+
+/* The fixed cross-region resume line. It names no path and no caller value. */
+static const char region_refusal[] =
+    "twentysixhundo: resume refused; the saved state is for a different television region. The game is unchanged.";
+
+static size_t count_substring(const char *text, const char *needle)
+{
+    size_t count = 0;
+    size_t length = strlen(needle);
+    const char *cursor = text;
+
+    if (length == 0) return 0;
+    while ((cursor = strstr(cursor, needle)) != NULL) {
+        ++count;
+        cursor += length;
+    }
+    return count;
 }
 
 static size_t count_first_fault_lines(const char *text)
@@ -432,6 +451,127 @@ int main(void)
         twx_host_first_fault_message(&lane.host, formatted, sizeof formatted)) {
         (void)fail("F7 resume did not clear the stale first fault");
         goto cleanup;
+    }
+
+    /* A cross-region resume is refused with one fixed path-free line and no
+     * state change. Save the NTSC state, reopen the same ROM and directory as
+     * a PAL host, then require the refusal and a machine byte-identical to a
+     * freshly created PAL machine. */
+    if (!twx_host_key(&lane.host, SDL_SCANCODE_F6, true, false, 0u) ||
+        lane.host.state_action != TWX_HOST_STATE_SAVED) {
+        (void)fail("F6 did not save the NTSC state before the cross-region resume");
+        goto cleanup;
+    }
+    twx_host_close(&lane.host);
+    lane.host_open = false;
+    if (!twx_host_open_region(&lane.host, lane.rom_path, TWX_CART_UNBANKED_4K,
+                              TWX_PRESENTATION_PAL)) {
+        (void)fail("PAL host refused the same faulting image");
+        goto cleanup;
+    }
+    lane.host_open = true;
+    lane.host.state_directory = lane.save_dir;
+    if (read_capture_text(&lane, capture) != 0) {
+        (void)fail("captured stderr could not be read before the cross-region resume");
+        goto cleanup;
+    }
+    {
+        const size_t refusals_before = count_substring(capture, region_refusal);
+        if (!twx_host_key(&lane.host, SDL_SCANCODE_F7, true, false, 0u) ||
+            lane.host.state_action != TWX_HOST_STATE_RESUME_FAILED ||
+            lane.host.stopped) {
+            (void)fail("cross-region F7 did not refuse with RESUME_FAILED on a running host");
+            goto cleanup;
+        }
+        if (read_capture_text(&lane, capture) != 0) {
+            (void)fail("captured stderr could not be read after the cross-region resume");
+            goto cleanup;
+        }
+        if (count_substring(capture, region_refusal) != refusals_before + 1u) {
+            (void)fail("cross-region resume did not print exactly one fixed line");
+            goto cleanup;
+        }
+        if (strstr(capture, lane.save_dir) != NULL ||
+            strchr(region_refusal, '/') != NULL) {
+            (void)fail("cross-region resume line exposed a path");
+            goto cleanup;
+        }
+    }
+    {
+        uint8_t refused[TWX_HOST_STATE_SIZE_MAX];
+        uint8_t fresh_bytes[TWX_HOST_STATE_SIZE_MAX];
+        size_t refused_size = 0, fresh_size = 0;
+        twx_host fresh;
+        bool equal = false;
+
+        memset(&fresh, 0, sizeof fresh);
+        if (twx_machine_save_snapshot(lane.host.machine, refused, sizeof refused,
+                                      &refused_size) != TWX_OK ||
+            !twx_host_open_region(&fresh, lane.rom_path, TWX_CART_UNBANKED_4K,
+                                  TWX_PRESENTATION_PAL) ||
+            twx_machine_save_snapshot(fresh.machine, fresh_bytes,
+                                      sizeof fresh_bytes, &fresh_size) != TWX_OK ||
+            refused_size != fresh_size) {
+            if (fresh.machine != NULL) twx_host_close(&fresh);
+            (void)fail("cross-region refusal could not be compared to a fresh PAL machine");
+            goto cleanup;
+        }
+        equal = memcmp(refused, fresh_bytes, refused_size) == 0;
+        twx_host_close(&fresh);
+        if (!equal) {
+            (void)fail("cross-region refusal changed the PAL machine");
+            goto cleanup;
+        }
+    }
+
+    /* The PAL state extent is the profile-invariant 562-byte wire, and a
+     * same-region F6/F7 round-trip resumes with no cross-region line. */
+    if (!twx_host_key(&lane.host, SDL_SCANCODE_F6, true, false, 0u) ||
+        lane.host.state_action != TWX_HOST_STATE_SAVED) {
+        (void)fail("F6 did not save the PAL state");
+        goto cleanup;
+    }
+    {
+        char state_path[640];
+        struct stat info;
+        int state_length = snprintf(state_path, sizeof state_path, "%s/continue.tws",
+                                    lane.save_dir);
+        if (state_length < 0 || (size_t)state_length >= sizeof state_path ||
+            stat(state_path, &info) != 0 ||
+            info.st_size != (off_t)TWX_HOST_STATE_SIZE_CURRENT) {
+            (void)fail("PAL state file is not the profile-invariant 562-byte extent");
+            goto cleanup;
+        }
+    }
+    twx_host_close(&lane.host);
+    lane.host_open = false;
+    if (!twx_host_open_region(&lane.host, lane.rom_path, TWX_CART_UNBANKED_4K,
+                              TWX_PRESENTATION_PAL)) {
+        (void)fail("PAL host refused the same faulting image on reopen");
+        goto cleanup;
+    }
+    lane.host_open = true;
+    lane.host.state_directory = lane.save_dir;
+    if (read_capture_text(&lane, capture) != 0) {
+        (void)fail("captured stderr could not be read before the PAL same-region resume");
+        goto cleanup;
+    }
+    {
+        const size_t refusals_before = count_substring(capture, region_refusal);
+        if (!twx_host_key(&lane.host, SDL_SCANCODE_F7, true, false, 0u) ||
+            lane.host.state_action != TWX_HOST_STATE_RESUMED ||
+            lane.host.stopped) {
+            (void)fail("PAL same-region F7 did not resume the saved state");
+            goto cleanup;
+        }
+        if (read_capture_text(&lane, capture) != 0) {
+            (void)fail("captured stderr could not be read after the PAL same-region resume");
+            goto cleanup;
+        }
+        if (count_substring(capture, region_refusal) != refusals_before) {
+            (void)fail("PAL same-region resume printed the cross-region line");
+            goto cleanup;
+        }
     }
 
     stop_capture(&lane);

@@ -6,11 +6,12 @@
 
 #define CHECK(x) do { if(!(x)) { fprintf(stderr,"VIDEO_MISMATCH: %s: %s\n",#x,SDL_GetError()); bad=1; goto done; } } while(0)
 static unsigned textures,renderers,windows,updates,renders,presents;
+static int last_texture_w,last_texture_h;
 static int failure;
 static bool output_size(SDL_Renderer *r,int *w,int *h)
 { if(failure==5) { *w=*h=0; return true; } return SDL_GetRenderOutputSize(r,w,h); }
 static SDL_Texture *create(SDL_Renderer *r,SDL_PixelFormat f,SDL_TextureAccess a,int w,int h)
-{ return failure==1?NULL:SDL_CreateTexture(r,f,a,w,h); }
+{ last_texture_w=w; last_texture_h=h; return failure==1?NULL:SDL_CreateTexture(r,f,a,w,h); }
 static bool update(SDL_Texture *t,const SDL_Rect *r,const void *p,int pitch)
 { ++updates; return failure!=2 && SDL_UpdateTexture(t,r,p,pitch); }
 static bool render(SDL_Renderer *r,SDL_Texture *t,const SDL_FRect *a,const SDL_FRect *b)
@@ -90,6 +91,24 @@ int main(int argc,char **argv)
     CHECK(twx_video_open(&v,true,&ops));
     CHECK(!strcmp(SDL_GetRendererName(v.renderer),"software"));
     CHECK((SDL_GetWindowFlags(v.window)&(SDL_WINDOW_HIDDEN|SDL_WINDOW_RESIZABLE))==(SDL_WINDOW_HIDDEN|SDL_WINDOW_RESIZABLE));
+    /* Profile-sized texture: a 160x228 PAL crop is created at 228 rows, an NTSC
+     * presentation drawn into it fails closed instead of over-reading the
+     * plane, and the 160x192 NTSC path still draws. */
+    {
+        twx_video g={0};
+        twx_presentation gp={0};
+        gp.region=TWX_PRESENTATION_NTSC;
+        gp.frames=1;
+        CHECK(twx_video_open_geometry(&g,true,&ops,TWX_HOST_WIDTH,TWX_PAL_CROP_HEIGHT));
+        CHECK(g.texture_width==TWX_HOST_WIDTH && g.texture_height==TWX_PAL_CROP_HEIGHT &&
+            last_texture_w==(int)TWX_HOST_WIDTH && last_texture_h==(int)TWX_PAL_CROP_HEIGHT);
+        CHECK(!twx_video_draw(&g,&gp));
+        CHECK(!g.window && !g.renderer && !g.texture);
+        CHECK(twx_video_open_geometry(&g,true,&ops,TWX_HOST_WIDTH,TWX_HOST_HEIGHT));
+        CHECK(twx_video_draw(&g,&gp));
+        twx_video_close(&g);
+        textures=renderers=windows=updates=renders=presents=0;
+    }
     CHECK(!twx_video_drawable(0,480,false) && !twx_video_drawable(640,0,false) &&
         !twx_video_drawable(640,480,true) && !twx_video_drawable(-1,480,false));
     CHECK(twx_video_drawable(1,1,false) && twx_video_drawable(INT_MAX,INT_MAX,false));

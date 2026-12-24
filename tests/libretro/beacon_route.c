@@ -303,7 +303,7 @@ static bool frame_matches_state(const twx_beacon_state *state,
     }
     return fnv1a64(twx_harness_rec.video_argb,
                sizeof twx_harness_rec.video_argb) ==
-           fnv1a64(ref->presentation.pixels, sizeof ref->presentation.pixels);
+           fnv1a64(ref->presentation.pixels, sizeof twx_harness_rec.video_argb);
 }
 
 /* A hard picture assertion with a bounded path-free diagnostic. */
@@ -340,7 +340,7 @@ static void assert_frame_matches_state(const twx_beacon_state *state,
     twx_harness_require(
         fnv1a64(twx_harness_rec.video_argb,
             sizeof twx_harness_rec.video_argb) ==
-        fnv1a64(ref->presentation.pixels, sizeof ref->presentation.pixels),
+        fnv1a64(ref->presentation.pixels, sizeof twx_harness_rec.video_argb),
         "the Beacon frame differs from the live reference");
 }
 
@@ -535,7 +535,7 @@ static void route_call(twx_route_session *session, uint8_t buttons, int reset,
     twx_harness_require(
         fnv1a64(twx_harness_rec.video_argb,
             sizeof twx_harness_rec.video_argb) ==
-        fnv1a64(ref->presentation.pixels, sizeof ref->presentation.pixels),
+        fnv1a64(ref->presentation.pixels, sizeof twx_harness_rec.video_argb),
         "the module frame diverged from the live reference");
 
     if (post_state.collected > session->collected_seen) {
@@ -960,7 +960,7 @@ static int run_positive(uint8_t board_id, const char *image_path,
             (unsigned long long)ref.native_boundaries,
             (unsigned long long)ref.published_frames,
             (unsigned long long)fnv1a64(ref.presentation.pixels,
-                sizeof ref.presentation.pixels));
+                sizeof twx_harness_rec.video_argb));
     }
 
     reference_destroy(&ref);

@@ -329,7 +329,7 @@ static int run_lane(const char *path, twx_lane_capture *cap, bool announce)
     twx_harness_require(ref.presentation.frames == 1u,
         "the reference did not reach one publication after call 2");
     cap->reference_hash[0] =
-        fnv1a64(ref.presentation.pixels, sizeof ref.presentation.pixels);
+        fnv1a64(ref.presentation.pixels, sizeof twx_harness_rec.video_argb);
     twx_harness_require(cap->reference_hash[0] ==
                         fnv1a64(cap->frame[0], sizeof cap->frame[0]),
         "the call-2 frame differs from the live reference");
@@ -362,7 +362,7 @@ static int run_lane(const char *path, twx_lane_capture *cap, bool announce)
     twx_harness_require(ref.presentation.frames == 2u,
         "the reference did not reach two publications after call 3");
     cap->reference_hash[1] =
-        fnv1a64(ref.presentation.pixels, sizeof ref.presentation.pixels);
+        fnv1a64(ref.presentation.pixels, sizeof twx_harness_rec.video_argb);
     twx_harness_require(cap->reference_hash[1] ==
                         fnv1a64(cap->frame[1], sizeof cap->frame[1]),
         "the call-3 frame differs from the live reference");
@@ -403,7 +403,7 @@ static int run_lane(const char *path, twx_lane_capture *cap, bool announce)
     twx_harness_require(ref.presentation.frames == 2u,
         "the reference publication generation changed on the resubmission call");
     cap->reference_hash[2] =
-        fnv1a64(ref.presentation.pixels, sizeof ref.presentation.pixels);
+        fnv1a64(ref.presentation.pixels, sizeof twx_harness_rec.video_argb);
     twx_harness_require(cap->reference_hash[2] ==
                         fnv1a64(cap->frame[2], sizeof cap->frame[2]),
         "the resubmitted frame differs from the live reference");

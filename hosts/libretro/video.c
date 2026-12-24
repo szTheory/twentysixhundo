@@ -32,7 +32,9 @@
  * frontend refuses XRGB8888. */
 typedef struct twx_libretro_video_state {
     twx_presentation presentation;
-    uint16_t rgb565[TWX_HOST_WIDTH * TWX_HOST_HEIGHT];
+    /* Sized for the larger PAL crop so a 160x228 frame never overflows; the
+     * submitted height is always the loaded row's crop height. */
+    uint16_t rgb565[TWX_HOST_WIDTH * TWX_PRESENTATION_MAX_HEIGHT];
     enum retro_pixel_format pixel_format;
     uint64_t native_boundaries;
     /* The presentation's complete-frame generation captured at the last reset.
@@ -74,14 +76,15 @@ bool twx_libretro_video_negotiate_format(void)
     return false;
 }
 
-void twx_libretro_rgb565_convert(const uint32_t *src, uint16_t *dst)
+void twx_libretro_rgb565_convert(const uint32_t *src, uint16_t *dst,
+    unsigned height)
 {
     size_t i;
 
     /* High-bit truncation with the high byte ignored: red from bits 23..19,
      * green from 15..10, blue from 7..3. No rounding, dithering or channel
-     * reorder is applied. */
-    for (i = 0; i < TWX_HOST_WIDTH * TWX_HOST_HEIGHT; ++i) {
+     * reorder is applied. The height is the loaded row's crop height. */
+    for (i = 0; i < (size_t)TWX_HOST_WIDTH * height; ++i) {
         uint32_t pixel = src[i];
         uint16_t red = (uint16_t)((pixel >> 19) & 0x1Fu);
         uint16_t green = (uint16_t)((pixel >> 10) & 0x3Fu);
@@ -115,19 +118,32 @@ void twx_libretro_video_stop(int reason)
 
 void twx_libretro_video_submit(void)
 {
+    const twx_presentation_row *row;
+
     if (!g_instance.video_cb)
         return;
-    if (g_video.pixel_format == RETRO_PIXEL_FORMAT_RGB565) {
-        /* Convert the stable published front into the file-scope RGB565 buffer
-         * and submit it packed at pitch 320. */
-        twx_libretro_rgb565_convert(g_video.presentation.pixels, g_video.rgb565);
-        g_instance.video_cb(g_video.rgb565, TWX_HOST_WIDTH, TWX_HOST_HEIGHT,
-            TWX_HOST_WIDTH * sizeof(uint16_t));
+    /* Resolve the loaded region's row and submit its crop. The row is the one
+     * declaration of the per-profile geometry and pitch, so a PAL frame is
+     * submitted at 160x228 rather than truncated to the NTSC 192 rows. A NULL
+     * row is a fail-closed refusal, never a submit of unvalidated geometry. */
+    row = twx_presentation_row_for_region(
+        (twx_presentation_region)g_video.presentation.region);
+    if (!row) {
+        twx_libretro_video_stop(TWX_VIDEO_STOP_PRESENTATION_REFUSED);
         return;
     }
-    /* The stable published front only, packed at pitch 640. */
-    g_instance.video_cb(g_video.presentation.pixels, TWX_HOST_WIDTH,
-        TWX_HOST_HEIGHT, TWX_HOST_WIDTH * sizeof(uint32_t));
+    if (g_video.pixel_format == RETRO_PIXEL_FORMAT_RGB565) {
+        /* Convert the stable published front into the file-scope RGB565 buffer
+         * and submit it packed at the crop width. */
+        twx_libretro_rgb565_convert(g_video.presentation.pixels, g_video.rgb565,
+            row->crop_height);
+        g_instance.video_cb(g_video.rgb565, row->crop_width, row->crop_height,
+            row->crop_width * sizeof(uint16_t));
+        return;
+    }
+    /* The stable published front only, packed at the crop width. */
+    g_instance.video_cb(g_video.presentation.pixels, row->crop_width,
+        row->crop_height, row->crop_width * sizeof(uint32_t));
 }
 
 void twx_libretro_video_select_palette(twx_palette_id id)
@@ -136,6 +152,13 @@ void twx_libretro_video_select_palette(twx_palette_id id)
      * rebuilds palette[] only; it does not touch the machine, the published
      * front or the frame counters. */
     twx_presentation_select_palette(&g_video.presentation, id);
+}
+
+void twx_libretro_video_select_region(twx_presentation_region region)
+{
+    /* Selecting the region resets assembly and blanks the working and published
+     * planes for the selected crop, so a PAL machine assembles 160x228. */
+    twx_presentation_select_region(&g_video.presentation, region);
 }
 
 void twx_libretro_video_reset(bool full)

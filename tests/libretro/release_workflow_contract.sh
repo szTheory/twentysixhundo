@@ -141,6 +141,14 @@ check_positive() {
     [ -n "$publish" ] || fail "publish job missing"
     [ -n "$release_test" ] || fail "release-test job missing"
 
+    # Every checkout is pinned to a commit SHA, not a mutable major tag, so the
+    # code that builds and publishes the release cannot change under a tag move.
+    checkout_pin='checkout@11d5960a326750d5838078e36cf38b85af677262'
+    for job_slice in "$release_test" "$build_host" "$build_libretro" "$publish"; do
+        require_text "$job_slice" "$checkout_pin" \
+            "a job does not pin actions/checkout to a commit SHA"
+    done
+
     # Publish job: waits for both builds, runs only on a tag, and serializes
     # with a tag-keyed group so a release is complete or absent.
     needs_line=$(printf '%s\n' "$publish" | grep -m1 'needs:' || true)
@@ -153,7 +161,7 @@ check_positive() {
             *) fail "publish job needs $need" ;;
         esac
     done
-    printf '%s\n' "$publish" | grep -Fq -- "if: github.ref_type == 'tag'" \
+    printf '%s\n' "$publish" | grep -Fq -- "if: startsWith(github.ref, 'refs/tags/v')" \
         || fail "publish job lacks the tag guard"
     printf '%s\n' "$publish" | grep -q 'concurrency:' \
         || fail "publish job lacks concurrency"
@@ -164,8 +172,9 @@ check_positive() {
     esac
     printf '%s\n' "$publish" | grep -q 'cancel-in-progress: false' \
         || fail "publish job lacks concurrency"
-    printf '%s\n' "$publish" | grep -q 'download-artifact@v4' \
-        || fail "publish job lacks download-artifact@v4"
+    require_text "$publish" \
+        'download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093' \
+        "publish job lacks the pinned download-artifact"
 
     create_count=$(printf '%s\n' "$publish" | grep -c 'gh release create' || true)
     [ "$create_count" -eq 1 ] \
@@ -177,6 +186,17 @@ check_positive() {
     # draft; the upload branch must clear that state explicitly.
     printf '%s\n' "$publish" | grep -q -- '--draft=false' \
         || fail "publish job does not clear the draft state on an existing release"
+
+    # The release note is a tracked artifact read by both publish branches, so a
+    # re-run refreshes the note and an absent or empty note fails before any
+    # release call. Assert the tag-keyed path, both reads and the guard.
+    notes_file_count=$(printf '%s\n' "$publish" | grep -c -- '--notes-file' || true)
+    [ "$notes_file_count" -ge 2 ] \
+        || fail "publish job does not read the release note on both branches"
+    require_text "$publish" 'docs/releases/${GITHUB_REF_NAME}.md' \
+        "publish job does not read the tag-keyed release note"
+    require_text "$publish" 'the release note is missing or empty' \
+        "publish job does not guard a missing release note"
 
     # Both packagers name the archive with the release version, so the expected
     # list must assert the versioned prefixes the tag run actually produces.
@@ -216,7 +236,8 @@ check_positive() {
     fi
 
     # The host build job packages and uploads; it does not publish.
-    require_text "$build_host" 'upload-artifact@v4' \
+    require_text "$build_host" \
+        'upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02' \
         "build-host does not upload an artifact"
     require_text "$build_host" 'package-linux.sh' \
         "build-host does not invoke package-linux.sh"
@@ -237,7 +258,8 @@ check_positive() {
         "build-libretro does not set SOURCE_DATE_EPOCH"
     require_text "$build_libretro" 'git log -1 --format=%ct' \
         "build-libretro does not derive the epoch from the tagged commit"
-    require_text "$build_libretro" 'upload-artifact@v4' \
+    require_text "$build_libretro" \
+        'upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02' \
         "build-libretro does not upload an artifact"
 
     install_line=$(printf '%s\n' "$build_libretro" | grep -m1 'apt-get install' || true)
@@ -265,7 +287,7 @@ check_positive() {
     [ "$publisher_jobs" -eq 1 ] \
         || fail "workflow has $publisher_jobs publisher jobs (expected 1)"
 
-    tag_guard_count=$(grep -c "if: github.ref_type == 'tag'" "$wf" || true)
+    tag_guard_count=$(grep -c "if: startsWith(github.ref, 'refs/tags/v')" "$wf" || true)
     [ "$tag_guard_count" -eq 1 ] \
         || fail "workflow has $tag_guard_count tag guards (expected 1)"
     concurrency_count=$(grep -c 'concurrency:' "$wf" || true)
@@ -328,7 +350,7 @@ case "$control" in
         awk '
             /^  publish:[[:space:]]*$/ { inpublish = 1; print; next }
             inpublish && /^  [A-Za-z0-9_.-]+:[[:space:]]*$/ { inpublish = 0 }
-            inpublish && /if: github\.ref_type == .tag./ { next }
+            inpublish && /if: startsWith\(github\.ref, .refs\/tags\/v.\)/ { next }
             { print }
         ' "$workflow" > "$work/missing_tag_guard.yml" \
             || fail "control fixture write failed"

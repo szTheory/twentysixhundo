@@ -23,31 +23,34 @@ cmake -DTWX_DASM_ARCHIVE=build/inputs/dasm-v2.20.18.tar.gz \
   -DTWX_ENABLE_SDL3_HOST=ON -P scripts/qualify.cmake
 ```
 
-Full mode requires installed SDL3 CONFIG discovery and all 230 required core lanes
-plus 137 installed consumer and host lanes: 103 installed consumer lanes and
-34 SDL3 host lanes. That inventory is 172 pre-Phase-26 core lanes plus 10 Phase 26
+Full mode requires installed SDL3 CONFIG discovery and all 253 required core lanes
+plus 142 installed consumer and host lanes: 103 installed consumer lanes and
+39 SDL3 host lanes. That inventory is 172 pre-Phase-26 core lanes plus 10 Phase 26
 core lanes plus 4 Phase 30 core lanes plus 4 Phase 38 core lanes
 (`tia_audio_model_freeze`, `tia_audio_model`, `tia_audio_model_controls`,
 `tia_audio_model_independence`) plus 8 Phase 39 core lanes plus 3 Phase 41 core
 lanes plus 4 Phase 42 doc-gate core lanes plus 12 Phase 43 core lanes plus 1
 Phase 45 core lane plus 2 Phase 50 core lanes plus 5 Phase 52 core lanes plus 5
-Phase 54 core lanes, 103
+Phase 54 core lanes plus 7 Phase 56 core lanes plus 5 Phase 57 core lanes plus 6
+Phase 58 core lanes plus 2 Phase 59 core lanes plus 2 Phase 60 core lanes plus 1
+Phase 61 core lane, 103
 installed consumer lanes, and 28 pre-Phase-26 SDL3 host lanes plus one
-Phase 26 host lane plus four Phase 42 host lanes plus one Phase 43 host lane.
+Phase 26 host lane plus four Phase 42 host lanes plus one Phase 43 host lane plus
+five Phase 58 host lanes.
 The canonical check's Phase 45 sweep stage is core check evidence only: it builds
 the dedicated title-replay driver with `TWX_BUILD_TITLE_REPLAY_HARNESS=ON` and
 the SDL3 host off, runs the authored roster and the planted, zero, drop,
 expected, timeout, sentinel, nonzero-exit and invalid-receipt controls, and
 asserts the `SWEEP_CONTROLS_PASSED` and `SWEEP_PASSED` markers. It adds no SDL3
 host lane.
-The required libretro inventory is 114 lanes. Only this route emits `FULL_HOST_CHECK_PASSED`. The paired driver
+The required libretro inventory is 121 lanes. Only this route emits `FULL_HOST_CHECK_PASSED`. The paired driver
 requires that completion marker independently in fresh regular and ASan+UBSan
 runs and retains both transcripts under
 `build/qualification-<run-id>/{regular.log,asan-ubsan.log}`. Every mode uses one
 pinned tool provision, one admitted baseline/scenario set, one core build and
 one relocated external consumer build. It never installs or downloads SDL.
 
-Omitting the flag, or explicitly passing `OFF`, retains the SDL-free 230 core
+Omitting the flag, or explicitly passing `OFF`, retains the SDL-free 253 core
 and 103 consumer headless check and its `CHECK PASSED` marker. `ON` and `OFF` are the only
 accepted spellings. Full mode rejects focused, documentation, control and
 performance-handoff selectors; paired qualification owns both sanitizer modes.
@@ -112,24 +115,30 @@ computer. Queue bytes describe stream input, never device latency.
 
 ## Current paired qualification
 
-The current required inventory is 230 required core lanes, 137 installed
-consumer and host lanes (103 installed consumer lanes and 34 SDL3 host lanes)
-and 114 required libretro lanes. The table below records the Phase 55 paired
-qualification on the Phase 52-54 tree at base `1184202`, the current record; the
-Phase 53 pair below it remains historical.
+The current required inventory is 253 required core lanes, 142 installed
+consumer and host lanes (103 installed consumer lanes and 39 SDL3 host lanes)
+and 121 required libretro lanes. The table below records the v0.12 paired
+qualification on the Phase 61 tree at base `4199a88`, the current record; the
+Phase 55 pair below it remains historical.
 
 | Field | Observed value |
 |---|---|
-| Run token and UTC date | `c7decddcfe04e0c6d80c1914`; 2026-12-22 |
-| Source identity | Base `1184202`; source tree SHA-256 `79a56c92622caf2e2fcdd0f671d7c0a21635809c5e22b7a768a5f404c295af32`, identical in both transcripts |
+| Run token and UTC date | `0d860bd2f6259ddab4073ebe`; 2026-12-24 |
+| Source identity | Base `4199a88`; source tree SHA-256 `75d3e277c7ddbd74cbda6f40176bb24014b0a75cc8ae0d62ad8481e84d002bd7`, identical in both transcripts |
 | Target and toolchain | Darwin/arm64; CMake/CTest 4.4.3; AppleClang 21.0.0.21000101; Unix Makefiles, Release, C17; SDL SDK/runtime 3.4.22 |
 | Automated SDL output | `SDL_VIDEO_DRIVER=dummy`, `SDL_AUDIO_DRIVER=dummy`; `SDL3_DUMMY_READY` reported hidden software rendering |
-| Required inventory | 230/230 core and 137/137 installed consumer/host lanes per mode (103 consumer and 34 SDL3 host lanes) plus 114/114 libretro lanes. This Darwin run does not build the Linux libretro module; the libretro count is the live fail-closed inventory measured in the pinned Linux release lane |
+| Required inventory | 253/253 core and 142/142 installed consumer/host lanes per mode (103 consumer and 39 SDL3 host lanes) plus 121/121 libretro lanes. This Darwin run does not build the Linux libretro module; the libretro count is the live fail-closed inventory measured in the pinned Linux release lane |
 | Beacon routes | F6: 49 frames, 4 stages, 6 pictures, 5 cue samples; F4: 75 frames, 8 stages, 10 pictures, 5 cue samples; both receipts include `boundary_controls=pass` |
-| Regular | `FULL_HOST_CHECK_PASSED`; 230/230 core (9.26 s CTest) and 137/137 installed consumer/host lanes (11.25 s CTest), complete mode 48.79 s |
-| ASan + UBSan | `FULL_HOST_CHECK_PASSED`; 230/230 core (35.98 s CTest) and 137/137 installed consumer/host lanes (34.12 s CTest), complete mode 133.38 s; no sanitizer finding |
+| Regular | `FULL_HOST_CHECK_PASSED`; 253/253 core (15.04 s CTest) and 142/142 installed consumer/host lanes (12.63 s CTest), complete mode 58.12 s |
+| ASan + UBSan | `FULL_HOST_CHECK_PASSED`; 253/253 core (42.10 s CTest) and 142/142 installed consumer/host lanes (36.48 s CTest), complete mode 147.63 s; no sanitizer finding |
 | Paired completion | The outer driver printed `QUALIFICATION_PASSED: regular and ASan+UBSan canonical runs` and exited 0; both modes stayed within the 180-second cap. That driver output and exit status were observed at the terminal, not written to the retained per-mode transcripts, whose last check line is `FULL_HOST_CHECK_PASSED` |
-| Retained transcripts | `build/qualification-c7decddcfe04e0c6d80c1914/regular.log` and `build/qualification-c7decddcfe04e0c6d80c1914/asan-ubsan.log` |
+| Retained transcripts | `build/qualification-0d860bd2f6259ddab4073ebe/regular.log` and `build/qualification-0d860bd2f6259ddab4073ebe/asan-ubsan.log` |
+
+The `c7decddcfe04e0c6d80c1914` run of 2026-12-22 recorded 230/230 core and
+137/137 installed consumer and host lanes at base commit `1184202` and source
+tree SHA-256 `79a56c92622caf2e2fcdd0f671d7c0a21635809c5e22b7a768a5f404c295af32`,
+with regular complete mode 48.79 s and sanitized complete mode 133.38 s; those
+counts and durations remain that run's observation.
 
 The `24e7f6bc4417cda1aa2d2216` run of 2026-12-21 recorded 225/225 core and
 136/136 installed consumer and host lanes at base commit `e3f8d70` and source
@@ -177,8 +186,8 @@ consumer and host lanes: 201 required core lanes and
 Those counts remain that run's observation. Phase 42 adds four core lanes,
 four host lanes and three libretro lanes; the savestate PCM-vacuity control is
 a later required lane, and Phase 43 adds twelve core lanes, one host lane and
-three libretro lanes. The current required inventory is 230 required core
-lanes, 137 installed consumer and host lanes and 114 required libretro lanes.
+three libretro lanes. The current required inventory is 253 required core
+lanes, 142 installed consumer and host lanes and 121 required libretro lanes.
 
 The `7c193be5a23e98e5a4170f90` pair of 2026-12-16 remains historical: it
 recorded 190/190 core and 131/131 installed consumer/host lanes at base commit
@@ -207,8 +216,8 @@ lanes) and the nine Phase 24 installed lanes; its 149/120 counts remain that
 run's observation. The 2026-12-10 pair predates the Phase 25 owner-launch host
 lane and the Phase 26 diagnostics lanes; its 172/129 counts remain that run's
 observation (102 consumer and 27 SDL3 host). The exact current
-inventory is 230 required core lanes and 137 installed consumer and host lanes
-(103 consumer and 34 SDL3 host), with 114 required libretro lanes. The eight
+inventory is 253 required core lanes and 142 installed consumer and host lanes
+(103 consumer and 39 SDL3 host), with 121 required libretro lanes. The eight
 Phase 39 core lanes are the six stage/accessor lanes and the two spectral
 acceptance lanes; the two Phase 39 libretro lanes are the combined parity lane
 and its wrong-sample control. The three Phase 41 core lanes are the PC ring

@@ -304,7 +304,7 @@ section is left unchanged.
   observes a specific wrong or missing sound; no such observation exists yet.
 - Pacing hypothesis (hypothesis, derived): the frontend owns the 59.922743 fps
   cadence, while each `retro_run` advances the guest in bounded 228-clock
-  chunks with a 352-chunk outer bound (`hosts/libretro/video.h`). A pacing defect
+  chunks with a 353-chunk outer bound (`hosts/libretro/video.h`). A pacing defect
   is possible only if the owner observes a specific cadence fault; wall-clock
   timing is never performance evidence, so no pacing fix is made.
 - Fix status: the zero-volume audio defect was measured and fixed (see the
@@ -329,7 +329,7 @@ counts, not wall-clock timings.
 | Frame rate | `59.922743` fps | `hosts/libretro/libretro.c` (`av_info` timing) |
 | Sample rate | `48000` Hz | `hosts/libretro/libretro.c` (`av_info` timing) |
 | Advance chunk | `228` color clocks | `hosts/libretro/video.h` (`TWX_LIBRETRO_CHUNK`) |
-| Outer chunk bound | `352` chunks | `hosts/libretro/video.h` (`TWX_LIBRETRO_MAX_CHUNKS`) |
+| Outer chunk bound | `353` chunks | `hosts/libretro/video.h` (`TWX_LIBRETRO_MAX_CHUNKS`) |
 | Minimum per-call samples | `768` | `tests/libretro/audio_frame.c` (`TWX_AUDIO_MIN_CALL`) |
 | Maximum per-call samples | `824` | `tests/libretro/audio_frame.c` (`TWX_AUDIO_MAX_CALL`) |
 | Nominal mean per-call samples | `801.031314` | `tests/libretro/audio_frame.c` (`TWX_AUDIO_NOMINAL_MEAN`) |

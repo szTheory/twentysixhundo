@@ -15,11 +15,13 @@
 #define TWX_LIBRETRO_CHUNK 228u
 
 /* The outer safety bound on a single retro_run. Even a guest that consumes
- * every clock without publishing stops at this many chunks; the presentation's
- * own no-sync refusal normally fires first at 321 chunks (228 * 320 clocks is
- * 320 chunks, and the refusal fires on the chunk that exceeds it), below this
- * cap. See video.c. */
-#define TWX_LIBRETRO_MAX_CHUNKS 352u
+ * every clock without publishing stops at this many chunks. The presentation's
+ * own no-sync refusal normally fires first: NTSC at 228 * 320 = 72,960 clocks,
+ * on the 321st chunk, and PAL at 228 * 352 = 80,256 clocks, on the 353rd chunk
+ * (80,257 clocks). The cap must exceed the larger 352-chunk PAL bound so the
+ * PAL refusal fires rather than the loop running silently to the cap. See
+ * video.c. */
+#define TWX_LIBRETRO_MAX_CHUNKS 353u
 
 /* The bounded-loop stop reasons carried by the `reason=` diagnostic field.
  * These are part of the adapter's observable contract, so the fallback harness
@@ -46,8 +48,10 @@ enum twx_libretro_video_stop_reason {
 bool twx_libretro_video_negotiate_format(void);
 
 /* Convert the 160x192 XRGB8888 published front into the packed 5-6-5 RGB565
- * buffer by high-bit truncation with the high byte ignored. */
-void twx_libretro_rgb565_convert(const uint32_t *src, uint16_t *dst);
+ * buffer by high-bit truncation with the high byte ignored. The height is the
+ * loaded row's crop height (192 NTSC, 228 PAL). */
+void twx_libretro_rgb565_convert(const uint32_t *src, uint16_t *dst,
+    unsigned height);
 
 /* Reset the adapter video state. A full reset (init/unload/deinit) also clears
  * the last published frame so a reload cannot resubmit the previous content's
@@ -78,6 +82,10 @@ void twx_libretro_video_submit(void);
  * video state is static to video.c, so libretro.c selects through this
  * accessor instead of reaching into it. */
 void twx_libretro_video_select_palette(twx_palette_id id);
+
+/* Select the loaded region's presentation row. It resets assembly and blanks
+ * the planes for the selected crop, so a PAL machine assembles 160x228. */
+void twx_libretro_video_select_region(twx_presentation_region region);
 
 /* Enter the stopped state and emit exactly one bounded path-free diagnostic. */
 void twx_libretro_video_stop(int reason);

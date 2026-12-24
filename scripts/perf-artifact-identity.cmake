@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.21)
 # same production archive while a real core/header change refuses stale work.
 function(twx_perf_production_identity COMPILER OUTPUT)
   set(IDENTITY "")
-  foreach(SOURCE src/twx_api.c src/cartridge_4k.c src/machine.c src/cpu6507.c src/bus.c src/tia.c src/riot.c)
+  foreach(SOURCE src/twx_api.c src/cartridge_4k.c src/machine.c src/cpu6507.c src/bus.c src/tia.c src/riot.c src/profile.c)
     execute_process(COMMAND "${COMPILER}" -E -P -std=c17 -DNDEBUG -fPIC
       "-I${TWX_PROJECT_ROOT}/include" "-I${TWX_PROJECT_ROOT}/src" "${TWX_PROJECT_ROOT}/${SOURCE}"
       RESULT_VARIABLE RESULT OUTPUT_VARIABLE TEXT ERROR_VARIABLE ERROR TIMEOUT 90)

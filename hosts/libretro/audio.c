@@ -33,19 +33,59 @@ typedef struct twx_libretro_audio_state {
 
 static twx_libretro_audio_state g_audio;
 
-/* The presentation's own no-sync refusal fires at 228 * 320 = 72,960 color
- * clocks. At the core output stage's 528,000 units per color clock and
- * 39,375,000 units per output sample that is 978 samples, strictly below the
- * accumulator capacity, so the worst bounded no-publish span always fits. */
-_Static_assert((228u * 320u) * UINT64_C(528000) / UINT64_C(39375000) <
-                   TWX_LIBRETRO_AUDIO_CAPACITY,
-               "the no-sync bound must fit the audio accumulator");
+/* The per-profile stop-silence count selected at load. It defaults to the NTSC
+ * 801 and becomes the PAL 808 when the loaded region is PAL. */
+static unsigned stop_silence_frames = TWX_LIBRETRO_STOP_SILENCE_FRAMES;
+
+/* Ceiling division: the per-frame sample bound used only for static asserts.
+ * The emitted count is a floor, but a bound must round up so it can never be
+ * exceeded. */
+#define TWX_LIBRETRO_CEIL_DIV(units, step, denom)                             \
+    ((((uint64_t)(units) * (uint64_t)(step)) + (uint64_t)(denom) - 1u) /       \
+     (uint64_t)(denom))
+
+/* Named no-sync ceiling oracles per domain. These mirror the core's own
+ * per-domain bounds (src/audio_output.c) and pin the profile-derived pair to
+ * the value this adapter's capacity was sized for. */
+#define TWX_LIBRETRO_NTSC_NO_SYNC_CEILING 979u
+#define TWX_LIBRETRO_PAL_NO_SYNC_CEILING 1087u
+#define TWX_LIBRETRO_PAL_NOMINAL_FRAME_SAMPLES 808u
+
+/* The presentation's own no-sync refusal bounds a non-publishing span per
+ * domain. NTSC fires at 228 * 320 = 72,960 color clocks; at 528,000 units per
+ * color clock and 39,375,000 units per output sample that is ceil() = 979.
+ * PAL fires at 228 * 352 = 80,256 color clocks; at the public PAL pair
+ * 528000/39015834 that is ceil() = 1,087. Both are strictly below the raised
+ * capacity, so the worst bounded no-publish span always fits. */
+_Static_assert(TWX_LIBRETRO_CEIL_DIV(228u * 320u, 528000u, 39375000u) ==
+                       TWX_LIBRETRO_NTSC_NO_SYNC_CEILING &&
+                   TWX_LIBRETRO_NTSC_NO_SYNC_CEILING <
+                       TWX_LIBRETRO_AUDIO_CAPACITY,
+               "the NTSC no-sync bound (979) must fit the audio accumulator");
+_Static_assert(TWX_LIBRETRO_CEIL_DIV(228u * 352u, TWX_AUDIO_RESAMPLE_STEP_PAL,
+                                     TWX_AUDIO_RESAMPLE_DENOMINATOR_PAL) ==
+                       TWX_LIBRETRO_PAL_NO_SYNC_CEILING &&
+                   TWX_LIBRETRO_PAL_NO_SYNC_CEILING <
+                       TWX_LIBRETRO_AUDIO_CAPACITY,
+               "the PAL no-sync bound (1087) must fit the audio accumulator");
 
 /* The stop silence is memset into the interleaved scratch, which holds
  * TWX_LIBRETRO_AUDIO_CAPACITY stereo frames. Pin the bound so a future change
  * to the silence length cannot silently overflow the static buffer. */
 _Static_assert(TWX_LIBRETRO_STOP_SILENCE_FRAMES <= TWX_LIBRETRO_AUDIO_CAPACITY,
                "the stop silence must fit the interleaved buffer");
+_Static_assert(TWX_LIBRETRO_STOP_SILENCE_FRAMES_PAL <= TWX_LIBRETRO_AUDIO_CAPACITY,
+               "the PAL stop silence must fit the interleaved buffer");
+
+/* Phase 60 selects the stop silence from the loaded region. PAL's floor at
+ * 228 * 262 = 59,736 color clocks is 808 samples (distinct from the 809
+ * ceiling bound owned by the core). Both profile counts fit the same scratch. */
+_Static_assert((uint64_t)(228u * 262u) * TWX_AUDIO_RESAMPLE_STEP_PAL /
+                       TWX_AUDIO_RESAMPLE_DENOMINATOR_PAL ==
+                       TWX_LIBRETRO_STOP_SILENCE_FRAMES_PAL &&
+                   TWX_LIBRETRO_STOP_SILENCE_FRAMES_PAL <=
+                       TWX_LIBRETRO_AUDIO_CAPACITY,
+               "the PAL stop-silence count (808) must fit the accumulator");
 
 bool twx_libretro_audio_accumulate(const int16_t *pcm, size_t count)
 {
@@ -80,6 +120,13 @@ void twx_libretro_audio_submit_frame(void)
     g_audio.count = 0;
 }
 
+void twx_libretro_audio_select_region(twx_presentation_region region)
+{
+    stop_silence_frames = (region == TWX_PRESENTATION_PAL)
+        ? TWX_LIBRETRO_STOP_SILENCE_FRAMES_PAL
+        : TWX_LIBRETRO_STOP_SILENCE_FRAMES;
+}
+
 void twx_libretro_audio_submit_stop_silence(void)
 {
     if (g_audio.stop_silence_submitted)
@@ -89,9 +136,9 @@ void twx_libretro_audio_submit_stop_silence(void)
     if (!g_instance.audio_batch_cb)
         return;
     memset(g_audio.interleaved, 0,
-        TWX_LIBRETRO_STOP_SILENCE_FRAMES * 2u * sizeof(int16_t));
+        stop_silence_frames * 2u * sizeof(int16_t));
     (void)g_instance.audio_batch_cb(g_audio.interleaved,
-        TWX_LIBRETRO_STOP_SILENCE_FRAMES);
+        stop_silence_frames);
 }
 
 void twx_libretro_audio_reset(bool full)

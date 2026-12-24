@@ -412,7 +412,7 @@ static int lane_close(twx_runahead_lane *lane)
 static uint64_t reference_video_hash(const twx_runahead_reference *ref)
 {
     return fnv1a64(ref->presentation.pixels,
-        sizeof ref->presentation.pixels);
+        sizeof twx_harness_rec.video_argb);
 }
 
 /* The wrong state model must change the published frame and the post-call
@@ -519,7 +519,7 @@ static int run_depth(const char *path, unsigned depth, bool announce)
         twx_harness_require(
             pass1.video_hash ==
                 fnv1a64(ref.presentation.pixels,
-                    sizeof ref.presentation.pixels),
+                    sizeof twx_harness_rec.video_argb),
             "the run-ahead frame differs from the uninterrupted reference");
         compare_audio(&pass1, &ref);
         twx_harness_require(

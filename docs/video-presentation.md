@@ -46,6 +46,7 @@ Each line names the code, its hue and luminance, and the derived six-digit
 RGB. The doc/data gate requires this block to match the independent expected
 header exactly.
 
+<!-- palette-block: ntsc -->
 ```text
 code 000 hue 00 luma 0 rgb 000000
 code 001 hue 00 luma 1 rgb 202020
@@ -176,10 +177,194 @@ code 125 hue 15 luma 5 rgb b0c060
 code 126 hue 15 luma 6 rgb d0e080
 code 127 hue 15 luma 7 rgb f0ffa0
 ```
+<!-- /palette-block: ntsc -->
 
 The palette is deliberately non-injective: codes 16 and 24, 56 and 64, and
 88, 96 and 104 collide, so an RGB-only check cannot distinguish those codes.
 That is why the native-index plane is hashed before conversion.
+
+## Documented PAL 128-entry table
+
+The PAL palette is a second presentation table, not a core change: the machine
+still emits the raw seven-bit code, and only the presented RGB depends on the
+selected television standard. The PAL table is a project-authored model fit,
+never exact and never hardware-derived. Its derivation is integer-only Q16
+fixed point with no runtime trigonometry and no copied table:
+
+    Y       = 32 * luma
+    S       = 32 for chromatic hues, 0 for the grey hues {0, 1, 14, 15}
+    angle(k)= 195 - 15k (even k), 150 + 15k (odd k)
+    U       = q(S * cos angle), V = q(S * sin angle)
+    R       = Y + q(74711 * V)
+    G       = Y - (q(25867 * U) + q(38063 * V))
+    B       = Y + q(133235 * U)
+    q(a)    = floor((a + 2^15) / 2^16)
+
+for code `hue * 8 + luma`, each channel clamped to 0..255. The four Q16
+coefficients come from BT.470's exact decimal rationals (1140/1000, 3947/10000,
+5808/10000, 2033/1000), not from approximate literals; the twelve unit vectors
+come from an integer square root and exact 30-degree rotations. The measured
+structure is 104 distinct values: the only collisions are the four grey hues
+{0, 1, 14, 15} at each luma (8 groups of 4 codes), and the physical hue order
+at luma 4 is the interleaved 12, 10, 8, 6, 4, 2, 3, 5, 7, 9, 11, 13. The count
+is a measured property of these constants, not a structural law, so the
+generator pins the count and the collision groups rather than asserting 104 as
+a theorem.
+
+PAL phase alternation is an encoder property absorbed into the palette: there
+is no per-line machine state and no snapshot field for it. Colour loss is a
+documented limit and is not modelled. Calibration uses exactly the seven colour
+names sourced in the admitted fixture (green, red, white, yellow, cyan, grey,
+violet) under dominance predicates, not RGB equality; only violet (code 100) is
+explicitly hardware-confirmed there, so the honest limit is "seven sourced, one
+explicitly hardware-confirmed". A sourced name that failed would be recorded as
+a palette limit rather than retuning the table.
+
+<!-- palette-block: pal -->
+```text
+code 000 hue 00 luma 0 rgb 000000
+code 001 hue 00 luma 1 rgb 202020
+code 002 hue 00 luma 2 rgb 404040
+code 003 hue 00 luma 3 rgb 606060
+code 004 hue 00 luma 4 rgb 808080
+code 005 hue 00 luma 5 rgb a0a0a0
+code 006 hue 00 luma 6 rgb c0c0c0
+code 007 hue 00 luma 7 rgb e0e0e0
+code 008 hue 01 luma 0 rgb 000000
+code 009 hue 01 luma 1 rgb 202020
+code 010 hue 01 luma 2 rgb 404040
+code 011 hue 01 luma 3 rgb 606060
+code 012 hue 01 luma 4 rgb 808080
+code 013 hue 01 luma 5 rgb a0a0a0
+code 014 hue 01 luma 6 rgb c0c0c0
+code 015 hue 01 luma 7 rgb e0e0e0
+code 016 hue 02 luma 0 rgb 090700
+code 017 hue 02 luma 1 rgb 292700
+code 018 hue 02 luma 2 rgb 494701
+code 019 hue 02 luma 3 rgb 696721
+code 020 hue 02 luma 4 rgb 898741
+code 021 hue 02 luma 5 rgb a9a761
+code 022 hue 02 luma 6 rgb c9c781
+code 023 hue 02 luma 7 rgb e9e7a1
+code 024 hue 03 luma 0 rgb 001100
+code 025 hue 03 luma 1 rgb 173100
+code 026 hue 03 luma 2 rgb 375101
+code 027 hue 03 luma 3 rgb 577121
+code 028 hue 03 luma 4 rgb 779141
+code 029 hue 03 luma 5 rgb 97b161
+code 030 hue 03 luma 6 rgb b7d181
+code 031 hue 03 luma 7 rgb d7f1a1
+code 032 hue 04 luma 0 rgb 1a0000
+code 033 hue 04 luma 1 rgb 3a1c00
+code 034 hue 04 luma 2 rgb 5a3c11
+code 035 hue 04 luma 3 rgb 7a5c31
+code 036 hue 04 luma 4 rgb 9a7c51
+code 037 hue 04 luma 5 rgb ba9c71
+code 038 hue 04 luma 6 rgb dabc91
+code 039 hue 04 luma 7 rgb fadcb1
+code 040 hue 05 luma 0 rgb 001600
+code 041 hue 05 luma 1 rgb 063600
+code 042 hue 05 luma 2 rgb 265611
+code 043 hue 05 luma 3 rgb 467631
+code 044 hue 05 luma 4 rgb 669651
+code 045 hue 05 luma 5 rgb 86b671
+code 046 hue 05 luma 6 rgb a6d691
+code 047 hue 05 luma 7 rgb c6f6b1
+code 048 hue 06 luma 0 rgb 230000
+code 049 hue 06 luma 1 rgb 431110
+code 050 hue 06 luma 2 rgb 633130
+code 051 hue 06 luma 3 rgb 835150
+code 052 hue 06 luma 4 rgb a37170
+code 053 hue 06 luma 5 rgb c39190
+code 054 hue 06 luma 6 rgb e3b1b0
+code 055 hue 06 luma 7 rgb ffd1d0
+code 056 hue 07 luma 0 rgb 001500
+code 057 hue 07 luma 1 rgb 003510
+code 058 hue 07 luma 2 rgb 1d5530
+code 059 hue 07 luma 3 rgb 3d7550
+code 060 hue 07 luma 4 rgb 5d9570
+code 061 hue 07 luma 5 rgb 7db590
+code 062 hue 07 luma 6 rgb 9dd5b0
+code 063 hue 07 luma 7 rgb bdf5d0
+code 064 hue 08 luma 0 rgb 230010
+code 065 hue 08 luma 1 rgb 430b30
+code 066 hue 08 luma 2 rgb 632b50
+code 067 hue 08 luma 3 rgb 834b70
+code 068 hue 08 luma 4 rgb a36b90
+code 069 hue 08 luma 5 rgb c38bb0
+code 070 hue 08 luma 6 rgb e3abd0
+code 071 hue 08 luma 7 rgb ffcbf0
+code 072 hue 09 luma 0 rgb 000f10
+code 073 hue 09 luma 1 rgb 002f30
+code 074 hue 09 luma 2 rgb 1d4f50
+code 075 hue 09 luma 3 rgb 3d6f70
+code 076 hue 09 luma 4 rgb 5d8f90
+code 077 hue 09 luma 5 rgb 7dafb0
+code 078 hue 09 luma 6 rgb 9dcfd0
+code 079 hue 09 luma 7 rgb bdeff0
+code 080 hue 10 luma 0 rgb 1a002f
+code 081 hue 10 luma 1 rgb 3a0a4f
+code 082 hue 10 luma 2 rgb 5a2a6f
+code 083 hue 10 luma 3 rgb 7a4a8f
+code 084 hue 10 luma 4 rgb 9a6aaf
+code 085 hue 10 luma 5 rgb ba8acf
+code 086 hue 10 luma 6 rgb daaaef
+code 087 hue 10 luma 7 rgb facaff
+code 088 hue 11 luma 0 rgb 00042f
+code 089 hue 11 luma 1 rgb 06244f
+code 090 hue 11 luma 2 rgb 26446f
+code 091 hue 11 luma 3 rgb 46648f
+code 092 hue 11 luma 4 rgb 6684af
+code 093 hue 11 luma 5 rgb 86a4cf
+code 094 hue 11 luma 6 rgb a6c4ef
+code 095 hue 11 luma 7 rgb c6e4ff
+code 096 hue 12 luma 0 rgb 09003f
+code 097 hue 12 luma 1 rgb 290f5f
+code 098 hue 12 luma 2 rgb 492f7f
+code 099 hue 12 luma 3 rgb 694f9f
+code 100 hue 12 luma 4 rgb 896fbf
+code 101 hue 12 luma 5 rgb a98fdf
+code 102 hue 12 luma 6 rgb c9afff
+code 103 hue 12 luma 7 rgb e9cfff
+code 104 hue 13 luma 0 rgb 00003f
+code 105 hue 13 luma 1 rgb 17195f
+code 106 hue 13 luma 2 rgb 37397f
+code 107 hue 13 luma 3 rgb 57599f
+code 108 hue 13 luma 4 rgb 7779bf
+code 109 hue 13 luma 5 rgb 9799df
+code 110 hue 13 luma 6 rgb b7b9ff
+code 111 hue 13 luma 7 rgb d7d9ff
+code 112 hue 14 luma 0 rgb 000000
+code 113 hue 14 luma 1 rgb 202020
+code 114 hue 14 luma 2 rgb 404040
+code 115 hue 14 luma 3 rgb 606060
+code 116 hue 14 luma 4 rgb 808080
+code 117 hue 14 luma 5 rgb a0a0a0
+code 118 hue 14 luma 6 rgb c0c0c0
+code 119 hue 14 luma 7 rgb e0e0e0
+code 120 hue 15 luma 0 rgb 000000
+code 121 hue 15 luma 1 rgb 202020
+code 122 hue 15 luma 2 rgb 404040
+code 123 hue 15 luma 3 rgb 606060
+code 124 hue 15 luma 4 rgb 808080
+code 125 hue 15 luma 5 rgb a0a0a0
+code 126 hue 15 luma 6 rgb c0c0c0
+code 127 hue 15 luma 7 rgb e0e0e0
+```
+<!-- /palette-block: pal -->
+
+## PAL colour scope
+
+PAL phase alternation is an encoder property absorbed into the palette: the
+machine carries no per-line machine state and no snapshot field for alternation.
+PAL colour loss is a documented limit and is not modelled; the edge-based VSYNC
+boundary rule is a later phase, so a one- or two-line VSYNC does not complete a
+frame here. The palette is a palette model fit calibrated
+against seven sourced colour names, of which exactly one explicitly hardware-confirmed
+name is violet at code 100 and every other name is sourced by dominance. The
+four grey hues 0, 1, 14 and 15 collapse at each luma, and the derivation is the
+Q16 integer model, not a copied table. A failed sourced name records a palette
+limit rather than adjusting the table.
 
 ## Timing rationals
 
@@ -207,10 +392,16 @@ distinct from machine timing.
 ## Limits
 
 The presented RGB is a deterministic project-authored conversion. It is not a measured composite or CRT color. The palette is not a claim about analog
-signal levels, phosphor response or a specific console revision. Only the NTSC
-television standard is offered. No PAL profile exists and no SECAM profile
-exists; no host or adapter advertises a PAL or SECAM region, so this is a
-documented non-goal rather than a compatibility claim. Reopen a PAL or SECAM
-profile only when all four conditions exist: a permitted PAL workload; a
-reviewed primary-source timing, color and palette derivation; an audio-resampler and snapshot-format decision; and a project-authored PAL diagnostic.
-No PAL profile is advertised by any host or adapter.
+signal levels, phosphor response or a specific console revision.
+
+The PAL profile is offered: every host exposes the region surface `ntsc` and
+`pal`, and `docs/pal-profile.md` is the single figure authority for the figures,
+evidence classes and derivation. This page cites it and does not restate the
+PAL frame rational. SECAM remains a documented limit and is never a selector
+value on any host surface. The named PAL limits are colour loss, the palette
+model fit, the CO11903/CO12296 PAL TIA revision ambiguity and the 352-line
+no-sync refusal policy; each is recorded in the figure authority.
+
+Reopen a SECAM profile only when all four conditions exist: a permitted PAL workload;
+a reviewed primary-source timing, color and palette derivation; an
+audio-resampler and snapshot-format decision; and a project-authored PAL diagnostic.

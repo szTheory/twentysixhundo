@@ -55,6 +55,39 @@ static twx_status advance_quiet(twx_machine *machine, uint64_t clocks)
     return twx_machine_advance(machine, &input, clocks, &output, &result);
 }
 
+/* Emitted (floor) sample count for one quiet advance at the given profile. The
+ * floor is what push() actually emits (phase += step; emit when phase >=
+ * denominator); the per-frame ceiling bounds live in src/audio_output.c and are
+ * a different quantity. SIZE_MAX signals a setup failure.
+ *
+ * The image jumps to itself so a full-frame advance never runs off the 4 KiB
+ * ROM into unmapped space and faults; a NOP sled would wrap after 4,096
+ * instructions (24,576 color clocks), short of a 59,736-clock frame. */
+static size_t emit_count(twx_profile_id profile, uint64_t clocks)
+{
+    uint8_t image[TWX_AUDIO_TEST_IMAGE_SIZE];
+    twx_machine *machine = NULL;
+    size_t count;
+
+    memset(image, 0xEA, TWX_AUDIO_TEST_IMAGE_SIZE);
+    /* JMP $F000 at the reset vector target; a self-loop keeps the guest alive. */
+    image[0x000u] = 0x4Cu;
+    image[0x001u] = 0x00u;
+    image[0x002u] = 0xF0u;
+    image[0xFFCu] = 0x00u;
+    image[0xFFDu] = 0xF0u;
+    if (twx_machine_create(profile, &machine) != TWX_OK ||
+        twx_machine_load_cartridge(machine, TWX_CART_UNBANKED_4K, image,
+                                   sizeof(image)) != TWX_OK ||
+        advance_quiet(machine, clocks) != TWX_OK) {
+        twx_machine_destroy(machine);
+        return SIZE_MAX;
+    }
+    count = machine->audio_pcm_count;
+    twx_machine_destroy(machine);
+    return count;
+}
+
 static int accessor_before_advance(twx_machine *machine)
 {
     int16_t buffer[TWX_AUDIO_PCM_CAPACITY];
@@ -223,6 +256,24 @@ static int run_resampler(void)
             twx_machine_destroy(short_machine);
         }
 
+        /* Per-profile proof at one 262-line frame (262 x 228 = 59,736 clocks):
+         * the emitted floor is PAL 808 and NTSC 801. The PAL pair is exactly
+         * 48 kHz, while NTSC's denominator is not eleven times its clock. The
+         * NTSC count matches the frozen audio-probe floor. */
+        {
+            const size_t pal_count =
+                emit_count(TWX_PROFILE_PAL_COLOR, 59736u);
+            const size_t ntsc_count =
+                emit_count(TWX_PROFILE_NTSC_COLOR, 59736u);
+
+            if (pal_count != 808u || ntsc_count != 801u) {
+                (void)printf("# pal=%zu ntsc=%zu\n", pal_count, ntsc_count);
+                return fail("resampler",
+                            "the 262-line floor counts were not PAL 808 / "
+                            "NTSC 801");
+            }
+        }
+
         (void)printf("AUDIO_OUTPUT_RESAMPLER_PASS: samples=%zu phase=%u\n",
                      final_samples, final_phase);
     }
@@ -270,7 +321,7 @@ static int run_coefficients(void)
         int32_t row[TWX_AUDIO_RESAMPLE_TAPS];
         int64_t sum = 0;
 
-        twx_audio_output_row(phases[k], row);
+        twx_audio_output_row(phases[k], TWX_AUDIO_RESAMPLE_DENOMINATOR, row);
         for (j = 0u; j < TWX_AUDIO_RESAMPLE_TAPS; ++j) {
             sum += row[j];
         }

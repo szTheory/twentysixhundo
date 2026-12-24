@@ -30,11 +30,97 @@
 _Static_assert(TWX_AUDIO_Q23 == (INT64_C(1) << 23),
                "the ring identity divides by Q23 with a 23-bit shift");
 
-_Static_assert(
-    ((TWX_MAX_ADVANCE_COLOR_CLOCKS * (uint64_t)TWX_AUDIO_RESAMPLE_STEP +
-      (TWX_AUDIO_RESAMPLE_DENOMINATOR - 1u)) /
-     TWX_AUDIO_RESAMPLE_DENOMINATOR) <= TWX_AUDIO_PCM_CAPACITY,
-    "the maximum advance must fit the per-call PCM scratch");
+/* PAL audio is exactly 48 kHz, proven by integer multiplication rather than a
+ * decimal or floating-point check: 528000 * 3546894 == 39015834 * 48000. */
+_Static_assert(TWX_AUDIO_RESAMPLE_STEP_PAL * UINT64_C(3546894) ==
+                   (uint64_t)TWX_AUDIO_RESAMPLE_DENOMINATOR_PAL * 48000u,
+               "PAL audio must be exactly 48 kHz by integer identity");
+
+/* Per-domain sample-count arithmetic. Two distinct quantities live here:
+ *   - the FLOOR is what push() emits (phase += step; emit and subtract denom
+ *     when phase >= denom). The resampler lane asserts those counts: PAL 808
+ *     and NTSC 801 at 59,736 clocks.
+ *   - the CEILING is ceil(units * step / denom), used only for bounds below.
+ * Do not force the two to agree; they differ by design. */
+#define TWX_AUDIO_CEIL_DIV(units, step, denom)                                 \
+    (((uint64_t)(units) * (uint64_t)(step) + (uint64_t)(denom) - 1u) /          \
+     (uint64_t)(denom))
+
+/* Named oracles. The PAL 963 (312-line) and 887 (65,536-clock) values reuse the
+ * arithmetic already frozen in tests/fixtures/pal_diagnostic/
+ * pal_diagnostic_expectations.h; that header is hash-pinned and is not edited. */
+enum {
+    TWX_AUDIO_NTSC_CALL_SCRATCH_CEILING = 879,
+    TWX_AUDIO_PAL_CALL_SCRATCH_CEILING = 887,
+    TWX_AUDIO_NTSC_FRAME_262_CEILING = 802,
+    TWX_AUDIO_NTSC_FRAME_352_CEILING = 1077,
+    TWX_AUDIO_PAL_FRAME_262_CEILING = 809,
+    TWX_AUDIO_PAL_FRAME_284_CEILING = 877,
+    TWX_AUDIO_PAL_FRAME_312_CEILING = 963,
+    TWX_AUDIO_PAL_FRAME_336_CEILING = 1037,
+    TWX_AUDIO_PAL_FRAME_342_CEILING = 1056,
+    TWX_AUDIO_PAL_FRAME_352_CEILING = 1087
+};
+
+/* (a) The sole capacity bound: the 65,536-clock per-call scratch ceiling must
+ * fit the PCM scratch on both domains (NTSC 879, PAL 887). */
+_Static_assert(TWX_AUDIO_CEIL_DIV(TWX_MAX_ADVANCE_COLOR_CLOCKS,
+                                  TWX_AUDIO_RESAMPLE_STEP,
+                                  TWX_AUDIO_RESAMPLE_DENOMINATOR) ==
+                   TWX_AUDIO_NTSC_CALL_SCRATCH_CEILING,
+               "the NTSC 65536-clock scratch ceiling is 879 samples");
+_Static_assert(TWX_AUDIO_CEIL_DIV(TWX_MAX_ADVANCE_COLOR_CLOCKS,
+                                  TWX_AUDIO_RESAMPLE_STEP_PAL,
+                                  TWX_AUDIO_RESAMPLE_DENOMINATOR_PAL) ==
+                   TWX_AUDIO_PAL_CALL_SCRATCH_CEILING,
+               "the PAL 65536-clock scratch ceiling is 887 samples");
+_Static_assert(TWX_AUDIO_NTSC_CALL_SCRATCH_CEILING <= TWX_AUDIO_PCM_CAPACITY &&
+                   TWX_AUDIO_PAL_CALL_SCRATCH_CEILING <= TWX_AUDIO_PCM_CAPACITY,
+               "the maximum advance must fit the per-call PCM scratch");
+
+/* (b) Per-frame ceiling-equality consistency asserts. These exceed 1,024, so
+ * they are deliberately NOT capacity bounds; the larger accumulator capacity
+ * belongs to the snapshot/continuation plan, not this file. */
+_Static_assert(TWX_AUDIO_CEIL_DIV(262u * TWX_COLOR_CLOCKS_PER_LINE,
+                                  TWX_AUDIO_RESAMPLE_STEP,
+                                  TWX_AUDIO_RESAMPLE_DENOMINATOR) ==
+                   TWX_AUDIO_NTSC_FRAME_262_CEILING,
+               "the NTSC 262-line ceiling is 802 samples");
+_Static_assert(TWX_AUDIO_CEIL_DIV(352u * TWX_COLOR_CLOCKS_PER_LINE,
+                                  TWX_AUDIO_RESAMPLE_STEP,
+                                  TWX_AUDIO_RESAMPLE_DENOMINATOR) ==
+                   TWX_AUDIO_NTSC_FRAME_352_CEILING,
+               "the NTSC 352-line ceiling is 1077 samples");
+_Static_assert(TWX_AUDIO_CEIL_DIV(262u * TWX_COLOR_CLOCKS_PER_LINE,
+                                  TWX_AUDIO_RESAMPLE_STEP_PAL,
+                                  TWX_AUDIO_RESAMPLE_DENOMINATOR_PAL) ==
+                   TWX_AUDIO_PAL_FRAME_262_CEILING,
+               "the PAL 262-line ceiling is 809 samples");
+_Static_assert(TWX_AUDIO_CEIL_DIV(284u * TWX_COLOR_CLOCKS_PER_LINE,
+                                  TWX_AUDIO_RESAMPLE_STEP_PAL,
+                                  TWX_AUDIO_RESAMPLE_DENOMINATOR_PAL) ==
+                   TWX_AUDIO_PAL_FRAME_284_CEILING,
+               "the PAL 284-line ceiling is 877 samples");
+_Static_assert(TWX_AUDIO_CEIL_DIV(312u * TWX_COLOR_CLOCKS_PER_LINE,
+                                  TWX_AUDIO_RESAMPLE_STEP_PAL,
+                                  TWX_AUDIO_RESAMPLE_DENOMINATOR_PAL) ==
+                   TWX_AUDIO_PAL_FRAME_312_CEILING,
+               "the PAL 312-line ceiling is 963 samples");
+_Static_assert(TWX_AUDIO_CEIL_DIV(336u * TWX_COLOR_CLOCKS_PER_LINE,
+                                  TWX_AUDIO_RESAMPLE_STEP_PAL,
+                                  TWX_AUDIO_RESAMPLE_DENOMINATOR_PAL) ==
+                   TWX_AUDIO_PAL_FRAME_336_CEILING,
+               "the PAL 336-line ceiling is 1037 samples");
+_Static_assert(TWX_AUDIO_CEIL_DIV(342u * TWX_COLOR_CLOCKS_PER_LINE,
+                                  TWX_AUDIO_RESAMPLE_STEP_PAL,
+                                  TWX_AUDIO_RESAMPLE_DENOMINATOR_PAL) ==
+                   TWX_AUDIO_PAL_FRAME_342_CEILING,
+               "the PAL 342-line ceiling is 1056 samples");
+_Static_assert(TWX_AUDIO_CEIL_DIV(352u * TWX_COLOR_CLOCKS_PER_LINE,
+                                  TWX_AUDIO_RESAMPLE_STEP_PAL,
+                                  TWX_AUDIO_RESAMPLE_DENOMINATOR_PAL) ==
+                   TWX_AUDIO_PAL_FRAME_352_CEILING,
+               "the PAL 352-line ceiling is 1087 samples");
 
 static const int32_t twx_audio_kernel[TWX_AUDIO_RESAMPLE_PHASES]
                                      [TWX_AUDIO_RESAMPLE_TAPS] = {
@@ -140,15 +226,16 @@ static int64_t twx_floor_div_pow2(int64_t value, unsigned shift)
 }
 
 void twx_audio_output_row(uint32_t phase,
+                          uint32_t denominator,
                           int32_t out[TWX_AUDIO_RESAMPLE_TAPS])
 {
-    const uint64_t denominator = TWX_AUDIO_RESAMPLE_DENOMINATOR;
-
-    /* Documented precondition: phase < TWX_AUDIO_RESAMPLE_DENOMINATOR. The
-     * persistent phase is validated on decode and maintained by push(), but
-     * this is a test seam, so fail closed rather than index past the 64-row
-     * table: an all-zero row contributes nothing to the ring. */
-    if ((uint64_t)phase >= denominator) {
+    /* Documented precondition: phase < denominator. The persistent phase is
+     * validated on decode and maintained by push(), but this is a test seam,
+     * so fail closed rather than index past the 64-row table: an all-zero row
+     * contributes nothing to the ring. The denominator is the machine's
+     * per-profile value, so it drives the row index and the interpolation
+     * fraction, not just the emit threshold. */
+    if ((uint64_t)phase >= (uint64_t)denominator) {
         memset(out, 0, TWX_AUDIO_RESAMPLE_TAPS * sizeof(out[0]));
         return;
     }
@@ -210,14 +297,15 @@ void twx_audio_output_push(twx_machine *machine, uint32_t level)
     if (current != previous_current) {
         const int64_t delta = current - previous_current;
 
-        twx_audio_output_row(state->resample_phase, row);
+        twx_audio_output_row(state->resample_phase, machine->audio_denominator,
+                             row);
         for (j = 0u; j < TWX_AUDIO_RESAMPLE_TAPS; ++j) {
             state->filter_history[j] += delta * (int64_t)row[j];
         }
     }
 
-    state->resample_phase += TWX_AUDIO_RESAMPLE_STEP;
-    if (state->resample_phase >= TWX_AUDIO_RESAMPLE_DENOMINATOR) {
+    state->resample_phase += machine->audio_step;
+    if (state->resample_phase >= machine->audio_denominator) {
         int64_t integrator;
         int64_t x;
         int64_t y;
@@ -225,7 +313,7 @@ void twx_audio_output_push(twx_machine *machine, uint32_t level)
         int64_t pcm;
         int16_t sample;
 
-        state->resample_phase -= TWX_AUDIO_RESAMPLE_DENOMINATOR;
+        state->resample_phase -= machine->audio_denominator;
 
         integrator = state->dc_previous_input / 128 + state->filter_history[0];
         for (j = 0u; j + 1u < TWX_AUDIO_RESAMPLE_TAPS; ++j) {

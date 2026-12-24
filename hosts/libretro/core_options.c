@@ -5,12 +5,27 @@
  * returns whether categories are enabled, not whether registration succeeded,
  * so it must never choose a fallback. The five mapper value strings agree
  * exactly with the table in mapper.c, and unbanked-4k is first for the v0
- * default. twx_palette is presentation-only and offers exactly one value,
- * ntsc: no PAL profile exists. */
+ * default. twx_palette is presentation-only: region follows the loaded
+ * television region, and an explicit ntsc or pal selects that table. It never
+ * expresses a region. */
 
 #include "instance.h"
 
 static struct retro_core_option_v2_definition twx_option_definitions_v2[] = {
+    {
+        "twx_region",
+        "Region",
+        NULL,
+        "Selects the television region. A change takes effect on the next content load.",
+        NULL,
+        NULL,
+        {
+            {"ntsc", NULL},
+            {"pal", NULL},
+            {NULL, NULL}
+        },
+        "ntsc"
+    },
     {
         "twx_mapper",
         "Cartridge Mapper",
@@ -32,20 +47,33 @@ static struct retro_core_option_v2_definition twx_option_definitions_v2[] = {
         "twx_palette",
         "Palette",
         NULL,
-        "Selects the presentation palette. Only the NTSC profile exists; a change affects presented colors only.",
+        "Selects the presentation palette. region follows the loaded television region; a change affects presented colors only.",
         NULL,
         NULL,
         {
+            {"region", NULL},
             {"ntsc", NULL},
+            {"pal", NULL},
             {NULL, NULL}
         },
-        "ntsc"
+        "region"
     },
     {0}
 };
 
 static struct retro_core_option_definition twx_option_definitions_v1[] = {
     {
+        "twx_region",
+        "Region",
+        "Selects the television region. A change takes effect on the next content load.",
+        {
+            {"ntsc", NULL},
+            {"pal", NULL},
+            {NULL, NULL}
+        },
+        "ntsc"
+    },
+    {
         "twx_mapper",
         "Cartridge Mapper",
         "Selects the cartridge board. A change takes effect on the next content load.",
@@ -62,24 +90,30 @@ static struct retro_core_option_definition twx_option_definitions_v1[] = {
     {
         "twx_palette",
         "Palette",
-        "Selects the presentation palette. Only the NTSC profile exists; a change affects presented colors only.",
+        "Selects the presentation palette. region follows the loaded television region; a change affects presented colors only.",
         {
+            {"region", NULL},
             {"ntsc", NULL},
+            {"pal", NULL},
             {NULL, NULL}
         },
-        "ntsc"
+        "region"
     },
     {0}
 };
 
 static struct retro_variable twx_option_variables_v0[] = {
     {
+        "twx_region",
+        "Region; ntsc|pal"
+    },
+    {
         "twx_mapper",
         "Cartridge Mapper; unbanked-4k|unbanked-2k|f8-8k|f6-16k|f4-32k"
     },
     {
         "twx_palette",
-        "Palette; ntsc"
+        "Palette; region|ntsc|pal"
     },
     {NULL, NULL}
 };

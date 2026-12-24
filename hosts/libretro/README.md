@@ -26,6 +26,23 @@ shared object exporting exactly the 25 libretro API v1 symbols. The default
 Darwin canonical check does not build it. The vendored `libretro.h` is pinned by
 commit and SHA-256, and configure fails with `LIBRETRO_HEADER_DIGEST` on drift.
 
+## `twx_region` core option
+
+The television region is explicit and captured at load. `twx_region` has
+exactly two values, `ntsc` and `pal`, with `ntsc` as the default; there is no
+`auto` value. An absent or unrecognized value resolves to `ntsc` and is logged
+once.
+
+The region selects the machine profile and the presentation row at load. A PAL
+load runs the PAL profile, publishes 160x228 frames and reports the exact PAL
+fps rational 3546894/71136; an NTSC load runs the NTSC profile and publishes
+160x192 frames at 59.922743 fps. `retro_get_region` reports the loaded region.
+
+The region is captured at load. If the frontend reports a changed value after
+load, the core emits one bounded message saying the change takes effect on the
+next content load and keeps running. It never applies the change live and never
+restarts the machine or reloads content on its own.
+
 ## `twx_mapper` core option
 
 The cartridge board is always explicit. `twx_mapper` has exactly five values in
@@ -56,28 +73,47 @@ canonical mapper and both sizes and contains no filesystem path, for example
 `twentysixhundo: twx_mapper=f8-8k expects 8192 bytes; received 8191 bytes. Content not loaded.`
 The call returns false and leaves no partial machine.
 
+## `twx_palette` core option
+
+`twx_palette` is presentation-only. It has exactly three values, `region`,
+`ntsc` and `pal`, with `region` as the default. `region` follows the loaded
+television region's default table; an explicit `ntsc` or `pal` selects that
+table and, when it differs from the region's default, emits one bounded warning
+because it changes presented colors only. The selection never reaches machine
+state: it cannot change the region, the profile, the geometry or the audio.
+
+The palette is applied once at load. If the frontend reports a changed value
+after load, the core emits one bounded message saying the selection is applied
+at load and keeps running; the loaded presentation keeps its table until the
+next content load.
+
 ## Video
 
 Each `retro_run` advances the native machine in one-line 228-color-clock chunks,
-capped at 352 chunks per call, and stops at the first new complete frame or
-frame boundary. It submits at most one 160x192 frame per call from the presentation's
-stable published front; the in-progress assembly buffer is never submitted. The
-core declares 160x192 base and maximum geometry, a 4:3 aspect ratio, 59.922743
-fps and a 48000 Hz sample rate.
+capped at 353 chunks per call, and stops at the first new complete frame or
+frame boundary. It submits at most one frame per call from the presentation's
+stable published front: 160x192 on an NTSC load and 160x228 on a PAL load. The
+in-progress assembly buffer is never submitted. The core declares the loaded
+region's geometry: 160x192 base and maximum with a 4:3 aspect ratio and
+59.922743 fps on NTSC, or 160x228 with the exact PAL rational 3546894/71136 fps
+on PAL, and a 48000 Hz sample rate in both.
 
 The core requests `RETRO_PIXEL_FORMAT_XRGB8888` and publishes the stable front
 at pitch 640. If the frontend refuses XRGB8888 it requests
-`RETRO_PIXEL_FORMAT_RGB565` and publishes a converted 160x192 buffer at pitch
-320 by high-bit truncation (red from bits 23..19, green from 15..10, blue from
-7..3, high byte ignored). If both formats are refused the load is refused with a
-bounded path-free message before any machine exists. Audio samples are
-accumulated across the call and submitted as described in the audio section
-below.
+`RETRO_PIXEL_FORMAT_RGB565` and publishes a converted 160x192 (NTSC) or 160x228
+(PAL) buffer at pitch 320 by high-bit truncation (red from bits 23..19, green
+from 15..10, blue from 7..3, high byte ignored). If both formats are refused the
+load is refused with a bounded path-free message before any machine exists.
+Audio samples are accumulated across the call and submitted as described in the
+audio section below.
 
 The adapter and the presentation path contain no sleep, host-clock read or
 self-pacing call; the frontend owns timing. A guest that never asserts VSYNC is
-stopped by the presentation's own 72,960-color-clock no-sync refusal at chunk
-321, well before the 352-chunk cap, which remains the outer safety bound. The stop emits exactly one bounded, path-free diagnostic carrying the
+stopped by the presentation's own region-selected no-sync refusal: an NTSC load
+refuses at 72,960 color clocks (`TWX_NTSC_NO_SYNC_BOUND_CLOCKS`) on the 321st
+chunk, well before the 353-chunk cap, while a PAL load refuses at 80,256 color
+clocks (`TWX_PAL_NO_SYNC_BOUND_CLOCKS`) on the 353rd chunk, the outer cap
+itself (`hosts/libretro/video.h`, `hosts/sdl3/presentation.h`). The stop emits exactly one bounded, path-free diagnostic carrying the
 numeric `native_boundaries=` and `published_frames=` counters, and later
 `retro_run` calls return immediately while still polling input once. The
 `native_boundaries - published_frames <= 1` invariant is enforced after every
@@ -107,8 +143,9 @@ int16 stream once and scales it to its float32 device format with
 `libm` `NEEDED` entry (its only library entry is `libc.so.6`).
 
 A stop that publishes no frame submits exactly one all-zero batch of 801 frames
-and no later stopped call submits audio, so the frontend cannot underrun. A
-call that publishes and stops submits its real PCM batch and skips the silence.
+on NTSC or 808 on PAL (`TWX_LIBRETRO_STOP_SILENCE_FRAMES_PAL`) and no later
+stopped call submits audio, so the frontend cannot underrun. A call that
+publishes and stops submits its real PCM batch and skips the silence.
 The core's output-stage state is cleared by the machine reset that reset, unload
 and reload perform; the same lifecycle funnel clears the adapter accumulator
 (and a full reset also zeroes the interleaved scratch). The presentation holds
@@ -127,9 +164,12 @@ The audio lanes and their named controls are:
 | `libretro_audio_frame_state_reset` | Named control: a per-call filter reset is rejected. |
 | `libretro_audio_parity` | The real SDL3 host and the dlopened module produce sample-exact int16 PCM from the same authored frames; a mismatch names the first differing sample index and both values. |
 | `libretro_audio_parity_wrong_sample` | Named control: a one-sample perturbation is rejected with that same first-difference report. |
+| `libretro_audio_parity_pal` | The real SDL3 host and the directly driven adapter produce sample-exact PAL int16 PCM from the same authored frames; a mismatch names the first differing sample index and both values. |
+| `libretro_audio_parity_pal_wrong_sample` | Named control: a one-sample PAL perturbation is rejected with that same first-difference report. |
 | `libretro_audio_lifecycle` | Reset, unload and reload clear PCM state against fresh references; a stop submits exactly one 801-frame zero batch and nothing later. |
 | `libretro_audio_lifecycle_missing_stop_silence` | Named control: a stop with no silent batch is rejected. |
 | `libretro_audio_lifecycle_audio_after_stop` | Named control: a repeated silent batch after the stop is rejected. |
+| `libretro_audio_lifecycle_pal_stop_silence` | A PAL stop submits exactly one 808-frame all-zero batch and no audio on later stopped calls. |
 | `libretro_audio_lifecycle_null_callback` | A NULL batch callback is served with video and no crash. |
 
 The post-reset no-audio assertion — a `retro_run` after `retro_reset()` submits
@@ -179,11 +219,15 @@ controls end to end against a live reference.
 
 `retro_serialize_size` returns 0 with no content loaded and exactly 562 bytes
 after a load. `retro_serialize` and `retro_unserialize` delegate to the native
-format-6 snapshot (`twx_machine_save_snapshot` / `twx_machine_restore_snapshot`),
-so the payload is the frozen native wire, including the Phase 39 output-stage
-state and the format-6 bus latch; there is no libretro-specific header, version
-or audio blob. The adapter accepts every extent the native decoder accepts, so a
-format-1 through format-5 savestate restores and re-saves as format 6. A short
+snapshot (`twx_machine_save_snapshot` / `twx_machine_restore_snapshot`): an NTSC
+machine writes format 6 and a PAL machine writes format 7, both at the same
+562-byte extent, so the payload is the frozen native wire, including the Phase 39
+output-stage state and the format-6 bus latch; there is no libretro-specific
+header, version or audio blob. The version number and the profile byte select the
+timing domain together, and a version/profile disagreement is refused as
+`TWX_INVALID_SNAPSHOT` before any field is read. The adapter accepts every extent
+the native decoder accepts, so a format-1 through format-6 savestate restores and
+re-saves as the loaded region's format (6 on NTSC, 7 on PAL). A short
 buffer, a wrong-size payload, a malformed payload or an unsupported
 `RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT` (netplay rollback or unknown) is a
 bounded refusal that leaves the live machine and the caller buffer unchanged. A
@@ -204,8 +248,9 @@ prepended and requires the lane's own audio comparison to reject it. The shipped
 
 `retro_cheat_reset` and `retro_cheat_set` are no-ops, `retro_get_memory_data`
 returns `NULL` with size 0, `retro_load_game_special` returns false, and
-`retro_get_region` reports NTSC. These are asserted by the lifecycle harness,
-not left untested.
+`retro_get_region` reports the loaded region: NTSC by default and
+`RETRO_REGION_PAL` while a PAL machine is loaded. These are asserted by the
+lifecycle and region harnesses, not left untested.
 
 ## Sanitizer rule
 

@@ -141,7 +141,10 @@ function(twx_lint_check_members TEXT OUT_OK OUT_DIAG)
     riot.c.o
     audio_output.c.o
     snapshot.c.o
-    diagnostics.c.o)
+    diagnostics.c.o
+    profile.c.o)
+  list(LENGTH _members _member_count)
+  set(TWX_LINT_MEMBER_COUNT "${_member_count}" PARENT_SCOPE)
   foreach(_member IN LISTS _members)
     string(FIND "${TEXT}" "${_member}" _at)
     if(_at EQUAL -1)
@@ -755,4 +758,4 @@ if(NOT _dis_ok)
 endif()
 
 message(STATUS
-  "DETERMINISM_LINT_PASS: members=11 instructions=${_instructions}")
+  "DETERMINISM_LINT_PASS: members=${TWX_LINT_MEMBER_COUNT} instructions=${_instructions}")

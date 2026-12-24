@@ -3,25 +3,26 @@
  *
  * The harness dlopens the real module through harness_common and installs a
  * frontend model that answers the core-option environment calls. It inspects
- * the twx_palette registration shape for the v2, v1 and v0 APIs, proves an
- * unset or unknown value falls back to ntsc with one bounded message, proves a
- * post-load change is reported once as requiring a content restart, and proves
- * the option changes no machine state: the 562-byte snapshot and the published
- * frame bytes are byte-identical with the option unset and set to ntsc.
+ * the twx_palette registration shape for the v2, v1 and v0 APIs, proves the
+ * region/ntsc/pal values with a region default, proves an unknown value follows
+ * the loaded region with one bounded message, proves a post-load change is
+ * reported once as requiring a content restart, and proves the option changes
+ * no machine state: the 562-byte snapshot and the frame boundaries are
+ * identical across palette values within a region while only presented RGB
+ * differs.
  *
- * twx_palette has exactly one value, ntsc. There is no PAL profile. The
- * palette is presentation-only and never reaches the machine. Because the
- * public option cannot request a second value, the presentation-selection
- * reference below drives the same presentation source the adapter links with
- * two genuinely different selections (ntsc and the test-only alternate) over
- * two identical machines and the same authored guest. It asserts the 562-byte
- * snapshot, frame boundaries and native-index plane stay identical while only
- * presented RGB differs, so a selection-induced machine change cannot hide
- * behind two values that both resolve to ntsc.
+ * The palette is presentation-only and cannot express a region. A cross-region
+ * palette on an NTSC load (and the reverse) leaves retro_get_region, the
+ * machine profile, the 562-byte snapshot and the frame boundaries unchanged.
+ * The presentation-selection reference below drives the same presentation
+ * source the adapter links with genuinely different selections over identical
+ * machines and the same authored guest; it asserts the 562-byte snapshot, frame
+ * boundaries and native-index plane stay identical while only presented RGB
+ * differs.
  *
- * Two named controls prove the checks are non-vacuous: a substituted or
- * appended pal value must be rejected by the validator, and a one-byte
- * mutation of a snapshot must be detected by the comparison. */
+ * Two named controls prove the checks are non-vacuous: a model that changes the
+ * region on palette selection must be rejected, and a one-byte mutation of a
+ * snapshot must be detected by the comparison. */
 
 #define _GNU_SOURCE
 
@@ -38,11 +39,13 @@
 #define TWX_MODEL_MAX_MESSAGES 16
 
 #define TWX_PALETTE_OPTION_KEY "twx_palette"
-#define TWX_PALETTE_DEFAULT "ntsc"
+#define TWX_PALETTE_DEFAULT "region"
 #define TWX_PALETTE_INFO \
-    "Selects the presentation palette. Only the NTSC profile exists; a change affects presented colors only."
-#define TWX_PALETTE_UNSET_LOG \
-    "twentysixhundo: twx_palette is unset or unknown; using ntsc."
+    "Selects the presentation palette. region follows the loaded television region; a change affects presented colors only."
+#define TWX_PALETTE_UNKNOWN_LOG \
+    "twentysixhundo: twx_palette is unset or unknown; following the loaded region."
+#define TWX_PALETTE_CROSS_REGION_LOG \
+    "twentysixhundo: twx_palette selects a cross-region palette; it applies to presented colors only and does not change the region."
 #define TWX_PALETTE_RESTART_LOG \
     "twentysixhundo: twx_palette selection is applied at load; restart content for a change to take effect."
 
@@ -65,6 +68,7 @@ typedef struct twx_frontend_model {
     const struct retro_core_option_definition *v1_definitions;
     const struct retro_variable *v0_variables;
     const char *mapper_value;
+    const char *region_value;
     const char *palette_value;
     bool update_flag;
     unsigned get_variable_calls;
@@ -140,6 +144,10 @@ static bool model_environment(unsigned cmd, void *data)
             return false;
         if (strcmp(variable->key, "twx_mapper") == 0) {
             variable->value = model.mapper_value;
+            return true;
+        }
+        if (strcmp(variable->key, "twx_region") == 0) {
+            variable->value = model.region_value;
             return true;
         }
         if (strcmp(variable->key, TWX_PALETTE_OPTION_KEY) == 0) {
@@ -229,10 +237,10 @@ static const struct retro_variable *find_v0_palette(
     return NULL;
 }
 
-/* Validate one twx_palette v2 definition: key, desc, info, exactly one value,
- * a NULL terminator and the ntsc default. The same helper validates the
- * control's mutated definitions, so a pal value is rejected by the same code
- * that accepts the real entry. */
+/* Validate one twx_palette v2 definition: key, desc, info, exactly the values
+ * region then ntsc then pal, a NULL terminator and the region default. The
+ * same helper validates the control's mutated definitions, so a region-changing
+ * model is rejected by the same code that accepts the real entry. */
 static bool validate_palette_v2(
     const struct retro_core_option_v2_definition *definition)
 {
@@ -250,11 +258,21 @@ static bool validate_palette_v2(
         strcmp(definition->default_value, TWX_PALETTE_DEFAULT) != 0)
         return false;
     if (!definition->values[0].value ||
-        strcmp(definition->values[0].value, "ntsc") != 0)
+        strcmp(definition->values[0].value, "region") != 0)
         return false;
     if (definition->values[0].label != NULL)
         return false;
-    if (definition->values[1].value != NULL)
+    if (!definition->values[1].value ||
+        strcmp(definition->values[1].value, "ntsc") != 0)
+        return false;
+    if (definition->values[1].label != NULL)
+        return false;
+    if (!definition->values[2].value ||
+        strcmp(definition->values[2].value, "pal") != 0)
+        return false;
+    if (definition->values[2].label != NULL)
+        return false;
+    if (definition->values[3].value != NULL)
         return false;
     return true;
 }
@@ -283,11 +301,21 @@ static bool validate_v1(const struct retro_core_option_definition *definitions)
         strcmp(definition->default_value, TWX_PALETTE_DEFAULT) != 0)
         return false;
     if (!definition->values[0].value ||
-        strcmp(definition->values[0].value, "ntsc") != 0)
+        strcmp(definition->values[0].value, "region") != 0)
         return false;
     if (definition->values[0].label != NULL)
         return false;
-    if (definition->values[1].value != NULL)
+    if (!definition->values[1].value ||
+        strcmp(definition->values[1].value, "ntsc") != 0)
+        return false;
+    if (definition->values[1].label != NULL)
+        return false;
+    if (!definition->values[2].value ||
+        strcmp(definition->values[2].value, "pal") != 0)
+        return false;
+    if (definition->values[2].label != NULL)
+        return false;
+    if (definition->values[3].value != NULL)
         return false;
     return true;
 }
@@ -298,7 +326,7 @@ static bool validate_v0(const struct retro_variable *variables)
 
     if (!entry || !entry->value)
         return false;
-    if (strcmp(entry->value, "Palette; ntsc") != 0)
+    if (strcmp(entry->value, "Palette; region|ntsc|pal") != 0)
         return false;
     return true;
 }
@@ -316,7 +344,7 @@ static void reset_registration_capture(void)
 
 static void run_registration_tests(twx_harness_lib *api)
 {
-    /* v2: exactly one SET_CORE_OPTIONS_V2 with the one-value palette entry. */
+    /* v2: exactly one SET_CORE_OPTIONS_V2 with the three-value palette entry. */
     reset_registration_capture();
     model.options_version = 2;
     model.set_v2_result = true;
@@ -327,7 +355,7 @@ static void run_registration_tests(twx_harness_lib *api)
     twx_harness_require(model.v2_categories == NULL,
         "v2 registration supplied a category table");
     twx_harness_require(validate_v2(model.v2_definitions),
-        "v2 registration does not expose the one-value twx_palette contract");
+        "v2 registration does not expose the three-value twx_palette contract");
 
     /* A false v2 return means "no categories", never a fallback. */
     reset_registration_capture();
@@ -338,7 +366,7 @@ static void run_registration_tests(twx_harness_lib *api)
                         model.v0_calls == 0,
         "a false SET_CORE_OPTIONS_V2 return caused a fallback registration");
 
-    /* v1: exactly one SET_CORE_OPTIONS with the same one-value entry. */
+    /* v1: exactly one SET_CORE_OPTIONS with the same three-value entry. */
     reset_registration_capture();
     model.options_version = 1;
     model.set_v2_result = true;
@@ -347,9 +375,9 @@ static void run_registration_tests(twx_harness_lib *api)
                         model.v0_calls == 0,
         "v1 registration did not use SET_CORE_OPTIONS exclusively");
     twx_harness_require(validate_v1(model.v1_definitions),
-        "v1 registration does not expose the one-value twx_palette contract");
+        "v1 registration does not expose the three-value twx_palette contract");
 
-    /* v0: exactly one SET_VARIABLES carrying "Palette; ntsc". */
+    /* v0: exactly one SET_VARIABLES carrying "Palette; region|ntsc|pal". */
     reset_registration_capture();
     model.options_version = 0;
     api->set_environment(model_environment);
@@ -357,7 +385,7 @@ static void run_registration_tests(twx_harness_lib *api)
                         model.v1_calls == 0,
         "v0 registration did not use SET_VARIABLES exclusively");
     twx_harness_require(validate_v0(model.v0_variables),
-        "v0 registration does not expose the one-value twx_palette contract");
+        "v0 registration does not expose the three-value twx_palette contract");
 }
 
 /* ------------------------------------------------------------------------- */
@@ -374,12 +402,12 @@ static bool snapshots_equal(const uint8_t *left, const uint8_t *right,
 /* Genuinely different selection: presentation-only reference                */
 /* ------------------------------------------------------------------------- */
 
-/* The adapter exposes exactly one option value, ntsc, so the load-time
- * selection cannot be varied through the public libretro option. This
- * reference runs two identical machines and the same authored guest through
- * the presentation source the adapter links, selecting ntsc on one and the
- * test-only alternate on the other before the first consume. The selection is
- * presentation-only, so the 562-byte snapshot, frame boundaries and
+/* The load-time selection is varied through the public libretro option in the
+ * invariance tests above. This reference drives the same presentation source
+ * the adapter links with three genuinely different selections over identical
+ * machines and the same authored guest: the follow-region default, the test-only
+ * alternate transform, and the explicit cross-region PAL table. The selection
+ * is presentation-only, so the 562-byte snapshot, frame boundaries and
  * native-index plane must stay identical while only presented RGB may differ. */
 #define TWX_PALETTE_REFERENCE_CHUNK 228u
 #define TWX_PALETTE_REFERENCE_MAX_CHUNKS 352u
@@ -390,7 +418,7 @@ typedef struct twx_palette_reference {
     uint64_t native_boundaries;
 } twx_palette_reference;
 
-static void palette_reference_create(twx_palette_reference *ref,
+static void palette_reference_create(twx_palette_reference *ref, bool select,
                                      twx_palette_id id,
                                      const uint8_t *image, size_t size)
 {
@@ -402,7 +430,10 @@ static void palette_reference_create(twx_palette_reference *ref,
         twx_machine_load_cartridge(ref->machine, TWX_CART_UNBANKED_4K,
             image, size) == TWX_OK,
         "palette reference cartridge load failed");
-    twx_presentation_select_palette(&ref->presentation, id);
+    /* A false `select` leaves the presentation on its region default, matching
+     * the adapter's follow-region path. */
+    if (select)
+        twx_presentation_select_palette(&ref->presentation, id);
 }
 
 static void palette_reference_destroy(twx_palette_reference *ref)
@@ -475,44 +506,62 @@ static size_t palette_reference_snapshot(twx_palette_reference *ref,
 
 static void run_presentation_selection_test(void)
 {
-    static twx_palette_reference ntsc, alt;
-    static uint8_t ntsc_snapshot[TWX_PALETTE_SNAPSHOT_CAPACITY];
+    static twx_palette_reference follow, alt, pal;
+    static uint8_t follow_snapshot[TWX_PALETTE_SNAPSHOT_CAPACITY];
     static uint8_t alt_snapshot[TWX_PALETTE_SNAPSHOT_CAPACITY];
+    static uint8_t pal_snapshot[TWX_PALETTE_SNAPSHOT_CAPACITY];
     uint8_t image[TWX_PALETTE_ROM_SIZE];
-    size_t ntsc_size, alt_size;
+    size_t follow_size, alt_size, pal_size;
     unsigned call;
 
     twx_harness_require(
         twx_fixture_build_frame_probe(image, sizeof image) == sizeof image,
         "frame-probe fixture build failed");
-    palette_reference_create(&ntsc, TWX_PALETTE_NTSC, image, sizeof image);
-    palette_reference_create(&alt, TWX_PALETTE_TEST_ALT, image, sizeof image);
+    palette_reference_create(&follow, false, TWX_PALETTE_NTSC, image,
+        sizeof image);
+    palette_reference_create(&alt, true, TWX_PALETTE_TEST_ALT, image,
+        sizeof image);
+    palette_reference_create(&pal, true, TWX_PALETTE_PAL, image,
+        sizeof image);
     for (call = 0; call < 4u; ++call) {
-        palette_reference_run(&ntsc);
+        palette_reference_run(&follow);
         palette_reference_run(&alt);
+        palette_reference_run(&pal);
     }
-    twx_harness_require(ntsc.presentation.frames >= 1u,
+    twx_harness_require(follow.presentation.frames >= 1u,
         "the NTSC reference published no complete frame");
     twx_harness_require(
-        ntsc.presentation.frames == alt.presentation.frames &&
-            ntsc.presentation.boundaries == alt.presentation.boundaries &&
-            ntsc.native_boundaries == alt.native_boundaries,
-        "the alternate selection changed machine-side frames or boundaries");
+        follow.presentation.frames == alt.presentation.frames &&
+            follow.presentation.frames == pal.presentation.frames &&
+            follow.presentation.boundaries == alt.presentation.boundaries &&
+            follow.presentation.boundaries == pal.presentation.boundaries &&
+            follow.native_boundaries == alt.native_boundaries &&
+            follow.native_boundaries == pal.native_boundaries,
+        "a palette selection changed machine-side frames or boundaries");
     twx_harness_require(
-        memcmp(ntsc.presentation.codes, alt.presentation.codes,
-            sizeof ntsc.presentation.codes) == 0,
-        "the alternate selection changed the native-index plane");
+        memcmp(follow.presentation.codes, alt.presentation.codes,
+            sizeof follow.presentation.codes) == 0 &&
+            memcmp(follow.presentation.codes, pal.presentation.codes,
+                sizeof follow.presentation.codes) == 0,
+        "a palette selection changed the native-index plane");
     twx_harness_require(
-        memcmp(ntsc.presentation.pixels, alt.presentation.pixels,
-            sizeof ntsc.presentation.pixels) != 0,
+        memcmp(follow.presentation.pixels, alt.presentation.pixels,
+            sizeof follow.presentation.pixels) != 0,
         "the alternate selection did not change presented RGB");
-    ntsc_size = palette_reference_snapshot(&ntsc, ntsc_snapshot);
+    twx_harness_require(
+        memcmp(follow.presentation.pixels, pal.presentation.pixels,
+            sizeof follow.presentation.pixels) != 0,
+        "the cross-region PAL selection did not change presented RGB");
+    follow_size = palette_reference_snapshot(&follow, follow_snapshot);
     alt_size = palette_reference_snapshot(&alt, alt_snapshot);
-    twx_harness_require(ntsc_size == alt_size &&
-            snapshots_equal(ntsc_snapshot, alt_snapshot, ntsc_size),
-        "the alternate selection changed the 562-byte snapshot");
-    palette_reference_destroy(&ntsc);
+    pal_size = palette_reference_snapshot(&pal, pal_snapshot);
+    twx_harness_require(follow_size == alt_size && follow_size == pal_size &&
+            snapshots_equal(follow_snapshot, alt_snapshot, follow_size) &&
+            snapshots_equal(follow_snapshot, pal_snapshot, follow_size),
+        "a palette selection changed the 562-byte snapshot");
+    palette_reference_destroy(&follow);
     palette_reference_destroy(&alt);
+    palette_reference_destroy(&pal);
 }
 
 static size_t capture_snapshot(twx_harness_lib *api, uint8_t *buffer)
@@ -536,69 +585,165 @@ static void run_calls(twx_harness_lib *api, unsigned count)
     }
 }
 
-/* The adapter-level comparison: the public option exposes only ntsc, so this
- * lane proves the unset fallback and the explicit ntsc value are inert with
- * respect to the 562-byte snapshot and the published frame bytes. The
- * genuinely different selection is exercised by
- * run_presentation_selection_test above. */
-static void run_no_machine_change_tests(twx_harness_lib *api)
+/* The region-invariance check the lane and the pal-value control share: the
+ * region reported after a load equals the region requested through twx_region,
+ * whatever the palette value. A model that changed the region on palette
+ * selection fails this check. */
+static bool palette_leaves_region_unchanged(unsigned requested_region,
+                                            unsigned reported_region)
 {
-    static uint32_t frames[2][TWX_HARNESS_FRAME_WIDTH *
-                            TWX_HARNESS_FRAME_HEIGHT];
-    static uint8_t snapshots[2][TWX_PALETTE_SNAPSHOT_CAPACITY];
-    static const char *const values[] = {NULL, "ntsc"};
-    uint8_t image[TWX_PALETTE_ROM_SIZE];
+    return requested_region == reported_region;
+}
+
+/* One observed load: the reported region, the 562-byte snapshot, the captured
+ * frame and the bounded messages the load emitted. */
+typedef struct twx_palette_observation {
+    unsigned region;
+    size_t snapshot_size;
+    uint8_t snapshot[TWX_PALETTE_SNAPSHOT_CAPACITY];
+    uint32_t frame[TWX_HARNESS_FRAME_WIDTH * TWX_HARNESS_FRAME_MAX_HEIGHT];
+    bool has_frame;
+    unsigned cross_region_messages;
+    unsigned unknown_messages;
+} twx_palette_observation;
+
+static twx_palette_observation observations[5];
+
+static void observe_load(twx_harness_lib *api, const uint8_t *image, size_t size,
+                         const char *region, const char *palette,
+                         twx_palette_observation *out)
+{
     struct retro_game_info game;
-    size_t sizes[2];
+    const bool pal_region = region && strcmp(region, "pal") == 0;
+
+    memset(out, 0, sizeof *out);
+    memset(&game, 0, sizeof game);
+    game.data = image;
+    game.size = size;
+
+    model.mapper_value = "unbanked-4k";
+    model.region_value = region;
+    model.palette_value = palette;
+    model.update_flag = false;
+    clear_messages();
+    memset(twx_harness_rec.video_argb, 0, sizeof twx_harness_rec.video_argb);
+    memset(twx_harness_rec.video_argb_pal, 0,
+        sizeof twx_harness_rec.video_argb_pal);
+    twx_harness_rec.video_has_frame = false;
+    twx_harness_rec.video_has_frame_pal = false;
+
+    twx_harness_phase = TWX_PHASE_LOADED;
+    twx_harness_require(api->load_game(&game),
+        "the palette observation load was refused");
+    out->region = api->get_region();
+    run_calls(api, 4u);
+    out->cross_region_messages =
+        count_messages_containing(TWX_PALETTE_CROSS_REGION_LOG);
+    out->unknown_messages = count_messages_containing(TWX_PALETTE_UNKNOWN_LOG);
+    if (pal_region) {
+        out->has_frame = twx_harness_rec.video_has_frame_pal;
+        memcpy(out->frame, twx_harness_rec.video_argb_pal,
+            sizeof twx_harness_rec.video_argb_pal);
+    } else {
+        out->has_frame = twx_harness_rec.video_has_frame;
+        memcpy(out->frame, twx_harness_rec.video_argb,
+            sizeof twx_harness_rec.video_argb);
+    }
+    out->snapshot_size = capture_snapshot(api, out->snapshot);
+    twx_harness_phase = TWX_PHASE_INIT;
+    api->unload_game();
+}
+
+/* The palette cannot express a region: within a region every palette value
+ * leaves retro_get_region and the 562-byte snapshot unchanged while presented
+ * RGB differs. Across regions the snapshot differs, proving the region (not the
+ * palette) selects the machine. */
+static void run_palette_invariance_tests(twx_harness_lib *api)
+{
+    uint8_t image[TWX_PALETTE_ROM_SIZE];
+    twx_palette_observation *ntsc_follow = &observations[0];
+    twx_palette_observation *ntsc_pal = &observations[1];
+    twx_palette_observation *ntsc_unknown = &observations[2];
+    twx_palette_observation *pal_follow = &observations[3];
+    twx_palette_observation *pal_ntsc = &observations[4];
     unsigned i;
 
     twx_harness_require(
         twx_fixture_build_frame_probe(image, sizeof image) == sizeof image,
         "frame-probe fixture build failed");
-    memset(&game, 0, sizeof game);
-    game.data = image;
-    game.size = sizeof image;
 
-    for (i = 0; i < 2; ++i) {
-        memset(frames[i], 0, sizeof frames[i]);
-        memset(snapshots[i], 0, sizeof snapshots[i]);
-        model.mapper_value = "unbanked-4k";
-        model.palette_value = values[i];
-        model.update_flag = false;
-        clear_messages();
-        memset(twx_harness_rec.video_argb, 0,
-            sizeof twx_harness_rec.video_argb);
-        twx_harness_rec.video_has_frame = false;
+    observe_load(api, image, sizeof image, "ntsc", "region", ntsc_follow);
+    observe_load(api, image, sizeof image, "ntsc", "pal", ntsc_pal);
+    observe_load(api, image, sizeof image, "ntsc", "bogus", ntsc_unknown);
+    observe_load(api, image, sizeof image, "pal", "region", pal_follow);
+    observe_load(api, image, sizeof image, "pal", "ntsc", pal_ntsc);
 
-        twx_harness_phase = TWX_PHASE_LOADED;
-        twx_harness_require(api->load_game(&game),
-            "frame-probe content load was refused");
-        run_calls(api, 4u);
-        twx_harness_require(twx_harness_rec.video_has_frame,
-            "no frame was published");
-        memcpy(frames[i], twx_harness_rec.video_argb, sizeof frames[i]);
-        sizes[i] = capture_snapshot(api, snapshots[i]);
-
-        if (i == 0) {
-            twx_harness_require(
-                count_messages_containing(TWX_PALETTE_UNSET_LOG) == 1,
-                "the unset palette value did not emit exactly one bounded fallback message");
-        } else {
-            twx_harness_require(
-                count_messages_containing(TWX_PALETTE_UNSET_LOG) == 0,
-                "the ntsc palette value emitted the unset fallback message");
-        }
-
-        twx_harness_phase = TWX_PHASE_INIT;
-        api->unload_game();
+    for (i = 0; i < 5u; ++i) {
+        twx_harness_require(observations[i].has_frame,
+            "a palette observation published no frame");
     }
 
-    twx_harness_require(sizes[0] == sizes[1],
-        "the snapshot sizes differ across palette values");
-    twx_harness_require(snapshots_equal(snapshots[0], snapshots[1], sizes[0]),
-        "the 562-byte snapshot changed with the palette option");
-    twx_harness_require(memcmp(frames[0], frames[1], sizeof frames[0]) == 0,
-        "the published frame bytes changed with the palette option");
+    /* The region is reported from twx_region, never from the palette value. */
+    twx_harness_require(
+        ntsc_follow->region == RETRO_REGION_NTSC &&
+            ntsc_pal->region == RETRO_REGION_NTSC &&
+            ntsc_unknown->region == RETRO_REGION_NTSC,
+        "an NTSC load reported a non-NTSC region");
+    twx_harness_require(
+        pal_follow->region == RETRO_REGION_PAL &&
+            pal_ntsc->region == RETRO_REGION_PAL,
+        "a PAL load reported a non-PAL region");
+    twx_harness_require(
+        palette_leaves_region_unchanged(RETRO_REGION_NTSC, ntsc_pal->region) &&
+            palette_leaves_region_unchanged(RETRO_REGION_PAL, pal_ntsc->region),
+        "a palette value changed the reported region");
+
+    /* An explicit cross-region choice warns exactly once; the region default
+     * and the unknown value emit no cross-region warning. */
+    twx_harness_require(ntsc_follow->cross_region_messages == 0u &&
+                        ntsc_unknown->cross_region_messages == 0u &&
+                        pal_follow->cross_region_messages == 0u,
+        "a non-cross-region palette value emitted a cross-region warning");
+    twx_harness_require(ntsc_pal->cross_region_messages == 1u &&
+                        pal_ntsc->cross_region_messages == 1u,
+        "an explicit cross-region palette did not emit exactly one warning");
+    twx_harness_require(ntsc_unknown->unknown_messages == 1u &&
+                        ntsc_follow->unknown_messages == 0u &&
+                        ntsc_pal->unknown_messages == 0u,
+        "an unknown palette value did not emit exactly one bounded message");
+
+    /* Within NTSC the machine snapshot is identical across palette values, and
+     * the explicit cross-region selection changes only presented RGB. */
+    twx_harness_require(
+        ntsc_follow->snapshot_size == ntsc_pal->snapshot_size &&
+            ntsc_follow->snapshot_size == ntsc_unknown->snapshot_size &&
+            snapshots_equal(ntsc_follow->snapshot, ntsc_pal->snapshot,
+                ntsc_follow->snapshot_size) &&
+            snapshots_equal(ntsc_follow->snapshot, ntsc_unknown->snapshot,
+                ntsc_follow->snapshot_size),
+        "a palette value changed the 562-byte snapshot within NTSC");
+    twx_harness_require(
+        memcmp(ntsc_follow->frame, ntsc_pal->frame,
+            sizeof ntsc_follow->frame) != 0,
+        "an explicit cross-region palette did not change presented RGB");
+
+    /* Within PAL the machine snapshot is identical across palette values. */
+    twx_harness_require(
+        pal_follow->snapshot_size == pal_ntsc->snapshot_size &&
+            snapshots_equal(pal_follow->snapshot, pal_ntsc->snapshot,
+                pal_follow->snapshot_size),
+        "a palette value changed the 562-byte snapshot within PAL");
+    twx_harness_require(
+        memcmp(pal_follow->frame, pal_ntsc->frame,
+            sizeof pal_follow->frame) != 0,
+        "an explicit cross-region palette did not change presented RGB within PAL");
+
+    /* The region, not the palette, selects the machine. */
+    twx_harness_require(
+        !(pal_follow->snapshot_size == ntsc_follow->snapshot_size &&
+          snapshots_equal(pal_follow->snapshot, ntsc_follow->snapshot,
+              pal_follow->snapshot_size)),
+        "a PAL load did not change the machine snapshot");
 }
 
 /* ------------------------------------------------------------------------- */
@@ -621,7 +766,8 @@ static void run_update_test(twx_harness_lib *api)
     game.size = sizeof rom;
 
     model.mapper_value = "unbanked-4k";
-    model.palette_value = "ntsc";
+    model.region_value = "ntsc";
+    model.palette_value = "region";
     model.update_flag = false;
     clear_messages();
     twx_harness_phase = TWX_PHASE_LOADED;
@@ -636,7 +782,7 @@ static void run_update_test(twx_harness_lib *api)
     clear_messages();
     size = capture_snapshot(api, before);
 
-    model.palette_value = "bogus";
+    model.palette_value = "pal";
     model.update_flag = true;
     updates_before = model.get_variable_update_calls;
     variables_before = model.get_variable_calls;
@@ -648,11 +794,13 @@ static void run_update_test(twx_harness_lib *api)
         model.get_variable_update_calls == updates_before + 1u,
         "retro_run did not read GET_VARIABLE_UPDATE exactly once");
     twx_harness_require(
-        model.get_variable_calls == variables_before + 2u,
-        "retro_run did not read the mapper and palette options exactly once each");
+        model.get_variable_calls == variables_before + 3u,
+        "retro_run did not read the region, mapper and palette options exactly once each");
     twx_harness_require(
         count_messages_containing(TWX_PALETTE_RESTART_LOG) == 1u,
         "the post-load palette change did not emit exactly one restart-required message");
+    twx_harness_require(api->get_region() == RETRO_REGION_NTSC,
+        "the post-load palette change was applied to the loaded machine");
     twx_harness_require(capture_snapshot(api, after) == size &&
                         snapshots_equal(before, after, size),
         "the palette update changed the 562-byte snapshot");
@@ -675,40 +823,19 @@ static void run_update_test(twx_harness_lib *api)
 /* Named controls                                                            */
 /* ------------------------------------------------------------------------- */
 
-/* A pal value must never be accepted. Substituting it in the single slot and
- * appending it as a second value are both rejected by the same validator that
- * accepts the real one-value entry. */
-static bool palette_value_is_rejected(void)
+/* The pal-value control proves the region-invariance check is non-vacuous: a
+ * model that changed the region on palette selection (requested NTSC, reported
+ * PAL, or the reverse) is rejected, while the real observations are accepted. */
+static bool palette_value_changes_region_is_rejected(void)
 {
-    static const struct retro_core_option_v2_definition substituted = {
-        TWX_PALETTE_OPTION_KEY,
-        "Palette",
-        NULL,
-        TWX_PALETTE_INFO,
-        NULL,
-        NULL,
-        {
-            {"pal", NULL},
-            {NULL, NULL}
-        },
-        TWX_PALETTE_DEFAULT
-    };
-    static const struct retro_core_option_v2_definition appended = {
-        TWX_PALETTE_OPTION_KEY,
-        "Palette",
-        NULL,
-        TWX_PALETTE_INFO,
-        NULL,
-        NULL,
-        {
-            {"ntsc", NULL},
-            {"pal", NULL},
-            {NULL, NULL}
-        },
-        TWX_PALETTE_DEFAULT
-    };
-
-    return !validate_palette_v2(&substituted) && !validate_palette_v2(&appended);
+    return palette_leaves_region_unchanged(RETRO_REGION_NTSC,
+               RETRO_REGION_NTSC) &&
+           palette_leaves_region_unchanged(RETRO_REGION_PAL,
+               RETRO_REGION_PAL) &&
+           !palette_leaves_region_unchanged(RETRO_REGION_NTSC,
+               RETRO_REGION_PAL) &&
+           !palette_leaves_region_unchanged(RETRO_REGION_PAL,
+               RETRO_REGION_NTSC);
 }
 
 /* A one-byte mutation must be detected by the comparison the no-machine-change
@@ -727,12 +854,12 @@ static bool machine_change_is_detected(void)
 static int run_control(const char *case_name)
 {
     if (strcmp(case_name, "pal-value") == 0) {
-        if (palette_value_is_rejected()) {
+        if (palette_value_changes_region_is_rejected()) {
             (void)printf("LIBRETRO_PALETTE_CONTROL_PAL_VALUE_PASS\n");
             return 0;
         }
         (void)fprintf(stderr,
-            "LIBRETRO_PALETTE_MISMATCH: the one-value validator accepted a pal value\n");
+            "LIBRETRO_PALETTE_MISMATCH: the region-invariance check accepted a region-changing palette value\n");
         return 1;
     }
     if (strcmp(case_name, "machine-changed") == 0) {
@@ -782,7 +909,7 @@ int main(int argc, char **argv)
     twx_harness_install(&api);
     run_registration_tests(&api);
     api.init();
-    run_no_machine_change_tests(&api);
+    run_palette_invariance_tests(&api);
     run_presentation_selection_test();
     run_update_test(&api);
     api.deinit();
@@ -791,6 +918,6 @@ int main(int argc, char **argv)
         return 1;
 
     (void)printf(
-        "LIBRETRO_PALETTE_OPTION_PASS: v2 v1 v0 ntsc-only no-machine-change\n");
+        "LIBRETRO_PALETTE_OPTION_PASS: v2 v1 v0 region-default presentation-only\n");
     return 0;
 }

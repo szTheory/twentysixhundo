@@ -3,7 +3,7 @@
 #include "host.h"
 #include "video.h"
 #include <stdio.h>
-typedef struct twx_cli { const char *rom; twx_cartridge_id board; twx_palette_id palette; bool help; } twx_cli;
+typedef struct twx_cli { const char *rom; twx_cartridge_id board; twx_presentation_region region; twx_palette_id palette; bool palette_selected; bool help; } twx_cli;
 bool twx_cli_parse(int,char **,twx_cli *,FILE *);
 void twx_usage(FILE *);
 void twx_sdl_error(FILE *,const char *,const char *);
@@ -31,6 +31,10 @@ twx_app_ops twx_app_defaults(void);
 /* Automated callers can only request dummy. Overrides never escape the API
  * into product CLI flags, and fail before init if not dummy. */
 bool twx_app_open(twx_app *,bool automated,const char *video,const char *audio,const twx_app_ops *);
+/* Opens the window at the selected profile's crop size. twx_app_open stays the
+ * 160x192 NTSC wrapper so every existing call site is unchanged. */
+bool twx_app_open_geometry(twx_app *,bool automated,const char *video,const char *audio,
+                           const twx_app_ops *,unsigned width,unsigned height);
 bool twx_app_close(twx_app *);
 /* Queue units are input bytes; device latency is not measured here. */
 bool twx_app_audio(twx_app *,twx_host *,bool submit);
