@@ -237,6 +237,196 @@ static int check_line_fields(const char *line)
     return 0;
 }
 
+/* Prove refusal against both the same host's pre-call snapshot and a separate
+ * freshly opened machine, then compare their next native color clock. */
+static int check_region_refusal(first_fault_lane *lane,
+                                twx_presentation_region region,
+                                const char *reference_path,
+                                twx_status expected_status, bool expect_line)
+{
+    uint8_t before[TWX_HOST_STATE_SIZE_MAX], after[TWX_HOST_STATE_SIZE_MAX];
+    uint8_t reference[TWX_HOST_STATE_SIZE_MAX];
+    size_t before_size = 0, after_size = 0, reference_size = 0;
+    twx_host fresh = {0};
+    twx_input input = {0};
+    twx_av_sample sample = {0}, reference_sample = {0};
+    twx_output_buffers output = {&sample, 1u, TWX_CAPTURE_VIDEO | TWX_CAPTURE_AUDIO};
+    twx_output_buffers reference_output = {&reference_sample, 1u, TWX_CAPTURE_VIDEO | TWX_CAPTURE_AUDIO};
+    twx_advance_result result = {0}, reference_result = {0};
+    char capture[FIRST_FAULT_CAPTURE_SIZE];
+    char expected[sizeof region_refusal + 1u];
+    size_t capture_size;
+    uint8_t file_before[TWX_HOST_STATE_SIZE_MAX + 1u], file_after[sizeof file_before];
+    size_t file_size, file_after_size;
+    char state_path[640];
+    FILE *file;
+    bool file_ok;
+    int path_length;
+    twx_input before_input = lane->host.input;
+    int rc = -1;
+
+    path_length = snprintf(state_path, sizeof state_path, "%s/continue.tws", lane->save_dir);
+    if (path_length < 0 || (size_t)path_length >= sizeof state_path ||
+        (file = fopen(state_path, "rb")) == NULL) return fail("cannot read offered state");
+    file_size = fread(file_before, 1, sizeof file_before, file);
+    file_ok = !ferror(file) && feof(file);
+    if (fclose(file) != 0) file_ok = false;
+    if (!file_ok)
+        return fail("cannot read bounded offered state");
+    if (twx_machine_save_snapshot(lane->host.machine, before, sizeof before,
+                                  &before_size) != TWX_OK ||
+        !twx_host_open_region(&fresh, reference_path, TWX_CART_UNBANKED_4K, region) ||
+        twx_machine_save_snapshot(fresh.machine, reference, sizeof reference,
+                                  &reference_size) != TWX_OK ||
+        before_size != reference_size || memcmp(before, reference, before_size) != 0 ||
+        read_capture_text(lane, capture) != 0) {
+        (void)fail("region refusal setup did not match the independent reference");
+        goto done;
+    }
+    capture_size = strlen(capture);
+    if (twx_machine_restore_snapshot(lane->host.machine, file_before, file_size) != expected_status) {
+        (void)fail("native restore returned the wrong refusal status");
+        goto done;
+    }
+    if (!twx_host_key(&lane->host, SDL_SCANCODE_F7, true, false, 0u) ||
+        lane->host.state_action != TWX_HOST_STATE_RESUME_FAILED || lane->host.stopped ||
+        read_capture_text(lane, capture) != 0) {
+        (void)fail("cross-region F7 did not refuse on a running host");
+        goto done;
+    }
+    (void)snprintf(expected, sizeof expected, "%s\n", region_refusal);
+    if (strlen(capture) < capture_size ||
+        strcmp(capture + capture_size, expect_line ? expected : "") != 0) {
+        (void)fail("cross-region F7 did not emit exactly the fixed path-free line");
+        goto done;
+    }
+    if (twx_machine_save_snapshot(lane->host.machine, after, sizeof after,
+                                  &after_size) != TWX_OK ||
+        after_size != before_size || memcmp(before, after, before_size) != 0 ||
+        memcmp(&before_input, &lane->host.input, sizeof before_input) != 0) {
+        (void)fail("cross-region refusal changed the native snapshot");
+        goto done;
+    }
+    file = fopen(state_path, "rb");
+    if (!file) { (void)fail("cannot reopen offered state"); goto done; }
+    file_after_size = fread(file_after, 1, sizeof file_after, file);
+    file_ok = !ferror(file) && feof(file);
+    if (fclose(file) != 0) file_ok = false;
+    if (!file_ok ||
+        file_after_size != file_size || memcmp(file_before, file_after, file_size) != 0) {
+        (void)fail("refusal changed state file bytes"); goto done;
+    }
+    if (twx_machine_advance(lane->host.machine, &input, 1u, &output, &result) != TWX_OK ||
+        twx_machine_advance(fresh.machine, &input, 1u, &reference_output, &reference_result) != TWX_OK ||
+        result.requested_color_clocks != reference_result.requested_color_clocks ||
+        result.consumed_color_clocks != reference_result.consumed_color_clocks ||
+        result.guest_color_clock_after != reference_result.guest_color_clock_after ||
+        result.stop_reason != reference_result.stop_reason ||
+        result.valid_channels != reference_result.valid_channels ||
+        result.samples_written != reference_result.samples_written ||
+        result.observed_frame_boundaries != reference_result.observed_frame_boundaries ||
+        memcmp(&sample, &reference_sample, sizeof sample) != 0 ||
+        twx_machine_save_snapshot(lane->host.machine, after, sizeof after, &after_size) != TWX_OK ||
+        twx_machine_save_snapshot(fresh.machine, reference, sizeof reference, &reference_size) != TWX_OK ||
+        after_size != reference_size || memcmp(after, reference, after_size) != 0) {
+        (void)fail("cross-region continuation differed from the independent reference");
+        goto done;
+    }
+    rc = 0;
+done:
+    if (fresh.machine != NULL) twx_host_close(&fresh);
+    return rc;
+}
+
+static int reopen_lane(first_fault_lane *lane, const char *path,
+                       twx_presentation_region region)
+{
+    if (lane->host_open) twx_host_close(&lane->host);
+    lane->host_open = false;
+    if (!twx_host_open_region(&lane->host, path, TWX_CART_UNBANKED_4K, region))
+        return -1;
+    lane->host_open = true;
+    lane->host.state_directory = lane->save_dir;
+    return 0;
+}
+
+static int write_state_file(const char *path, const uint8_t *bytes, size_t size)
+{
+    FILE *file = fopen(path, "wb");
+    bool ok;
+    if (!file) return -1;
+    ok = fwrite(bytes, 1, size, file) == size;
+    return fclose(file) == 0 && ok ? 0 : -1;
+}
+
+/* Each offered version comes from a real F6 file. A historical row is the
+ * documented 562-byte projection with its own version and payload header. */
+static int check_wire_domains(first_fault_lane *lane,
+                              const uint8_t image[FIRST_FAULT_ROM_SIZE])
+{
+    const twx_presentation_region regions[] = {TWX_PRESENTATION_NTSC, TWX_PRESENTATION_PAL};
+    uint8_t current[692], offered[692], other_image[FIRST_FAULT_ROM_SIZE];
+    char path[640], other_path[640], capture[FIRST_FAULT_CAPTURE_SIZE];
+    FILE *file;
+    int rc = -1;
+    if (snprintf(path, sizeof path, "%s/continue.tws", lane->save_dir) >= (int)sizeof path ||
+        snprintf(other_path, sizeof other_path, "%s/other.rom", lane->save_dir) >= (int)sizeof other_path)
+        return fail("state test path too long");
+    memcpy(other_image, image, sizeof other_image);
+    other_image[100] ^= 1u;
+    if (write_state_file(other_path, other_image, sizeof other_image) != 0)
+        return fail("different cartridge fixture could not be written");
+
+    for (size_t source = 0; source < 2; ++source) {
+        if (reopen_lane(lane, lane->rom_path, regions[source]) != 0 ||
+            !twx_host_key(&lane->host, SDL_SCANCODE_F6, true, false, 0u) ||
+            lane->host.state_action != TWX_HOST_STATE_SAVED ||
+            (file = fopen(path, "rb")) == NULL) goto done;
+        size_t count = fread(current, 1, sizeof current, file);
+        int extra = fgetc(file);
+        bool file_ok = !ferror(file);
+        if (fclose(file) != 0) file_ok = false;
+        if (!file_ok || count != sizeof current || extra != EOF ||
+            current[8] != (source == 0 ? 8u : 9u)) goto done;
+        for (size_t legacy = 0; legacy < 2; ++legacy) {
+            size_t size = legacy ? 562u : sizeof current;
+            memcpy(offered, current, size);
+            if (legacy) {
+                offered[8] = source == 0 ? 6u : 7u;
+                offered[9] = 0u;
+                offered[28] = 0xf2u; offered[29] = 1u;
+                offered[30] = offered[31] = 0u;
+            }
+            if (write_state_file(path, offered, size) != 0 ||
+                reopen_lane(lane, lane->rom_path, regions[source]) != 0 ||
+                read_capture_text(lane, capture) != 0) goto done;
+            size_t capture_size = strlen(capture);
+            if (!twx_host_key(&lane->host, SDL_SCANCODE_F7, true, false, 0u) ||
+                lane->host.state_action != TWX_HOST_STATE_RESUMED ||
+                read_capture_text(lane, capture) != 0 || strlen(capture) != capture_size)
+                goto done;
+            if (reopen_lane(lane, lane->rom_path, regions[1u-source]) != 0 ||
+                check_region_refusal(lane, regions[1u-source], lane->rom_path,
+                                     TWX_SNAPSHOT_MISMATCH, true) != 0) goto done;
+            if (reopen_lane(lane, other_path, regions[source]) != 0 ||
+                check_region_refusal(lane, regions[source], other_path,
+                                     TWX_SNAPSHOT_MISMATCH, false) != 0) goto done;
+            /* A domain-inconsistent profile is invalid before identity, and
+             * must not be mislabeled as a cross-region mismatch. */
+            offered[16] = source == 0 ? 2u : 1u;
+            if (write_state_file(path, offered, size) != 0 ||
+                reopen_lane(lane, lane->rom_path, regions[1u-source]) != 0 ||
+                check_region_refusal(lane, regions[1u-source], lane->rom_path,
+                                     TWX_INVALID_SNAPSHOT, false) != 0) goto done;
+        }
+    }
+    rc = 0;
+done:
+    (void)unlink(other_path);
+    if (rc != 0) (void)fail("wire domain matrix failed");
+    return rc;
+}
+
 int main(void)
 {
     first_fault_lane lane;
@@ -471,60 +661,14 @@ int main(void)
     }
     lane.host_open = true;
     lane.host.state_directory = lane.save_dir;
-    if (read_capture_text(&lane, capture) != 0) {
-        (void)fail("captured stderr could not be read before the cross-region resume");
+    if (check_region_refusal(&lane, TWX_PRESENTATION_PAL, lane.rom_path,
+                             TWX_SNAPSHOT_MISMATCH, true) != 0 ||
+        !twx_host_key(&lane.host, SDL_SCANCODE_F5, true, false, 0u)) {
+        (void)fail("NTSC-to-PAL refusal or subsequent reset failed");
         goto cleanup;
     }
-    {
-        const size_t refusals_before = count_substring(capture, region_refusal);
-        if (!twx_host_key(&lane.host, SDL_SCANCODE_F7, true, false, 0u) ||
-            lane.host.state_action != TWX_HOST_STATE_RESUME_FAILED ||
-            lane.host.stopped) {
-            (void)fail("cross-region F7 did not refuse with RESUME_FAILED on a running host");
-            goto cleanup;
-        }
-        if (read_capture_text(&lane, capture) != 0) {
-            (void)fail("captured stderr could not be read after the cross-region resume");
-            goto cleanup;
-        }
-        if (count_substring(capture, region_refusal) != refusals_before + 1u) {
-            (void)fail("cross-region resume did not print exactly one fixed line");
-            goto cleanup;
-        }
-        if (strstr(capture, lane.save_dir) != NULL ||
-            strchr(region_refusal, '/') != NULL) {
-            (void)fail("cross-region resume line exposed a path");
-            goto cleanup;
-        }
-    }
-    {
-        uint8_t refused[TWX_HOST_STATE_SIZE_MAX];
-        uint8_t fresh_bytes[TWX_HOST_STATE_SIZE_MAX];
-        size_t refused_size = 0, fresh_size = 0;
-        twx_host fresh;
-        bool equal = false;
 
-        memset(&fresh, 0, sizeof fresh);
-        if (twx_machine_save_snapshot(lane.host.machine, refused, sizeof refused,
-                                      &refused_size) != TWX_OK ||
-            !twx_host_open_region(&fresh, lane.rom_path, TWX_CART_UNBANKED_4K,
-                                  TWX_PRESENTATION_PAL) ||
-            twx_machine_save_snapshot(fresh.machine, fresh_bytes,
-                                      sizeof fresh_bytes, &fresh_size) != TWX_OK ||
-            refused_size != fresh_size) {
-            if (fresh.machine != NULL) twx_host_close(&fresh);
-            (void)fail("cross-region refusal could not be compared to a fresh PAL machine");
-            goto cleanup;
-        }
-        equal = memcmp(refused, fresh_bytes, refused_size) == 0;
-        twx_host_close(&fresh);
-        if (!equal) {
-            (void)fail("cross-region refusal changed the PAL machine");
-            goto cleanup;
-        }
-    }
-
-    /* The PAL state extent is the profile-invariant 562-byte wire, and a
+    /* The PAL state extent is the profile-invariant 692-byte wire, and a
      * same-region F6/F7 round-trip resumes with no cross-region line. */
     if (!twx_host_key(&lane.host, SDL_SCANCODE_F6, true, false, 0u) ||
         lane.host.state_action != TWX_HOST_STATE_SAVED) {
@@ -538,8 +682,8 @@ int main(void)
                                     lane.save_dir);
         if (state_length < 0 || (size_t)state_length >= sizeof state_path ||
             stat(state_path, &info) != 0 ||
-            info.st_size != (off_t)TWX_HOST_STATE_SIZE_CURRENT) {
-            (void)fail("PAL state file is not the profile-invariant 562-byte extent");
+            info.st_size != (off_t)692) {
+            (void)fail("PAL state file is not the 692-byte extent");
             goto cleanup;
         }
     }
@@ -574,6 +718,28 @@ int main(void)
         }
     }
 
+    /* Save PAL after the positive round trip, then reject it on fresh NTSC. */
+    if (!twx_host_key(&lane.host, SDL_SCANCODE_F6, true, false, 0u) ||
+        lane.host.state_action != TWX_HOST_STATE_SAVED) {
+        (void)fail("F6 did not save PAL state for reverse-region refusal");
+        goto cleanup;
+    }
+    twx_host_close(&lane.host);
+    lane.host_open = false;
+    if (!twx_host_open_region(&lane.host, lane.rom_path, TWX_CART_UNBANKED_4K,
+                              TWX_PRESENTATION_NTSC)) {
+        (void)fail("NTSC host refused the same image on reverse-region reopen");
+        goto cleanup;
+    }
+    lane.host_open = true;
+    lane.host.state_directory = lane.save_dir;
+    if (check_region_refusal(&lane, TWX_PRESENTATION_NTSC, lane.rom_path,
+                             TWX_SNAPSHOT_MISMATCH, true) != 0 ||
+        check_wire_domains(&lane, image) != 0) {
+        (void)fail("PAL-to-NTSC refusal failed");
+        goto cleanup;
+    }
+
     stop_capture(&lane);
     twx_host_close(&lane.host);
     lane.host_open = false;
@@ -589,7 +755,8 @@ int main(void)
         (void)close(lane.capture_fd);
         lane.capture_fd = -1;
     }
-    (void)printf("SDL3_FIRST_FAULT_PASS: %s\n", receipt);
+    (void)printf("SDL3_FIRST_FAULT_PASS: %s SDL3_PAL_TO_NTSC_REFUSAL_PASS\n", receipt);
+    (void)puts("SDL3_WIRE_DOMAINS_PASS versions=6,7,8,9 directions=2 silent=1");
     rc = 0;
 
 cleanup:

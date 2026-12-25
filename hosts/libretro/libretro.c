@@ -15,7 +15,7 @@
 #include <string.h>
 
 #ifndef TWX_LIBRETRO_VERSION
-#define TWX_LIBRETRO_VERSION "0.12.0"
+#define TWX_LIBRETRO_VERSION "0.13.0"
 #endif
 
 /* The one non-static definition. */
@@ -539,8 +539,8 @@ static size_t twx_libretro_snapshot_size(void)
     return size;
 }
 
-/* The serialized payload is exactly the native format-6 snapshot: the adapter
- * is a policy shim over the frozen wire, never an encoder. Before content is
+/* The serialized payload is the native snapshot: format 8 for NTSC and format
+ * 9 for PAL. The adapter is a policy shim over the wire, never an encoder. Before content is
  * loaded the size is 0, so a frontend that allocated its buffer at load never
  * sees the size grow. */
 RETRO_API size_t retro_serialize_size(void)

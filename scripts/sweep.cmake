@@ -274,13 +274,23 @@ if(DEFINED TWX_SWEEP_CONTROL AND NOT "${TWX_SWEEP_CONTROL}" STREQUAL "")
     # The keyed controls (keyed_pass, keyed_drop, keyed_rise, keyed_absent,
     # baseline_emit and keyed_roundtrip) prove the keyed comparison and the
     # baseline emitter without private content. The counter guards the marker:
-    # SWEEP_KEYED_CONTROLS_PASSED is printed only after all six have run.
+    # The canonical check runs the round trip in its preceding marked stage;
+    # standalone controls run all six here.
     set(TWX_SWEEP_KEYED_CONTROLS_RUN 0)
+    set(TWX_SWEEP_KEYED_CONTROLS_EXPECTED 6)
     foreach(TWX_SWEEP_CONTROL_NAME IN ITEMS
         zero drop planted planted_rows expected ratchet_drop rise
         refused_authored timeout sentinel nonzero_exit invalid_receipt no_row
         keyed_pass keyed_drop keyed_rise keyed_absent baseline_emit
         keyed_roundtrip)
+      # The canonical authored stage already completed this control using its
+      # own validated receipts. Standalone control invocations still run it.
+      if(TWX_SWEEP_CONTROL_NAME STREQUAL "keyed_roundtrip" AND
+         TWX_SWEEP_ROUNDTRIP_IN_AUTHORED_STAGE)
+        message(STATUS "SWEEP_KEYED_ROUNDTRIP_IN_AUTHORED_STAGE")
+        set(TWX_SWEEP_KEYED_CONTROLS_EXPECTED 5)
+        continue()
+      endif()
       if(TWX_SWEEP_CONTROL_NAME STREQUAL "planted_rows")
         # The planted_rows control is a per-guest sweep: each entry names a
         # roster guest and its source-derived class. For each entry the child
@@ -553,8 +563,8 @@ if(DEFINED TWX_SWEEP_CONTROL AND NOT "${TWX_SWEEP_CONTROL}" STREQUAL "")
           "${TWX_SWEEP_KEYED_CONTROLS_RUN} + 1")
       endif()
     endforeach()
-    # The marker is printed only after every keyed control has run and passed.
-    if(NOT TWX_SWEEP_KEYED_CONTROLS_RUN EQUAL 6)
+    # The marker follows every keyed control assigned to this invocation.
+    if(NOT TWX_SWEEP_KEYED_CONTROLS_RUN EQUAL TWX_SWEEP_KEYED_CONTROLS_EXPECTED)
       message(FATAL_ERROR
         "SWEEP_CONTROLS_FAILED: a keyed control did not run")
     endif()
@@ -1077,7 +1087,8 @@ endif()
 # The keyed_roundtrip child runs the authored fixtures, emits a keyed baseline
 # from the real receipts and re-runs the keyed comparison against it. The run
 # below writes the baseline; the re-check sits after the run loop.
-if(DEFINED TWX_SWEEP_CONTROL AND TWX_SWEEP_CONTROL STREQUAL "keyed_roundtrip")
+if((DEFINED TWX_SWEEP_CONTROL AND TWX_SWEEP_CONTROL STREQUAL "keyed_roundtrip") OR
+   TWX_SWEEP_ROUNDTRIP)
   set(TWX_SWEEP_EMIT_BASELINE "${TWX_SWEEP_WORK}/roundtrip.baseline")
 endif()
 
@@ -1242,7 +1253,8 @@ endforeach()
 # capture and the re-run; the recorded program count makes a shifted directory
 # visible on the next comparison.
 if(DEFINED TWX_SWEEP_EMIT_BASELINE AND
-   NOT "${TWX_SWEEP_EMIT_BASELINE}" STREQUAL "")
+   NOT "${TWX_SWEEP_EMIT_BASELINE}" STREQUAL "" AND
+   NOT ((TWX_SWEEP_ROUNDTRIP OR TWX_SWEEP_CONTROL STREQUAL "keyed_roundtrip") AND TWX_SWEEP_FAILED))
   get_filename_component(TWX_SWEEP_EMIT_BASELINE
     "${TWX_SWEEP_EMIT_BASELINE}" ABSOLUTE)
   list(LENGTH TWX_SWEEP_BASELINE_ROWS TWX_SWEEP_EMITTED_COUNT)
@@ -1253,29 +1265,6 @@ if(DEFINED TWX_SWEEP_EMIT_BASELINE AND
     "${TWX_SWEEP_TOTAL}" ${TWX_SWEEP_BASELINE_ROWS})
   message(STATUS
     "SWEEP_BASELINE_EMITTED: programs=${TWX_SWEEP_EMITTED_COUNT}")
-endif()
-
-# The keyed_roundtrip control re-runs the keyed comparison against the baseline
-# it just emitted from the authored fixtures. Every receipt must pass at equal
-# rank (or rise); a drop fails the control.
-if(DEFINED TWX_SWEEP_CONTROL AND TWX_SWEEP_CONTROL STREQUAL "keyed_roundtrip")
-  if(TWX_SWEEP_FAILED)
-    # A harness failure in the roundtrip run must fail the control rather than
-    # let a partial baseline look like a pass.
-    message(FATAL_ERROR
-      "SWEEP_FAILURE: the keyed roundtrip run had a harness failure")
-  endif()
-  set(TWX_SWEEP_BASELINE "${TWX_SWEEP_EMIT_BASELINE}")
-  foreach(TWX_ROUNDTRIP_INDEX RANGE 1 ${TWX_SWEEP_TOTAL})
-    set(TWX_ROUNDTRIP_RECEIPT
-      "${TWX_SWEEP_WORK}/programs/${TWX_ROUNDTRIP_INDEX}/receipt.txt")
-    if(EXISTS "${TWX_ROUNDTRIP_RECEIPT}")
-      twx_sweep_check_keyed("${TWX_SWEEP_TOTAL}"
-        "${TWX_ROUNDTRIP_INDEX}" "${TWX_ROUNDTRIP_RECEIPT}")
-    endif()
-  endforeach()
-  message(STATUS "SWEEP_KEYED_ROUNDTRIP_PASS")
-  return()
 endif()
 
 # --- counts-only report -----------------------------------------------------
@@ -1365,6 +1354,27 @@ if(TWX_SWEEP_MODE STREQUAL "authored" AND
   if(NOT TWX_SWEEP_PRESENT_ROWS EQUAL TWX_SWEEP_TOTAL)
     message(FATAL_ERROR
       "SWEEP_EXPECTED_ABSENT: matched rows ${TWX_SWEEP_PRESENT_ROWS} do not equal the fixture count ${TWX_SWEEP_TOTAL}")
+  endif()
+endif()
+
+# The keyed_roundtrip control re-runs the keyed comparison against the baseline
+# it just emitted from the authored fixtures. Every receipt must pass at equal
+# rank (or rise); a drop fails the control.
+if((DEFINED TWX_SWEEP_CONTROL AND TWX_SWEEP_CONTROL STREQUAL "keyed_roundtrip") OR
+   TWX_SWEEP_ROUNDTRIP)
+  set(TWX_SWEEP_BASELINE "${TWX_SWEEP_EMIT_BASELINE}")
+  foreach(TWX_ROUNDTRIP_INDEX RANGE 1 ${TWX_SWEEP_TOTAL})
+    set(TWX_ROUNDTRIP_RECEIPT
+      "${TWX_SWEEP_WORK}/programs/${TWX_ROUNDTRIP_INDEX}/receipt.txt")
+    if(NOT EXISTS "${TWX_ROUNDTRIP_RECEIPT}")
+      message(FATAL_ERROR "SWEEP_RECEIPT_MISSING: harness_failure:no_receipt")
+    endif()
+    twx_sweep_check_keyed("${TWX_SWEEP_TOTAL}"
+      "${TWX_ROUNDTRIP_INDEX}" "${TWX_ROUNDTRIP_RECEIPT}")
+  endforeach()
+  message(STATUS "SWEEP_KEYED_ROUNDTRIP_PASS")
+  if(DEFINED TWX_SWEEP_CONTROL AND TWX_SWEEP_CONTROL STREQUAL "keyed_roundtrip")
+    return()
   endif()
 endif()
 

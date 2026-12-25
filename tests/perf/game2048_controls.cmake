@@ -13,26 +13,29 @@ function(check_snapshot_report LABEL OUTPUT EXPECTED)
 endfunction()
 
 check_snapshot_report("valid exact extent"
-  "SNAPSHOT_PERF_REPORT status=PASS profile=NTSC_COLOR snapshot_size_bytes=562 batches=20" TRUE)
+  "SNAPSHOT_PERF_REPORT status=PASS profile=NTSC_COLOR snapshot_size_bytes=692 batches=20" TRUE)
 check_snapshot_report("size on a separate line"
-  "SNAPSHOT_PERF_REPORT status=PASS profile=NTSC_COLOR\nsnapshot_size_bytes=562" FALSE)
+  "SNAPSHOT_PERF_REPORT status=PASS profile=NTSC_COLOR\nsnapshot_size_bytes=692" FALSE)
 check_snapshot_report("near-matching extent"
-  "SNAPSHOT_PERF_REPORT status=PASS profile=NTSC_COLOR snapshot_size_bytes=3930 batches=20" FALSE)
+  "SNAPSHOT_PERF_REPORT status=PASS profile=NTSC_COLOR snapshot_size_bytes=6920 batches=20" FALSE)
 check_snapshot_report("superseded format-3 extent"
   "SNAPSHOT_PERF_REPORT status=PASS profile=NTSC_COLOR snapshot_size_bytes=386 batches=20" FALSE)
 check_snapshot_report("superseded format-4 extent"
   "SNAPSHOT_PERF_REPORT status=PASS profile=NTSC_COLOR snapshot_size_bytes=393 batches=20" FALSE)
 check_snapshot_report("superseded format-5 extent"
   "SNAPSHOT_PERF_REPORT status=PASS profile=NTSC_COLOR snapshot_size_bytes=561 batches=20" FALSE)
+check_snapshot_report("superseded format-6 extent"
+  "SNAPSHOT_PERF_REPORT status=PASS profile=NTSC_COLOR snapshot_size_bytes=562 batches=20" FALSE)
 check_snapshot_report("failed status"
-  "SNAPSHOT_PERF_REPORT status=FAIL profile=NTSC_COLOR snapshot_size_bytes=562" FALSE)
+  "SNAPSHOT_PERF_REPORT status=FAIL profile=NTSC_COLOR snapshot_size_bytes=692" FALSE)
 check_snapshot_report("status prefix"
-  "SNAPSHOT_PERF_REPORT status=PASSING profile=NTSC_COLOR snapshot_size_bytes=562" FALSE)
+  "SNAPSHOT_PERF_REPORT status=PASSING profile=NTSC_COLOR snapshot_size_bytes=692" FALSE)
 check_snapshot_report("duplicate passing report"
-  "SNAPSHOT_PERF_REPORT status=PASS snapshot_size_bytes=562\nSNAPSHOT_PERF_REPORT status=PASS snapshot_size_bytes=562" FALSE)
+  "SNAPSHOT_PERF_REPORT status=PASS snapshot_size_bytes=692\nSNAPSHOT_PERF_REPORT status=PASS snapshot_size_bytes=692" FALSE)
 check_snapshot_report("extra report with another status"
-  "SNAPSHOT_PERF_REPORT status=PASS snapshot_size_bytes=562\nSNAPSHOT_PERF_REPORT status=FAIL snapshot_size_bytes=562" FALSE)
+  "SNAPSHOT_PERF_REPORT status=PASS snapshot_size_bytes=692\nSNAPSHOT_PERF_REPORT status=FAIL snapshot_size_bytes=692" FALSE)
 message(STATUS "PERF_REPORT_CONTROLS_PASS: exact extent, line binding, status and uniqueness")
+message(STATUS "PERF_SNAPSHOT_REPORT_CONTROLS_PASS extent=692 stale=562")
 
 # The matcher controls above need no built perf executable. TWX_PERF_REPORT_ONLY
 # stops the script here so they can be exercised without the 2048 image; the

@@ -46,12 +46,12 @@ workloads. Exact results, fixture hashes, limits and unrun candidates are in
 ## Banked cartridges, the F8 game and board selection
 
 Besides the unbanked 2 KiB and 4 KiB boards, the core supports banked F8 (8 KiB),
-F6 (16 KiB) and F4 (32 KiB) cartridges, selected by explicit board id and
+F6 (16 KiB), F4 (32 KiB), their SuperChip variants, and E0 (8 KiB), selected by explicit board id and
 described by `twx_cartridge_get_info`; the hotspot rules and their sources are in
 [hardware timing](docs/hardware-timing.md#banked-cartridge-hotspot-access-semantics)
 and the [native API](docs/native-api.md#cartridge-boards). The small original
 [F8 game](docs/f8game.md) demonstrates the F8 board, and the SDL3 host selects
-any of the five boards with `--board` (see the [host guide](hosts/sdl3/README.md)).
+all nine boards with `--board` (see the [host guide](hosts/sdl3/README.md)).
 The CPU's external test vectors are described in
 [oracle provenance](docs/oracle-provenance.md). The banked core's cost against the
 earlier release is recorded in [the performance record](docs/performance-v0.3.md).

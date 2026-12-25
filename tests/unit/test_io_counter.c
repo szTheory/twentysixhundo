@@ -186,7 +186,7 @@ static bool test_invariance(void)
         return false;
     }
 
-    /* Encode once with nonzero counters and once zeroed: the 562-byte wire is
+    /* Encode once with nonzero counters and once zeroed: the 692-byte wire is
      * byte-identical and the deterministic work query is unchanged. */
     with->tia_no_register_reads = 7u;
     with->riot_unmodeled_writes = 9u;

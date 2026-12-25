@@ -18,16 +18,27 @@ cmake --build build/sdl3 --target twx_sdl3_host
 build/sdl3/twx_sdl3_host --rom PATH --board unbanked-2k
 ```
 
-The board is always chosen explicitly with `--board` and is never inferred from
-a file size. The accepted values and the exact image extent each requires are:
+Board identity and image size are never inferred. `--board` is mandatory: the
+caller supplies the board and image, and the selected board sets the required
+extent. Equal-sized bytes load as selected even if authored for another board:
+F8, F8SC and E0 each accept 8192 bytes, but a different selection can change
+execution. The accepted values and exact extents are:
 
 | `--board` | Extent (bytes) | Banks |
 |---|---|---|
-| `unbanked-2k` | 2048 | 1 |
 | `unbanked-4k` | 4096 | 1 |
+| `unbanked-2k` | 2048 | 1 |
 | `f8-8k` | 8192 | 2 |
 | `f6-16k` | 16384 | 4 |
 | `f4-32k` | 32768 | 8 |
+| `f8sc-8k` | 8192 | 2 |
+| `f6sc-16k` | 16384 | 4 |
+| `f4sc-32k` | 32768 | 8 |
+| `e0-8k` | 8192 | 8 |
+
+E0 uses eight 1 KiB banks in four 1 KiB windows, with three independently
+selected windows and a fixed final window. F8SC, F6SC and F4SC each add one
+shared 128-byte volatile RAM array to their respective F-series banking.
 
 The host takes each extent from `twx_cartridge_get_info`. It reads at most the
 largest extent plus one byte (32769) from a regular file, so an oversized file
@@ -70,24 +81,27 @@ F7 resumes only when the saved profile, board, image extent, and cartridge
 content identity match the currently loaded cartridge. The fixed window title
 reports a missing save or a refused resume without showing a path. A refusal
 leaves the current machine, pause state, and picture unchanged, so play can
-continue. New saves use the current 562-byte format-6 snapshot. The host reads
-valid exact format-1 (372-byte), format-2 (374-byte), format-3 (386-byte),
-format-4 (393-byte), format-5 (561-byte), and format-6 (562-byte) snapshots, with
-a bounded file read before the native
-decoder checks identity and state fields. The format contracts are documented
+continue. New saves use 692-byte format-8 (NTSC) or format-9 (PAL) snapshots.
+The host accepts exact extents 372, 374, 386, 393, 561, 562 and 692 bytes,
+paired respectively with formats 1, 2, 3, 4, 5, 6/7 and 8/9. Formats 6/8
+require NTSC and 7/9 require PAL; formats 1–5 require a matching profile.
+Formats 1–7 admit only the five original board identities. A bounded file read
+precedes the native decoder's domain, region and identity checks. The current
+[format 8/9 reference](../../docs/snapshot-format-v8.md) and historical contracts are documented
 in the [native snapshot format](../../docs/snapshot-format.md),
 [format 2](../../docs/snapshot-format-v2.md),
 [format 3](../../docs/snapshot-format-v3.md),
 [format 4](../../docs/snapshot-format-v4.md), and
-[format 5](../../docs/snapshot-format-v5.md) references; incompatible state
+[format 5](../../docs/snapshot-format-v5.md),
+[format 6](../../docs/snapshot-format-v6.md), and
+[format 7](../../docs/snapshot-format-v7.md) references; incompatible state
 layout or meaning changes require a new format version. The checked file
 backend currently supports POSIX systems and refuses state file operations on
 other platforms.
 
-The native package supports ten snapshot combinations: NTSC Diagnostic and
-NTSC Color with each board in the table above. This SDL3 host currently selects
-NTSC Color and supports all five boards; it does not expose the Diagnostic
-profile. The snapshot contains mutable guest continuation state, including the
+The native package supports NTSC Diagnostic, NTSC Color and PAL Color profiles.
+This SDL3 host supports all nine boards in the table above with NTSC Color or
+PAL Color; it does not expose the Diagnostic profile. The snapshot contains mutable guest continuation state, including the
 CPU, RIOT, TIA/audio phases, selected bank, guest clock, frame observer, and
 logical inputs. It binds to the loaded profile, board, exact image extent, and
 cartridge digest, while excluding the ROM bytes and all host presentation,
@@ -98,9 +112,11 @@ incompatible wire or state meaning change requires a new format version. See the
 [paired qualification record](../../docs/qualification.md) for the full
 contract and evidence limits.
 
-Current boards report zero cartridge RAM, so `continue.tws` is machine state,
-not battery-backed game progress. A future RAM-bearing board will need a
-separate durable cartridge-RAM contract.
+SuperChip boards have 128 bytes of volatile cartridge RAM, included in
+`continue.tws` with their selectors; E0 selectors are included too. Fresh load
+and replacement clear SuperChip RAM, while reset retains it. This machine-state
+slot is not battery-backed game progress: durable cartridge RAM needs a
+separate contract.
 
 Pause and focus loss clear held inputs and queued/partial sound while keeping
 the completed image. Focus gain stays paused: press P, then press guest keys

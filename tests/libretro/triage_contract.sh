@@ -14,7 +14,7 @@
 # canonical cartridge list and the Stella Programmer's Guide, contains no
 # private machine path, planning-directory locator or copied cartridge byte
 # run, and agrees with the live
-# adapter and core: the mapper source holds all five explicit values and no
+# adapter and core: the mapper source holds all nine explicit values and no
 # `auto`, the cartridge source holds the exact board-to-extent rows, the
 # record's per-title extent claims match those rows, the record's wrong-mapper
 # refusal quotes match the adapter's emitted message format, and the video
@@ -221,8 +221,8 @@ check_positive() {
     grep -qF -- "Stella Programmer's Guide" "$doc" \
         || fail "missing citation: Stella Programmer's Guide"
 
-    # The mapper source must hold all five explicit values and no size guess.
-    for value in unbanked-4k unbanked-2k f8-8k f6-16k f4-32k; do
+    # The mapper source must hold all nine explicit values and no size guess.
+    for value in unbanked-4k unbanked-2k f8-8k f6-16k f4-32k f8sc-8k f6sc-16k f4sc-32k e0-8k; do
         grep -qF -- "\"$value\"" "$mapper" \
             || fail "mapper source lacks value: $value"
     done
@@ -245,7 +245,7 @@ check_positive() {
         || fail "cartridge source lacks row: unbanked-2k 2048u"
     grep -qF -- '{TWX_CART_UNBANKED_4K, "unbanked-4k", 4096u' "$cartridge" \
         || fail "cartridge source lacks row: unbanked-4k 4096u"
-    grep -qF -- '{TWX_CART_BANKED_F8_8K, "f8-8k", 8192u' "$cartridge" \
+    grep -qF -- 'F_ROW(TWX_CART_BANKED_F8_8K, "f8-8k", 8192u,' "$cartridge" \
         || fail "cartridge source lacks row: f8-8k 8192u"
 
     # The record's own per-title extent claims must match that association, so

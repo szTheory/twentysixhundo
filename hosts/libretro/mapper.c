@@ -1,6 +1,6 @@
 /* Explicit cartridge-mapper table for the libretro adapter.
  *
- * The five value strings are a public contract: they are the exact strings the
+ * The nine value strings are a public contract: they are the exact strings the
  * frontend persists for the twx_mapper core option. The table is the single
  * source of truth shared with core_options.c and the refusal messages. Board
  * selection is explicit: the size is never inferred. */
@@ -14,12 +14,16 @@ static const twx_mapper_entry twx_mappers[] = {
     {"unbanked-2k", TWX_CART_UNBANKED_2K},
     {"f8-8k", TWX_CART_BANKED_F8_8K},
     {"f6-16k", TWX_CART_BANKED_F6_16K},
-    {"f4-32k", TWX_CART_BANKED_F4_32K}
+    {"f4-32k", TWX_CART_BANKED_F4_32K},
+    {"f8sc-8k", TWX_CART_BANKED_F8SC_8K},
+    {"f6sc-16k", TWX_CART_BANKED_F6SC_16K},
+    {"f4sc-32k", TWX_CART_BANKED_F4SC_32K},
+    {"e0-8k", TWX_CART_BANKED_E0_8K}
 };
 
 #define TWX_MAPPER_COUNT (sizeof twx_mappers / sizeof twx_mappers[0])
-_Static_assert(TWX_MAPPER_COUNT == 5,
-    "twx_mapper must have exactly five values");
+_Static_assert(TWX_MAPPER_COUNT == 9,
+    "twx_mapper must have exactly nine values");
 
 const twx_mapper_entry *twx_libretro_mapper_lookup(const char *value)
 {

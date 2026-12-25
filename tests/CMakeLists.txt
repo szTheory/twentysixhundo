@@ -684,6 +684,97 @@ set_tests_properties(beacon_relay_content_controls PROPERTIES TIMEOUT 120
   PASS_REGULAR_EXPRESSION "BEACON_CONTENT_CONTROLS_PASS"
 )
 
+include("${CMAKE_CURRENT_SOURCE_DIR}/fixtures/e0_admission.cmake")
+foreach(TWX_E0_SOURCE IN ITEMS MODEL RECIPE RUNNER)
+  if(TWX_E0_SOURCE STREQUAL "MODEL")
+    set(TWX_E0_PATH "fixtures/e0_guest_expectations.h")
+  elseif(TWX_E0_SOURCE STREQUAL "RECIPE")
+    set(TWX_E0_PATH "fixtures/e0_guest.h")
+  else()
+    set(TWX_E0_PATH "unit/test_e0.c")
+  endif()
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/${TWX_E0_PATH}")
+  file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/${TWX_E0_PATH}" TWX_E0_ACTUAL_SHA256)
+  if(NOT TWX_E0_ACTUAL_SHA256 STREQUAL TWX_E0_${TWX_E0_SOURCE}_SHA256)
+    message(FATAL_ERROR "E0 ${TWX_E0_SOURCE} source digest mismatch")
+  endif()
+endforeach()
+if(NOT TWX_E0_BOARD STREQUAL "e0-8k" OR NOT TWX_E0_EXTENT EQUAL 8192)
+  message(FATAL_ERROR "E0 image identity mismatch")
+endif()
+add_executable(e0_guest unit/test_e0.c)
+set_target_properties(e0_guest PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
+target_compile_definitions(e0_guest PRIVATE TWX_TEST_TRACE=1
+  TWX_E0_IMAGE_SHA256="${TWX_E0_IMAGE_SHA256}" TWX_E0_BOARD="${TWX_E0_BOARD}"
+  TWX_E0_EXTENT=${TWX_E0_EXTENT})
+target_link_libraries(e0_guest PRIVATE twx_test_core)
+twx_enable_test_sanitizers(e0_guest)
+add_test(NAME e0_guest COMMAND e0_guest)
+set_tests_properties(e0_guest PROPERTIES TIMEOUT 10
+  PASS_REGULAR_EXPRESSION "E0_GUEST_PASS board=e0-8k clocks=300 fetches=27 hotspot_data=3"
+  FAIL_REGULAR_EXPRESSION "E0_GUEST_FAIL|E0_CONTROL_FAIL")
+foreach(TWX_E0_CONTROL IN ITEMS startup neighbor fixed)
+  if(TWX_E0_CONTROL STREQUAL "startup")
+    set(TWX_E0_FIELD 80)
+  elseif(TWX_E0_CONTROL STREQUAL "neighbor")
+    set(TWX_E0_FIELD 8A)
+  else()
+    set(TWX_E0_FIELD 8B)
+  endif()
+  add_test(NAME e0_control_${TWX_E0_CONTROL} COMMAND e0_guest ${TWX_E0_CONTROL})
+  set_tests_properties(e0_control_${TWX_E0_CONTROL} PROPERTIES TIMEOUT 10
+    PASS_REGULAR_EXPRESSION "E0_CONTROL_REJECTED model=${TWX_E0_CONTROL} field=${TWX_E0_FIELD}"
+    FAIL_REGULAR_EXPRESSION "E0_GUEST_FAIL|E0_CONTROL_FAIL")
+endforeach()
+
+include("${CMAKE_CURRENT_SOURCE_DIR}/fixtures/sc_admission.cmake")
+foreach(TWX_SC_SOURCE IN ITEMS MODEL RECIPE RUNNER)
+  if(TWX_SC_SOURCE STREQUAL "MODEL")
+    set(TWX_SC_PATH "fixtures/sc_guest_expectations.h")
+  elseif(TWX_SC_SOURCE STREQUAL "RECIPE")
+    set(TWX_SC_PATH "fixtures/sc_guest.h")
+  else()
+    set(TWX_SC_PATH "unit/test_superchip.c")
+  endif()
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/${TWX_SC_PATH}")
+  file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/${TWX_SC_PATH}" TWX_SC_ACTUAL_SHA256)
+  if(NOT TWX_SC_ACTUAL_SHA256 STREQUAL TWX_SC_${TWX_SC_SOURCE}_SHA256)
+    message(FATAL_ERROR "SuperChip ${TWX_SC_SOURCE} source digest mismatch")
+  endif()
+endforeach()
+if(NOT TWX_SC_F8SC_BOARD STREQUAL "f8sc" OR NOT TWX_SC_F8SC_EXTENT EQUAL 8192 OR
+   NOT TWX_SC_F6SC_BOARD STREQUAL "f6sc" OR NOT TWX_SC_F6SC_EXTENT EQUAL 16384 OR
+   NOT TWX_SC_F4SC_BOARD STREQUAL "f4sc" OR NOT TWX_SC_F4SC_EXTENT EQUAL 32768)
+  message(FATAL_ERROR "SuperChip image identity mismatch")
+endif()
+add_executable(superchip_guest unit/test_superchip.c)
+set_target_properties(superchip_guest PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
+target_compile_definitions(superchip_guest PRIVATE TWX_TEST_TRACE=1
+  TWX_SC_F8SC_SHA256="${TWX_SC_F8SC_SHA256}"
+  TWX_SC_F6SC_SHA256="${TWX_SC_F6SC_SHA256}"
+  TWX_SC_F4SC_SHA256="${TWX_SC_F4SC_SHA256}")
+target_link_libraries(superchip_guest PRIVATE twx_test_core)
+twx_enable_test_sanitizers(superchip_guest)
+add_test(NAME superchip_f8sc COMMAND superchip_guest)
+set_tests_properties(superchip_f8sc PROPERTIES TIMEOUT 10 PASS_REGULAR_EXPRESSION "SC_GUEST_PASS board=f8sc")
+add_test(NAME superchip_f6sc COMMAND superchip_guest f6sc)
+add_test(NAME superchip_f4sc COMMAND superchip_guest f4sc)
+set_tests_properties(superchip_f6sc PROPERTIES TIMEOUT 10 PASS_REGULAR_EXPRESSION "SC_GUEST_PASS board=f6sc")
+set_tests_properties(superchip_f4sc PROPERTIES TIMEOUT 10 PASS_REGULAR_EXPRESSION "SC_GUEST_PASS board=f4sc")
+foreach(TWX_SC_CONTROL IN ITEMS window_not_modelled write_port_reads_rom single_port_mirror)
+  if(TWX_SC_CONTROL STREQUAL "window_not_modelled")
+    set(TWX_SC_FIELD 80)
+  elseif(TWX_SC_CONTROL STREQUAL "write_port_reads_rom")
+    set(TWX_SC_FIELD 82)
+  else()
+    set(TWX_SC_FIELD 81)
+  endif()
+  add_test(NAME superchip_control_${TWX_SC_CONTROL} COMMAND superchip_guest ${TWX_SC_CONTROL})
+  set_tests_properties(superchip_control_${TWX_SC_CONTROL} PROPERTIES TIMEOUT 10
+    PASS_REGULAR_EXPRESSION "SC_CONTROL_PASS model=${TWX_SC_CONTROL} field=${TWX_SC_FIELD}"
+    FAIL_REGULAR_EXPRESSION "SC_GUEST_FAIL|SC_CONTROL_FAIL")
+endforeach()
+
 add_executable(cartridge_banked unit/test_cartridge_banked.c)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   "${CMAKE_CURRENT_SOURCE_DIR}/unit/test_cartridge_banked.c"
@@ -702,14 +793,28 @@ target_compile_definitions(cartridge_banked PRIVATE
 )
 target_link_libraries(cartridge_banked PRIVATE twx_test_core)
 twx_enable_test_sanitizers(cartridge_banked)
-foreach(TWX_BANKED_CASE IN ITEMS tracer info extents hotspots policy cpu_access inspection
-    cycle_value refusal_bank)
+foreach(TWX_BANKED_CASE IN ITEMS tracer e0_tracer e0_matrix e0_snapshot info extents hotspots policy cpu_access inspection
+    cycle_value refusal_bank sc_ports sc_snapshot sc_lifecycle)
   add_test(NAME cartridge_banked_${TWX_BANKED_CASE}
     COMMAND cartridge_banked --case=${TWX_BANKED_CASE}
   )
   set_tests_properties(cartridge_banked_${TWX_BANKED_CASE} PROPERTIES
     TIMEOUT 10
     FAIL_REGULAR_EXPRESSION "not ok"
+  )
+endforeach()
+set_tests_properties(cartridge_banked_e0_tracer PROPERTIES
+  PASS_REGULAR_EXPRESSION "E0_TRACER_PASS startup=456 fixed=7 reset=456"
+)
+set_tests_properties(cartridge_banked_e0_matrix PROPERTIES
+  PASS_REGULAR_EXPRESSION "E0_MATRIX_PASS aliases=8 banks=8 selectors=3 directions=2"
+)
+set_tests_properties(cartridge_banked_e0_snapshot PROPERTIES
+  PASS_REGULAR_EXPRESSION "E0_SNAPSHOT_PASS profiles=3 legacy=1-7 continuation=96"
+)
+foreach(TWX_SC_CASE IN ITEMS sc_ports sc_snapshot sc_lifecycle)
+  set_tests_properties(cartridge_banked_${TWX_SC_CASE} PROPERTIES
+    PASS_REGULAR_EXPRESSION "ok 1 - ${TWX_SC_CASE}"
   )
 endforeach()
 # Each control perturbs exactly the thing its check exists to catch; the
@@ -1183,13 +1288,50 @@ set_tests_properties(audio_output_clip_control PROPERTIES
   PASS_REGULAR_EXPRESSION "AUDIO_OUTPUT_CLIP_CONTROL_PASS"
 )
 # T-39-03: the core stage is integer-only and host-free.
+# Build the control copies as targets in this build, so compiler frontend,
+# target, sysroot, flags, and generator configuration match the real adapter.
+set(TWX_AUDIO_CONTROL_ROOT "${CMAKE_CURRENT_BINARY_DIR}/audio-timing-controls")
+file(READ "${PROJECT_SOURCE_DIR}/hosts/sdl3/presentation.h" TWX_AUDIO_CONTROL_HEADER)
+foreach(region baseline NTSC PAL)
+  set(dir "${TWX_AUDIO_CONTROL_ROOT}/${region}")
+  file(MAKE_DIRECTORY "${dir}/libretro" "${dir}/sdl3")
+  foreach(name audio.c audio.h instance.h libretro.h)
+    configure_file("${PROJECT_SOURCE_DIR}/hosts/libretro/${name}"
+      "${dir}/libretro/${name}" COPYONLY)
+  endforeach()
+  set(header "${TWX_AUDIO_CONTROL_HEADER}")
+  if(NOT region STREQUAL "baseline")
+    if(region STREQUAL "NTSC")
+      set(original "#define TWX_NTSC_NO_SYNC_BOUND_CLOCKS 72960u")
+    else()
+      set(original "#define TWX_PAL_NO_SYNC_BOUND_CLOCKS 80256u")
+    endif()
+    string(FIND "${header}" "${original}" position)
+    if(position EQUAL -1)
+      message(FATAL_ERROR "AUDIO_TIMING_GUARD_FAIL: ${region} bound changed; update the control")
+    endif()
+    string(REPLACE "${original}" "#define TWX_${region}_NO_SYNC_BOUND_CLOCKS 100000u" header "${header}")
+  endif()
+  file(WRITE "${dir}/sdl3/presentation.h" "${header}")
+  add_library(audio_timing_control_${region} OBJECT EXCLUDE_FROM_ALL "${dir}/libretro/audio.c")
+  set_target_properties(audio_timing_control_${region} PROPERTIES
+    C_STANDARD 17 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
+  target_include_directories(audio_timing_control_${region} PRIVATE
+    "${PROJECT_SOURCE_DIR}/include" "${dir}/sdl3" "${dir}/libretro")
+endforeach()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${PROJECT_SOURCE_DIR}/hosts/sdl3/presentation.h")
 add_test(NAME audio_output_source_guard
   COMMAND "${CMAKE_COMMAND}"
     "-DTWX_AUDIO_OUTPUT_SOURCE=${PROJECT_SOURCE_DIR}/src/audio_output.c"
+    "-DTWX_BUILD_DIR=${CMAKE_BINARY_DIR}"
+    "-DTWX_BUILD_CONFIG=$<CONFIG>"
+    "-DTWX_AUDIO_CONTROL_ROOT=${TWX_AUDIO_CONTROL_ROOT}"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/audio_output_source_guard.cmake"
 )
 set_tests_properties(audio_output_source_guard PROPERTIES
-  TIMEOUT 10
+  TIMEOUT 60
+  RUN_SERIAL TRUE
   PASS_REGULAR_EXPRESSION "AUDIO_OUTPUT_SOURCE_GUARD_PASS"
 )
 
@@ -1564,6 +1706,21 @@ add_test(NAME profile_equality_guard_controls
 set_tests_properties(profile_equality_guard_controls PROPERTIES TIMEOUT 10
   PASS_REGULAR_EXPRESSION "PROFILE_EQUALITY_GUARD_CONTROLS_PASS")
 
+# Compare both hosts and their published lists with the native board table.
+add_test(NAME host_board_parity
+  COMMAND "${CMAKE_COMMAND}" "-DTWX_PROJECT_ROOT=${PROJECT_SOURCE_DIR}"
+    -P "${PROJECT_SOURCE_DIR}/tests/host_board_parity.cmake")
+set_tests_properties(host_board_parity PROPERTIES TIMEOUT 20
+  PASS_REGULAR_EXPRESSION "HOST_BOARD_PARITY_PASS boards=9 surfaces=19"
+  FAIL_REGULAR_EXPRESSION "HOST_BOARD_PARITY_FAIL")
+add_test(NAME host_board_parity_controls
+  COMMAND "${CMAKE_COMMAND}" "-DTWX_PROJECT_ROOT=${PROJECT_SOURCE_DIR}"
+    "-DTWX_CONTROL_ROOT=${CMAKE_CURRENT_BINARY_DIR}/host-board-parity-controls"
+    -DTWX_CONTROL_MODE=ON -P "${PROJECT_SOURCE_DIR}/tests/host_board_parity.cmake")
+set_tests_properties(host_board_parity_controls PROPERTIES TIMEOUT 120
+  PASS_REGULAR_EXPRESSION "HOST_BOARD_PARITY_CONTROLS_PASS surfaces=19"
+  FAIL_REGULAR_EXPRESSION "HOST_BOARD_PARITY_FAIL")
+
 # Phase 57: the profile/board orthogonality guard proves that no profile
 # identity appears in a cartridge source and no board identity appears in the
 # profile module. The control lane plants one token on each axis and requires
@@ -1628,8 +1785,9 @@ target_include_directories(pal_region_alignment PRIVATE
   "${PROJECT_SOURCE_DIR}/hosts/sdl3"
   "${PROJECT_SOURCE_DIR}/tests/fixtures"
   "${PROJECT_SOURCE_DIR}/include"
+  "${PROJECT_SOURCE_DIR}/src"
 )
-target_compile_definitions(pal_region_alignment PRIVATE TWX_FIXTURE_NO_MAIN=1)
+target_compile_definitions(pal_region_alignment PRIVATE TWX_FIXTURE_NO_MAIN=1 TWX_TEST_TRACE=1)
 target_link_libraries(pal_region_alignment PRIVATE twx_test_core)
 twx_enable_test_sanitizers(pal_region_alignment)
 add_test(NAME pal_region_alignment
@@ -1644,6 +1802,14 @@ add_test(NAME pal_region_alignment_controls
 set_tests_properties(pal_region_alignment_controls PROPERTIES TIMEOUT 60
   PASS_REGULAR_EXPRESSION "PAL_REGION_ALIGNMENT_CONTROLS_PASS"
   FAIL_REGULAR_EXPRESSION "PAL_REGION_ALIGNMENT_MISMATCH|HARNESS_FAILURE")
+add_test(NAME pal_diagnostic_timing COMMAND pal_region_alignment --timing "${TWX_PAL_DIAG_IMAGE}")
+add_test(NAME pal_diagnostic_timing_controls COMMAND pal_region_alignment --timing-controls "${TWX_PAL_DIAG_IMAGE}")
+set_tests_properties(pal_diagnostic_timing PROPERTIES TIMEOUT 60
+  PASS_REGULAR_EXPRESSION "PAL_DIAGNOSTIC_TIMING_PASS pairs=16"
+  FAIL_REGULAR_EXPRESSION "PAL_DIAGNOSTIC_TIMING_MISMATCH|HARNESS_FAILURE")
+set_tests_properties(pal_diagnostic_timing_controls PROPERTIES TIMEOUT 60
+  PASS_REGULAR_EXPRESSION "PAL_DIAGNOSTIC_TIMING_CONTROLS_PASS"
+  FAIL_REGULAR_EXPRESSION "PAL_DIAGNOSTIC_TIMING_MISMATCH|HARNESS_FAILURE")
 
 add_executable(diagnostic_perf perf/diagnostic_perf.c)
 add_executable(twx_allocation_probe perf/allocation_probe.c)

@@ -6,7 +6,8 @@
  * value into the left and right interleaved channels and submits exactly one
  * int16 stereo batch whose `frames` argument is the mono count. A call that
  * publishes no frame submits no audio. A terminal stop that publishes no frame
- * submits one bounded 801-frame zero batch and then nothing.
+ * submits one bounded zero batch (801 frames for NTSC, 808 for PAL) and then
+ * nothing.
  *
  * The adapter performs no conversion, resampling or filtering: the core output
  * stage owns those, so libretro and SDL3 submit the same integers. The core's
@@ -49,7 +50,6 @@ static unsigned stop_silence_frames = TWX_LIBRETRO_STOP_SILENCE_FRAMES;
  * the value this adapter's capacity was sized for. */
 #define TWX_LIBRETRO_NTSC_NO_SYNC_CEILING 979u
 #define TWX_LIBRETRO_PAL_NO_SYNC_CEILING 1087u
-#define TWX_LIBRETRO_PAL_NOMINAL_FRAME_SAMPLES 808u
 
 /* The presentation's own no-sync refusal bounds a non-publishing span per
  * domain. NTSC fires at 228 * 320 = 72,960 color clocks; at 528,000 units per
@@ -57,12 +57,14 @@ static unsigned stop_silence_frames = TWX_LIBRETRO_STOP_SILENCE_FRAMES;
  * PAL fires at 228 * 352 = 80,256 color clocks; at the public PAL pair
  * 528000/39015834 that is ceil() = 1,087. Both are strictly below the raised
  * capacity, so the worst bounded no-publish span always fits. */
-_Static_assert(TWX_LIBRETRO_CEIL_DIV(228u * 320u, 528000u, 39375000u) ==
+_Static_assert(TWX_LIBRETRO_CEIL_DIV(TWX_NTSC_NO_SYNC_BOUND_CLOCKS,
+                                     TWX_LIBRETRO_NTSC_RESAMPLE_STEP,
+                                     TWX_LIBRETRO_NTSC_RESAMPLE_DENOMINATOR) ==
                        TWX_LIBRETRO_NTSC_NO_SYNC_CEILING &&
                    TWX_LIBRETRO_NTSC_NO_SYNC_CEILING <
                        TWX_LIBRETRO_AUDIO_CAPACITY,
                "the NTSC no-sync bound (979) must fit the audio accumulator");
-_Static_assert(TWX_LIBRETRO_CEIL_DIV(228u * 352u, TWX_AUDIO_RESAMPLE_STEP_PAL,
+_Static_assert(TWX_LIBRETRO_CEIL_DIV(TWX_PAL_NO_SYNC_BOUND_CLOCKS, TWX_AUDIO_RESAMPLE_STEP_PAL,
                                      TWX_AUDIO_RESAMPLE_DENOMINATOR_PAL) ==
                        TWX_LIBRETRO_PAL_NO_SYNC_CEILING &&
                    TWX_LIBRETRO_PAL_NO_SYNC_CEILING <
@@ -72,7 +74,11 @@ _Static_assert(TWX_LIBRETRO_CEIL_DIV(228u * 352u, TWX_AUDIO_RESAMPLE_STEP_PAL,
 /* The stop silence is memset into the interleaved scratch, which holds
  * TWX_LIBRETRO_AUDIO_CAPACITY stereo frames. Pin the bound so a future change
  * to the silence length cannot silently overflow the static buffer. */
-_Static_assert(TWX_LIBRETRO_STOP_SILENCE_FRAMES <= TWX_LIBRETRO_AUDIO_CAPACITY,
+_Static_assert(TWX_LIBRETRO_AUDIO_CAPACITY == 1152u &&
+                   TWX_LIBRETRO_AUDIO_SCRATCH_MAX == 64u,
+               "the accumulator and chunk scratch limits must remain pinned");
+_Static_assert(TWX_LIBRETRO_STOP_SILENCE_FRAMES == 801u &&
+                   TWX_LIBRETRO_STOP_SILENCE_FRAMES <= TWX_LIBRETRO_AUDIO_CAPACITY,
                "the stop silence must fit the interleaved buffer");
 _Static_assert(TWX_LIBRETRO_STOP_SILENCE_FRAMES_PAL <= TWX_LIBRETRO_AUDIO_CAPACITY,
                "the PAL stop silence must fit the interleaved buffer");
@@ -80,9 +86,7 @@ _Static_assert(TWX_LIBRETRO_STOP_SILENCE_FRAMES_PAL <= TWX_LIBRETRO_AUDIO_CAPACI
 /* Phase 60 selects the stop silence from the loaded region. PAL's floor at
  * 228 * 262 = 59,736 color clocks is 808 samples (distinct from the 809
  * ceiling bound owned by the core). Both profile counts fit the same scratch. */
-_Static_assert((uint64_t)(228u * 262u) * TWX_AUDIO_RESAMPLE_STEP_PAL /
-                       TWX_AUDIO_RESAMPLE_DENOMINATOR_PAL ==
-                       TWX_LIBRETRO_STOP_SILENCE_FRAMES_PAL &&
+_Static_assert(TWX_LIBRETRO_STOP_SILENCE_FRAMES_PAL == 808u &&
                    TWX_LIBRETRO_STOP_SILENCE_FRAMES_PAL <=
                        TWX_LIBRETRO_AUDIO_CAPACITY,
                "the PAL stop-silence count (808) must fit the accumulator");

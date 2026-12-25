@@ -10,8 +10,8 @@
  * in-progress assembly array is never named here.
  *
  * The loop is bounded twice: TWX_LIBRETRO_MAX_CHUNKS is the outer cap, and the
- * presentation itself refuses a span once clocks_since_sync exceeds
- * 228 * 320 = 72,960 color clocks (about 320 chunks). A guest that never asserts
+ * presentation itself refuses a span once clocks_since_sync exceeds the
+ * selected region's bound: 72,960 clocks for NTSC or 80,256 for PAL. A guest that never asserts
  * VSYNC therefore stops at the presentation refusal before the cap is reached;
  * the refusal is a fatal bounded stop, never a retry. There is no sleep, host
  * clock read or self-pacing call anywhere in this file or the presentation. */
@@ -263,7 +263,7 @@ void twx_libretro_video_run(const twx_input *input)
         }
         g_video.native_boundaries += result.observed_frame_boundaries;
 
-        /* Any refusal, including the 228*320 no-sync bound, is fatal: the
+        /* Any refusal, including the selected region's no-sync bound, is fatal: the
          * presentation may already have advanced partial state. */
         if (result.samples_written) {
             int16_t pcm[TWX_LIBRETRO_AUDIO_SCRATCH_MAX];
@@ -298,7 +298,7 @@ void twx_libretro_video_run(const twx_input *input)
         /* The documented invariant compares native boundaries against complete
          * assembled frames published since the last reset, not only the
          * presentation's boundary counter. A guest can qualify VSYNC falls
-         * without ever completing a 160x192 frame; then presentation.boundaries
+         * without ever completing the selected region's cropped frame; then presentation.boundaries
          * rises with native_boundaries, so the check above stays at zero while
          * native_boundaries grows once per call. Compare against the
          * reset-relative publication count (frames_base was captured in the

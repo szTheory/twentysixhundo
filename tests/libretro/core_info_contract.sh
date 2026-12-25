@@ -176,11 +176,13 @@ check_positive() {
             || fail "needs_fullpath does not match the adapter"
         [ "$(abi_value library_name)" = "twentysixhundo" ] \
             || fail "adapter library_name is not twentysixhundo"
+        [ "$(abi_value library_version)" = "0.13.0" ] \
+            || fail "adapter library_version is not 0.13.0"
         if [ "$savestate" = "true" ]; then
             [ "$savestate_features" = "deterministic" ] \
                 || fail "savestate_features is not deterministic"
-            [ "$(abi_value serialize_size)" = "562" ] \
-                || fail "adapter serialize_size is not 562 while savestate is true"
+            [ "$(abi_value serialize_size)" = "692" ] \
+                || fail "adapter serialize_size is not 692 while savestate is true"
             [ "$(abi_value serialize_returns_false)" = "false" ] \
                 || fail "adapter serialize does not return true"
             [ "$(abi_value unserialize_returns_false)" = "false" ] \
@@ -212,7 +214,8 @@ check_positive() {
     [ "$corename" = "twentysixhundo" ] || fail "corename is not twentysixhundo"
 
     [ -n "$display_name" ] || fail "display_name is empty"
-    [ -n "$description" ] || fail "description is empty"
+    [ "$description" = "A deterministic Atari 2600 emulator core with an explicit nine-value cartridge mapper, an explicit ntsc or pal region option, and deterministic savestates over the native 692-byte snapshot (format 8 for NTSC, format 9 for PAL)." ] \
+        || fail "description does not name the nine-value mapper and snapshot contract"
     [ -n "$authors" ] || fail "authors is empty"
     [ -n "$categories" ] || fail "categories is empty"
 
@@ -339,6 +342,16 @@ case "$control" in
             's/^[[:space:]]*supported_extensions[[:space:]]*=.*/supported_extensions = "a26|bin|rom"/')
         expect_fail adapter_drift \
             "supported_extensions does not match the adapter" \
+            check_positive "$fixture" "$core_name" "$abi" "$display_version"
+        fixture=$(control_fixture stale_version \
+            's/^[[:space:]]*display_version[[:space:]]*=.*/display_version = "0.12.0"/')
+        expect_fail stale_version \
+            "display_version does not match the adapter library_version" \
+            check_positive "$fixture" "$core_name" "$abi" ""
+        fixture=$(control_fixture stale_description \
+            's/nine-value/five-value/')
+        expect_fail stale_description \
+            "description does not name the nine-value mapper and snapshot contract" \
             check_positive "$fixture" "$core_name" "$abi" "$display_version"
         ;;
     *)

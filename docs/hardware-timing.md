@@ -1,9 +1,9 @@
 # Selected CPU, bus, and raster timing
 
-This document records the source-backed subset exercised by the selected
-Diagnostic and Color profiles. It is a deterministic NTSC/unbanked-4-KiB
-emulator model, not a full 6507/TIA/RIOT implementation or original-console
-measurement.
+This document records source-backed subsets exercised by selected profiles and
+cartridge boards. They are deterministic emulator models, not a full
+6507/TIA/RIOT implementation or original-console measurements. Earlier
+NTSC/unbanked-4-KiB observations retain their stated scope.
 
 ## Sources and limits
 
@@ -609,7 +609,8 @@ only.
 
 ## Banked cartridge hotspot access semantics
 
-The banked boards (F8, F6 and F4; see [Cartridge boards](native-api.md#cartridge-boards))
+The F-series boards (F8, F6, F4 and their SuperChip variants; see
+[Cartridge boards](native-api.md#cartridge-boards))
 map one 4096-byte window of the image at a time. The selected rules, as
 implemented on the guest bus, are:
 
@@ -645,6 +646,59 @@ these rules differentially: they are model probes written against the rules,
 not hardware verification. In particular a `BIT` at a hotspot is a model probe,
 since reports about real cartridges conflict, and no commercial-title
 compatibility is claimed.
+
+### SuperChip RAM
+
+F8SC, F6SC and F4SC use the corresponding F-series hotspots and add one
+shared, unbanked 128-byte RAM array. After 13-bit address folding, the
+cartridge window `$1000–$10FF` shadows ROM in every bank. Writes to
+`$1000–$107F` store at `address & $7F`; reads from `$1080–$10FF` return that
+same RAM. A write to the read port is ignored by RAM. A read from the write
+port stores **and returns the pre-access shared bus latch**; it is destructive,
+not a ROM fallback. The access then updates the latch like any other read or
+write. CPU accesses, including dummy and read-modify-write cycles, occur in
+their normal bus order and can exercise these effects through aliases.
+
+Create and fresh load zero cartridge RAM; reset preserves it while selecting the
+F-series starting bank. Successful replacement clears the new cartridge RAM.
+A valid matching current snapshot restores RAM and selectors atomically;
+refused replacement or restore preserves the prior machine. Formats 1–7 cannot
+represent a SuperChip identity. These lifecycle and wrong-port rules are
+deterministic project policies, not physical power-on or electrical
+measurements. The [Horton mirror](https://atariage.com/2600/programming/bankswitch_sizes.txt)
+describes separate ports and 128 bytes; the cited [Stella implementation](https://github.com/stella-emu/stella/blob/b813fa078d16ff181fe29ecde92bff8e23bf6fab/src/emucore/CartEnhanced.cxx)
+models unwanted writes. Authored guest and direct-port probes distinguish the
+selected behavior from bank-local RAM, ROM fallback and non-destructive reads;
+they do not prove SARA recovery timing, physical latch values, or execution
+from cartridge RAM.
+
+### E0 sliced banking
+
+E0 uses an 8192-byte image divided into eight 1 KiB banks and four 1 KiB
+windows. Three selectors independently choose banks 0–7 for the first three
+windows; the fourth is fixed at bank 7, including the reset vectors. Load and
+reset select 4/5/6 for the first three windows. After 13-bit folding, reads
+and writes at `$1FE0–$1FE7`, `$1FE8–$1FEF`, and `$1FF0–$1FF7` select the
+low three address bits for windows 0, 1 and 2 respectively. Aliases act the
+same way; adjacent `$1FF8` does not select a bank. A switching read completes
+the access and returns the fixed-window ROM byte, while a switching write
+completes with its driven bus value. Fetches, dummy accesses and RMW cycles
+participate in the same CPU bus order. A successful matching snapshot restore
+recovers all three selectors; refused restore and replacement preserve the
+prior machine, and a successful replacement starts the selected new board.
+
+[Stella's E0 implementation](https://github.com/stella-emu/stella/blob/b813fa078d16ff181fe29ecde92bff8e23bf6fab/src/emucore/CartE0.cxx)
+and [REFORGE's mapper discussion](https://www.portthepast.com/reforge/research/atari2600/)
+describe the sliced geometry; Stella also offers random and 4/5/6 startup.
+Indeterminate and 7/7/7 startup remain plausible alternatives. The modified
+Horton mirror's prose ends the third range at `$1FF8`, while its mapper key
+ends at `$1FF7`; the original was unavailable for comparison. Choosing 4/5/6,
+the `$1FF7` endpoint and the fixed-slice read result is project policy, not a
+settled electrical latch timing claim. The authored guest and direct matrix
+test selector independence, all eight banks, both access directions, aliases,
+neighbors and cycle results. These comparisons and probes do not establish
+physical hardware behavior or broad cartridge compatibility. The full evidence,
+competing models and limitations are in [cartridge board design](cartridge-board-design.md).
 
 ## Documented NMOS opcode coverage and refusals
 

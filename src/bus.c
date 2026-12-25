@@ -83,8 +83,45 @@ static void cartridge_hotspot(twx_machine *machine, uint16_t physical_address)
 
     if (index < machine->cart_state.hotspot_count) {
         machine->cart_state.bank = (uint8_t)index;
-        machine->cart_state.bank_offset = (uint16_t)(index << 12);
+        machine->cart_state.bank_offset =
+            (uint16_t)(index << machine->cart_state.bank_shift);
     }
+}
+
+static void e0_select(twx_machine *machine, uint16_t address)
+{
+    const twx_cartridge_board *board = twx_cartridge_board_find(machine->cartridge_board);
+    size_t i;
+    for (i = 0u; i < board->register_count; ++i) {
+        const twx_cartridge_register *reg = &board->registers[i];
+        if (address >= reg->first && address <= reg->last) {
+            const uint8_t bank = (uint8_t)(address & 7u);
+            if (i == 0u) {
+                machine->cart_state.bank = bank;
+                machine->cart_state.bank_offset = (uint16_t)((uint16_t)bank << board->bank_shift);
+            } else {
+                machine->cart_state.selectors[i - 1u] = bank;
+            }
+            break;
+        }
+    }
+}
+
+static size_t e0_rom_index(const twx_machine *machine, uint16_t address)
+{
+    const twx_cartridge_board *board = twx_cartridge_board_find(machine->cartridge_board);
+    const unsigned window = (address & 0x0fffu) >> board->bank_shift;
+    const uint8_t bank = window == 0u ? machine->cart_state.bank :
+        window == 3u ? board->fixed_final_bank : machine->cart_state.selectors[window - 1u];
+    return ((size_t)bank << board->bank_shift) | (address & board->mirror_mask);
+}
+
+static bool cartridge_ram_window(const twx_machine *machine, uint16_t address)
+{
+    return address >= 0x1000u && address <= 0x10ffu &&
+        (machine->cartridge_board == TWX_CART_BANKED_F8SC_8K ||
+         machine->cartridge_board == TWX_CART_BANKED_F6SC_16K ||
+         machine->cartridge_board == TWX_CART_BANKED_F4SC_32K);
 }
 
 uint8_t twx_bus_read(twx_machine *machine, uint16_t address)
@@ -95,9 +132,20 @@ uint8_t twx_bus_read(twx_machine *machine, uint16_t address)
 
     switch (device) {
     case TWX_BUS_CARTRIDGE:
-        cartridge_hotspot(machine, physical_address);
-        value = machine->cartridge[machine->cart_state.bank_offset +
-                                   (physical_address & machine->cartridge_mask)];
+        if (machine->cartridge_board == TWX_CART_BANKED_E0_8K) {
+            e0_select(machine, physical_address);
+            value = machine->cartridge[e0_rom_index(machine, physical_address)];
+        } else if (cartridge_ram_window(machine, physical_address)) {
+            const uint16_t index = physical_address & 0x7fu;
+            if (physical_address < 0x1080u) {
+                machine->cart_ram[index] = machine->bus_latch;
+            }
+            value = machine->cart_ram[index];
+        } else {
+            cartridge_hotspot(machine, physical_address);
+            value = machine->cartridge[machine->cart_state.bank_offset +
+                                       (physical_address & machine->cartridge_mask)];
+        }
         break;
     case TWX_BUS_TIA:
         value = twx_tia_read(machine, (uint8_t)physical_address);
@@ -139,7 +187,15 @@ void twx_bus_write(twx_machine *machine, uint16_t address, uint8_t value)
         twx_riot_write(machine, physical_address, value);
         break;
     case TWX_BUS_CARTRIDGE:
-        cartridge_hotspot(machine, physical_address);
+        if (machine->cartridge_board == TWX_CART_BANKED_E0_8K) {
+            e0_select(machine, physical_address);
+        } else if (cartridge_ram_window(machine, physical_address)) {
+            if (physical_address < 0x1080u) {
+                machine->cart_ram[physical_address & 0x7fu] = value;
+            }
+        } else {
+            cartridge_hotspot(machine, physical_address);
+        }
         break;
     default:
         break;

@@ -10,12 +10,12 @@ extern "C" {
 #endif
 
 #define TWX_API_VERSION 1u
-#define TWX_SNAPSHOT_FORMAT_VERSION 6u
-/* The version number names the timing domain of a snapshot record. NTSC keeps
- * writing version 6; PAL writes version 7 at the same 562-byte extent (the
+#define TWX_SNAPSHOT_FORMAT_VERSION 8u
+/* The version number names the timing domain of a snapshot record. NTSC
+ * writes version 8; PAL writes version 9 at the same 692-byte extent (the
  * version, not the extent, is the domain). A record whose version and profile
  * wire disagree is refused at decode. */
-#define TWX_SNAPSHOT_FORMAT_VERSION_PAL 7u
+#define TWX_SNAPSHOT_FORMAT_VERSION_PAL 9u
 
 /* Per-domain audio resampler pair. The output stage advances its rational
  * phase by STEP per color clock and emits a sample each time the phase reaches
@@ -74,12 +74,16 @@ typedef enum twx_cartridge_id {
     TWX_CART_UNBANKED_2K = 1,
     TWX_CART_BANKED_F8_8K = 2,
     TWX_CART_BANKED_F6_16K = 3,
-    TWX_CART_BANKED_F4_32K = 4
+    TWX_CART_BANKED_F4_32K = 4,
+    TWX_CART_BANKED_F8SC_8K = 5,
+    TWX_CART_BANKED_F6SC_16K = 6,
+    TWX_CART_BANKED_F4SC_32K = 7,
+    TWX_CART_BANKED_E0_8K = 8
 } twx_cartridge_id;
 
 /* Static description of one cartridge board. name has static lifetime;
  * image_size is the exact byte count a load must supply; ram_bytes is the
- * cartridge-resident RAM (zero for every current board). This record is
+ * cartridge-resident RAM. Some described boards are not yet loadable. This record is
  * fixed for API layout 1: it carries no size or version member, so any field
  * change requires a new layout number. Callers pass a pointer to a complete
  * layout-1 twx_cartridge_info. */
@@ -171,7 +175,8 @@ void twx_machine_destroy(twx_machine *machine);
 
 /* Load copies exactly 4096 bytes for TWX_CART_UNBANKED_4K, 2048 for
  * TWX_CART_UNBANKED_2K, 8192 for TWX_CART_BANKED_F8_8K, 16384 for
- * TWX_CART_BANKED_F6_16K or 32768 for TWX_CART_BANKED_F4_32K. The size must
+ * TWX_CART_BANKED_F6_16K or 32768 for TWX_CART_BANKED_F4_32K. F8SC, F6SC and
+ * F4SC use the same respective extents; E0 uses 8192 bytes. The size must
  * match the named board exactly; the core never infers a board from a size.
  * Load then resets the machine to a fresh normal
  * reset-vector boot. The input bytes remain owned by the caller and may be
@@ -181,7 +186,7 @@ void twx_machine_destroy(twx_machine *machine);
  * and complete machine session, including the selected bank; accepted
  * replacement performs no allocation after create.
  *
- * A banked board maps one 4096-byte window of its image at a time into the
+ * An F-series board maps one 4096-byte window of its image at a time into the
  * cartridge address space. The guest chooses the window with bus accesses to
  * hotspot addresses: F8 $1FF8-$1FF9, F6 $1FF6-$1FF9 and F4 $1FF4-$1FFB, the
  * first address selecting bank 0, folded through the 13-bit address so that
@@ -192,7 +197,18 @@ void twx_machine_destroy(twx_machine *machine);
  * emulator model policy, not a statement about physical power-on behavior. The
  * byte returned on the cycle that touches a hotspot is the byte of the newly
  * selected bank, also model policy. There is deliberately no query that
- * reports the selected bank. */
+ * reports the selected bank. SuperChip variants share 128 bytes of RAM across
+ * banks: writes at $1000-$107F store RAM; reads there store and return the
+ * preceding shared bus latch; $1080-$10FF reads RAM and ignores writes.
+ * Addresses fold to 13 bits. Load or replacement clears RAM; reset retains it.
+ *
+ * E0 has eight 1024-byte banks (shift 10), no RAM and four windows.
+ * Three independent selectors start at 4/5/6; the fourth is fixed at 7,
+ * including vectors. Reads and writes at $1FE0-$1FE7, $1FE8-$1FEF and
+ * $1FF0-$1FF7 select A0-A2, including bank 7, for windows 0, 1 and 2.
+ * Addresses fold through 13 bits; neighbors do not switch. A hotspot read
+ * returns the fixed bank byte; a write drives its supplied byte. Startup,
+ * endpoint and read timing are model policies, not hardware measurements. */
 twx_status twx_machine_load_cartridge(
     twx_machine *machine,
     twx_cartridge_id cartridge,
@@ -200,8 +216,7 @@ twx_status twx_machine_load_cartridge(
     size_t size);
 /* Host reset retains the cartridge and restarts its normal boot with the
  * named deterministic profile seeds. It does not assert guest Reset/Select.
- * Reset returns a banked board to its starting window (the last bank, model
- * policy as stated at load). Null is TWX_INVALID_ARGUMENT; a machine without
+ * Reset restores the F-series last bank or E0 selectors 4/5/6, as stated at load. Null is TWX_INVALID_ARGUMENT; a machine without
  * content is TWX_NO_CARTRIDGE and remains unchanged. */
 twx_status twx_machine_reset(twx_machine *machine);
 
@@ -213,11 +228,13 @@ twx_status twx_machine_reset(twx_machine *machine);
  * the per-channel TIA audio generator state (bytes 393-404) and the core-owned
  * output-stage state (bytes 405-560). Format 6 appends the shared bus latch as
  * a single byte at absolute offset 561, after the unchanged format-5 prefix.
- * This implementation saves format 6 on an NTSC profile wire and format 7 on
- * the PAL wire; both are the same 562-byte extent and the v7 layout is the v6
- * layout unchanged. Restore accepts valid exact formats 1-7 for matching
+ * Formats 6 and 7 share the 562-byte layout. Formats 8 and 9 are 692 bytes:
+ * they retain that prefix and append cartridge RAM at 562-689 and the two
+ * additional E0 selectors at 690-691. Selector zero remains at 371. The core
+ * saves format 8 for NTSC and format 9 for PAL. Restore accepts formats 1-9 for matching
  * identity: format 6 is accepted only with an NTSC profile wire and format 7
- * only with the PAL wire, while formats 1-5 carry the profile wire (which must
+ * only with the PAL wire; formats 8 and 9 follow the same respective domains.
+ * Formats 1-5 carry the profile wire (which must
  * match the machine's loaded profile) and add no version-domain constraint.
  * Formats 1-5 seed the appended groups at their
  * documented reset values and seed the bus latch to 0xFF, because a legacy
@@ -229,8 +246,8 @@ twx_status twx_machine_reset(twx_machine *machine);
  * meaning requires a new version. This does not promise equal guest behavior
  * across emulator builds. Format version is independent of TWX_API_VERSION.
  *
- * The format-6 field reference is docs/snapshot-format-v6.md; it also
- * describes the unchanged format-7 layout.
+ * The current field and validation reference is docs/snapshot-format-v8.md;
+ * earlier field tables and seeding rules are linked there.
  *
  * The core encodes only deterministic machine state: these calls perform no
  * allocation, file I/O, host-clock reads, or presentation work. Snapshot
@@ -238,15 +255,15 @@ twx_status twx_machine_reset(twx_machine *machine);
  * Calls on the same machine handle must be serialized. */
 /* Null arguments return TWX_INVALID_ARGUMENT. A machine without content
  * returns TWX_NO_CARTRIDGE and leaves `out_size` unchanged; success reports
- * exactly 562 bytes for format 6 (NTSC) or format 7 (PAL). */
+ * exactly 692 bytes for format 8 (NTSC) or format 9 (PAL), for every supported board. */
 twx_status twx_machine_snapshot_size(const twx_machine *machine,
                                      size_t *out_size);
 
 /* A non-null `written` is set to zero before validation. Null machine, output,
  * or `written` returns TWX_INVALID_ARGUMENT; missing content returns
- * TWX_NO_CARTRIDGE; capacity below 562 returns TWX_OUTPUT_TOO_SMALL. Every
- * refusal leaves `out` unchanged. On success exactly 562 bytes are written
- * and `written` is set to 562; bytes after that prefix remain unchanged.
+ * TWX_NO_CARTRIDGE; capacity below 692 returns TWX_OUTPUT_TOO_SMALL. Every
+ * refusal leaves `out` unchanged. On success exactly 692 bytes are written
+ * and `written` is set to 692; bytes after that prefix remain unchanged.
  * `written` must not overlap the destination span, and the caller must
  * provide valid storage for `capacity` bytes. */
 twx_status twx_machine_save_snapshot(const twx_machine *machine,
@@ -255,14 +272,16 @@ twx_status twx_machine_save_snapshot(const twx_machine *machine,
                                      size_t *written);
 
 /* Restore accepts an exact format-1, format-2, format-3, format-4, format-5,
- * format-6, or format-7 snapshot bound to the machine's loaded profile and
+ * format-6, format-7, format-8, or format-9 snapshot bound to the machine's loaded profile and
  * exact cartridge identity. Format 6 requires an NTSC profile wire and format
- * 7 requires the PAL wire; formats 1-5 must match the loaded profile wire but
+ * 7 requires the PAL wire; formats 8 and 9 use those respective domains.
+ * Formats 1-5 must match the loaded profile wire but
  * carry no version-domain constraint.
  * Malformed data returns
  * TWX_INVALID_SNAPSHOT, an unknown format version returns
  * TWX_UNSUPPORTED_SNAPSHOT_VERSION, and a different loaded identity returns
  * TWX_SNAPSHOT_MISMATCH. Every refusal preserves the complete live machine.
+ * Formats 1-7 cannot encode a SuperChip or E0 identity and cannot restore it.
  * The entire candidate is validated before any state is applied. */
 twx_status twx_machine_restore_snapshot(twx_machine *machine,
                                         const uint8_t *bytes,

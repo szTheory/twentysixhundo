@@ -30,6 +30,7 @@
 #include "presentation.h"
 #include <twentysixhundo/twentysixhundo.h>
 #include "diagnostic_recipe_internal.h"
+#include "internal/twx_internal.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -396,8 +397,161 @@ static int run_controls(void)
     return 0;
 }
 
+typedef struct timing_observation {
+    unsigned total, sync, top_blank, picture, bottom_blank;
+} timing_observation;
+
+static int advance_clock(twx_machine *machine, twx_av_sample *sample)
+{
+    twx_input input = {0};
+    twx_advance_result result = {0};
+    twx_output_buffers output = {sample, 1, TWX_CAPTURE_VIDEO};
+    return twx_machine_advance(machine, &input, 1, &output, &result) == TWX_OK &&
+           result.samples_written == 1 && result.stop_reason == TWX_STOP_BUDGET_EXHAUSTED;
+}
+
+/* Seed after reset's clear loop, at the first VSYNC assertion, before the
+ * guest reads either selector. Only full subsequent frames are measured. */
+static int observe_timing(const uint8_t *image, unsigned width_index,
+                          unsigned variant_index, int seed, timing_observation *o)
+{
+    twx_machine *m = NULL;
+    twx_av_sample sample, line[LINE_CLOCKS];
+    unsigned seen_width = 0, seen_variant = 0, phase = 0, start = 0;
+    int ok = 0;
+    memset(o, 0, sizeof *o);
+    if (twx_machine_create(TWX_PROFILE_PAL_COLOR, &m) != TWX_OK) return 0;
+    if (twx_machine_load_cartridge(m, TWX_CART_UNBANKED_4K, image,
+                                   TWX_FIXTURE_ROM_SIZE) != TWX_OK) goto done;
+    for (unsigned i = 0; i < 10000; ++i) {
+        if (!advance_clock(m, &sample)) goto done;
+        if (sample.video_flags & TWX_VIDEO_VSYNC) { phase = 1; break; }
+    }
+    if (!phase) goto done;
+    if (seed) {
+        twx_bus_write(m, 0x81, (uint8_t)(variant_index * 2));
+        twx_bus_write(m, 0x82, (uint8_t)width_index);
+    }
+    twx_test_trace_clear(m);
+    while (m->horizontal_clock != 0) if (!advance_clock(m, &sample)) goto done;
+    for (unsigned i = 0; i < 1100; ++i) {
+        unsigned flags, sync, blank;
+        if (!advance_line(m, line)) goto done;
+        if (seed && (!seen_width || !seen_variant)) {
+            for (size_t j = 0; j < twx_test_trace_count(m); ++j) {
+                twx_bus_trace_record r;
+                if (!twx_test_trace_get(m, j, &r) || r.write) continue;
+                if (r.address == 0x82 && r.value == width_index) seen_width = 1;
+                if (r.address == 0x81 && r.value == variant_index * 2) seen_variant = 1;
+            }
+            twx_test_trace_clear(m);
+        }
+        /* Late-line samples reflect writes made on the current scanline. */
+        flags = line[227].video_flags;
+        sync = (flags & TWX_VIDEO_VSYNC) != 0;
+        blank = (flags & TWX_VIDEO_VBLANK) != 0;
+        if (sync && phase == 2) {
+            phase = 3;
+            start = i;
+        }
+        if (!sync && phase == 1) phase = 2;
+        if (phase == 3 || (phase == 4 && !sync)) {
+            ++o->total;
+            if (sync) ++o->sync;
+            else if (blank && o->picture == 0) ++o->top_blank;
+            else if (!blank) ++o->picture;
+            else ++o->bottom_blank;
+        }
+        if (phase == 3 && !sync) phase = 4;
+        else if (phase == 4 && sync) { ok = i - start == o->total; break; }
+    }
+    if (seed && (!seen_width || !seen_variant)) ok = 0;
+done:
+    twx_machine_destroy(m);
+    return ok;
+}
+
+static int timing_matches(const timing_observation *o, unsigned width,
+                          unsigned variant, int fixed, int wrong_split)
+{
+    return o->total == variant + (fixed == 1 ? 1 : fixed == 2 ? 0 : width - 2) &&
+           o->sync == width && o->top_blank == (wrong_split ? 45u : 44u) &&
+           o->picture == 228u && o->bottom_blank == variant - (wrong_split == 1 ? 275u : wrong_split == 2 ? 276u : 274u);
+}
+
+/* The guest advances both selectors every four frames. Verify this unseeded
+ * schedule first; begin at frame 1 and discard its incomplete predecessor. */
+static int verify_natural_schedule(const uint8_t *image)
+{
+    static const unsigned variants[] = {284, 312, 336, 342};
+    twx_machine *m = NULL;
+    twx_av_sample sample, line[LINE_CLOCKS];
+    unsigned phase = 0, start = 0, sync_lines = 0, frame = 1;
+    int ok = 0;
+    if (twx_machine_create(TWX_PROFILE_PAL_COLOR, &m) != TWX_OK) return 0;
+    if (twx_machine_load_cartridge(m, TWX_CART_UNBANKED_4K, image,
+                                   TWX_FIXTURE_ROM_SIZE) != TWX_OK) goto done;
+    for (unsigned i = 0; i < 10000; ++i) {
+        if (!advance_clock(m, &sample)) goto done;
+        if (sample.video_flags & TWX_VIDEO_VSYNC) { phase = 1; break; }
+    }
+    if (!phase) goto done;
+    while (m->horizontal_clock != 0) if (!advance_clock(m, &sample)) goto done;
+    for (unsigned i = 0; i < 6200; ++i) {
+        unsigned sync;
+        if (!advance_line(m, line)) goto done;
+        sync = (line[227].video_flags & TWX_VIDEO_VSYNC) != 0;
+        if (phase == 1 && !sync) phase = 2;
+        else if (phase == 2 && sync) { start = i; sync_lines = 1; phase = 3; }
+        else if (phase == 3 && sync) ++sync_lines;
+        else if (phase == 3 && !sync) phase = 4;
+        else if (phase == 4 && sync) {
+            unsigned index = (frame / 4) % 4;
+            if (sync_lines != index + 1 ||
+                i - start != variants[index] + index - 1) goto done;
+            if (++frame == 17) { ok = 1; break; }
+            start = i; sync_lines = 1; phase = 3;
+        }
+    }
+done:
+    twx_machine_destroy(m);
+    return ok;
+}
+
+static int run_timing(const char *path, int controls)
+{
+    static const unsigned variants[] = {284, 312, 336, 342};
+    static const unsigned ceilings[] = {883, 969, 1043, 1062};
+    uint8_t image[TWX_FIXTURE_ROM_SIZE];
+    timing_observation o;
+    if (!read_bounded_image(path, image)) HARNESS_FAILURE("cannot read admitted PAL image");
+    if (!verify_natural_schedule(image)) HARNESS_FAILURE("unaltered selector schedule mismatch");
+    if (!observe_timing(image, 0, 0, 0, &o) || !timing_matches(&o, 1, 284, 0, 0))
+        HARNESS_FAILURE("unaltered PAL schedule did not match its initial pair: %u/%u/%u/%u total=%u", o.sync, o.top_blank, o.picture, o.bottom_blank, o.total);
+    for (unsigned w = 1; w <= 4; ++w) for (unsigned v = 0; v < 4; ++v) {
+        if (!observe_timing(image, w - 1, v, 1, &o)) HARNESS_FAILURE("timing capture or selector trace failed for %u/%u", w, variants[v]);
+        if (!timing_matches(&o, w, variants[v], 0, 0)) {
+            fprintf(stderr, "PAL_DIAGNOSTIC_TIMING_MISMATCH: width=%u variant=%u measured=%u/%u/%u/%u total=%u\n", w, variants[v], o.sync, o.top_blank, o.picture, o.bottom_blank, o.total);
+            return 1;
+        }
+        if (controls && w != 3 && timing_matches(&o, w, variants[v], 1, 0)) HARNESS_FAILURE("fixed-length control accepted width %u", w);
+        if (controls && w == 3 && variants[v] == 312) {
+            if (timing_matches(&o, w, variants[v], 0, 1) || o.top_blank == 45u || o.bottom_blank == 37u)
+                HARNESS_FAILURE("same-length 45/37 blank split control accepted");
+            if (timing_matches(&o, w, variants[v], 2, 2) || o.bottom_blank == 36u || o.total == 312u)
+                HARNESS_FAILURE("historical 45/36 model accepted");
+        }
+        if (w == 4 && ((uint64_t)o.total * 228u * 48000u + 3546893u) / 3546894u != ceilings[v])
+            HARNESS_FAILURE("width-4 sample ceiling mismatch for %u", variants[v]);
+    }
+    puts(controls ? "PAL_DIAGNOSTIC_TIMING_CONTROLS_PASS" : "PAL_DIAGNOSTIC_TIMING_PASS pairs=16");
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
+    if (argc == 3 && strcmp(argv[1], "--timing") == 0) return run_timing(argv[2], 0);
+    if (argc == 3 && strcmp(argv[1], "--timing-controls") == 0) return run_timing(argv[2], 1);
     if (argc == 3 && strcmp(argv[1], "--control") == 0 &&
         strcmp(argv[2], "all") == 0) {
         return run_controls();

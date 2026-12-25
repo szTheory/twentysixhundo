@@ -190,7 +190,7 @@ Physical playability and perceived audio or pacing remain unverified.
 - Classification: `f8-8k` (8K F8 banked, 8192-byte standard dump).
 - Evidence class: owner-observed, confirmed.
 - Basis: the canonical cartridge list records Beamrider as 8K F8, and the core's
-  explicit board extents give `f8-8k` an 8192-byte image. The five explicit
+  explicit board extents give `f8-8k` an 8192-byte image. The nine explicit
   mapper values come from `hosts/libretro/mapper.c`; the extents come from
   `src/cartridge_4k.c`. The board is selected explicitly and never inferred from
   the image size. This is a correction: the default `unbanked-4k` is wrong.
@@ -200,7 +200,8 @@ Physical playability and perceived audio or pacing remain unverified.
 - Owner test: in RetroArch Quick Menu -> Core Options, set `twx_mapper` to
   `f8-8k`, load Beamrider, and confirm it boots and plays. Report the selected
   mapper and the image byte size. A refusal naming 8192 bytes means the mapper
-  is wrong; a load under `f8-8k` confirms the determination.
+  is wrong; loading under `f8-8k` confirms that the extent is accepted, not
+  the identity of the image, since F8SC and E0 also accept 8192 bytes.
 - Observed: the Deck harness admitted the 8192-byte image under `f8-8k`, and the
   wrong-mapper control refused path-free. The guest then produced no VSYNC, so
   presentation refused at call 1; that is a separate failure from the mapper.

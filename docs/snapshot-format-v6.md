@@ -1,5 +1,9 @@
 # Native snapshot format 6
 
+**Historical specification.** The descriptions below record the contract when
+this format was current. For the current writer and all accepted version rows,
+see the [current snapshot contract](snapshot-format.md#current-formats-and-historical-records).
+
 Format 6 is the current fixed-width, little-endian encoding of one loaded
 `twentysixhundo` machine. New saves are exactly **562 bytes**: a 64-byte header
 and a 498-byte payload. The record contains no C object representation,

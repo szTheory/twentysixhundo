@@ -3,7 +3,7 @@
  * The version probe selects the frontend's supported registration API. The
  * return value of a set call is deliberately ignored: SET_CORE_OPTIONS_V2
  * returns whether categories are enabled, not whether registration succeeded,
- * so it must never choose a fallback. The five mapper value strings agree
+ * so it must never choose a fallback. The nine mapper value strings agree
  * exactly with the table in mapper.c, and unbanked-4k is first for the v0
  * default. twx_palette is presentation-only: region follows the loaded
  * television region, and an explicit ntsc or pal selects that table. It never
@@ -39,6 +39,10 @@ static struct retro_core_option_v2_definition twx_option_definitions_v2[] = {
             {"f8-8k", NULL},
             {"f6-16k", NULL},
             {"f4-32k", NULL},
+            {"f8sc-8k", NULL},
+            {"f6sc-16k", NULL},
+            {"f4sc-32k", NULL},
+            {"e0-8k", NULL},
             {NULL, NULL}
         },
         "unbanked-4k"
@@ -83,6 +87,10 @@ static struct retro_core_option_definition twx_option_definitions_v1[] = {
             {"f8-8k", NULL},
             {"f6-16k", NULL},
             {"f4-32k", NULL},
+            {"f8sc-8k", NULL},
+            {"f6sc-16k", NULL},
+            {"f4sc-32k", NULL},
+            {"e0-8k", NULL},
             {NULL, NULL}
         },
         "unbanked-4k"
@@ -109,7 +117,7 @@ static struct retro_variable twx_option_variables_v0[] = {
     },
     {
         "twx_mapper",
-        "Cartridge Mapper; unbanked-4k|unbanked-2k|f8-8k|f6-16k|f4-32k"
+        "Cartridge Mapper; unbanked-4k|unbanked-2k|f8-8k|f6-16k|f4-32k|f8sc-8k|f6sc-16k|f4sc-32k|e0-8k"
     },
     {
         "twx_palette",

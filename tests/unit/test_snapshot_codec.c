@@ -1,4 +1,5 @@
 #include "internal/twx_internal.h"
+#include "../fixtures/snapshot_wire_expectations.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -247,7 +248,7 @@ static const uint8_t format5_state_golden[TWX_SNAPSHOT_V5_SIZE] = {
  * [15]=-1 (ring sum 0), yields level_q23 = 0x0000009900000000/128 = 612*2^23,
  * non-negative and Q23-aligned with level 612 a legal gain multiple; the output
  * is far inside +/-2^48, so audio_output_state_valid accepts the record. A
- * decode-then-re-encode round trip must reproduce this full 562-byte record,
+ * the historical projection of a re-save must reproduce this 562-byte record,
  * proving the golden is decoder-valid and the encoder reads the live latch. */
 static const uint8_t format6_state_golden[TWX_SNAPSHOT_V6_SIZE] = {
     [0] = 'T', [1] = 'W', [2] = 'X', [3] = 'S',
@@ -293,8 +294,15 @@ static const uint8_t format6_state_golden[TWX_SNAPSHOT_V6_SIZE] = {
  * eight timer bytes differ from the reset-encode golden. */
 static void twx_test_stopped_timer_golden(uint8_t out[TWX_SNAPSHOT_SIZE])
 {
-    (void)memcpy(out, format6_golden, TWX_SNAPSHOT_SIZE);
+    (void)snapshot65_expected(out, 0, 0, 0);
     (void)memset(out + 196, 0, 8u);
+}
+
+static int current_matches_v6(const uint8_t *current, const uint8_t legacy[562], unsigned profile)
+{
+    uint8_t projected[562];
+    return snapshot65_project(projected, current, profile) &&
+           memcmp(projected, legacy, sizeof projected) == 0;
 }
 
 static int fail(const char *case_name, const char *detail)
@@ -361,6 +369,75 @@ static int legacy_prefix_matches(const uint8_t *v5,
                                  const uint8_t *legacy,
                                  size_t legacy_size);
 
+static int case_snapshot65_goldens(void)
+{
+    static const size_t sizes[9] = {4096, 2048, 8192, 16384, 32768,
+                                    8192, 16384, 32768, 8192};
+    static const unsigned order[9] = {5, 0, 1, 2, 3, 4, 6, 7, 8};
+    static const uint16_t hotspots[3] = {0x1ff8u, 0x1ff6u, 0x1ff4u};
+    uint8_t image[32768] = {0}, expected[692], guarded[694], copy[692], again[692];
+    unsigned p, n, seeded;
+    for (p = 0; p < 3; ++p) for (n = 0; n < 9; ++n) {
+        unsigned board = order[n];
+        for (seeded = 0; seeded <= (board >= 5); ++seeded) {
+            twx_machine *source = NULL, *target = NULL;
+            twx_status status;
+            size_t size = 0, written = 0, i, difference;
+            int ok = 0;
+            if (twx_machine_create((twx_profile_id)p, &source) != TWX_OK ||
+                twx_machine_create((twx_profile_id)p, &target) != TWX_OK ||
+                twx_machine_load_cartridge(source, (twx_cartridge_id)board, image, sizes[board]) != TWX_OK ||
+                twx_machine_load_cartridge(target, (twx_cartridge_id)board, image, sizes[board]) != TWX_OK)
+                goto golden_done;
+            status = twx_machine_snapshot_size(source, &size);
+            if (status != TWX_OK) {
+                if (board == 5 && p == 0 && !seeded)
+                    (void)printf("SNAPSHOT65_RED field=sc_size expected=TWX_OK actual=%s\n",
+                                 status == TWX_UNSUPPORTED_CARTRIDGE ? "TWX_UNSUPPORTED_CARTRIDGE" : "OTHER");
+                goto golden_done;
+            }
+            if (size != 692) goto golden_done;
+            if (seeded) {
+                if (board == 8) {
+                    twx_bus_write(source, 0x1fe1u, 0);
+                    twx_bus_write(source, 0x1feau, 0);
+                    twx_bus_write(source, 0x1ff3u, 0);
+                } else {
+                    for (i = 0; i < 128; ++i)
+                        twx_bus_write(source, (uint16_t)(0x1000u + i), (uint8_t)(i ^ 0xa5u));
+                    twx_bus_write(source, hotspots[board - 5], 0);
+                }
+                twx_bus_write(source, 0x0080u, 0x5au);
+            }
+            (void)memset(guarded, 0xa5, sizeof guarded);
+            if (!snapshot65_expected(expected, board, p, (int)seeded) ||
+                twx_machine_save_snapshot(source, guarded + 1, 692, &written) != TWX_OK ||
+                written != 692 || guarded[0] != 0xa5 || guarded[693] != 0xa5)
+                goto golden_done;
+            difference = snapshot65_difference(expected, guarded + 1, 692);
+            if (difference != 692) {
+                (void)printf("# SNAPSHOT65_MISMATCH board=%u profile=%u seeded=%u offset=%zu expected=%02x actual=%02x\n",
+                             board, p, seeded, difference, expected[difference], guarded[1 + difference]);
+                goto golden_done;
+            }
+            (void)memcpy(copy, guarded + 1, sizeof copy);
+            if (twx_machine_restore_snapshot(target, guarded + 1, 692) != TWX_OK ||
+                memcmp(copy, guarded + 1, 692) != 0 ||
+                target->cart_state.bank_offset != (uint16_t)(target->cart_state.bank << target->cart_state.bank_shift) ||
+                twx_machine_save_snapshot(target, again, sizeof again, &written) != TWX_OK ||
+                written != 692 || memcmp(again, expected, 692) != 0)
+                goto golden_done;
+            ok = 1;
+golden_done:
+            twx_machine_destroy(target);
+            twx_machine_destroy(source);
+            if (!ok) return fail("snapshot65 golden", "current snapshot mismatch");
+        }
+    }
+    puts("SNAPSHOT65_GOLDEN_PASS boards=9 profiles=3 cases=27");
+    return 1;
+}
+
 static int case_wire(void)
 {
     uint8_t image[TWX_ROM_SIZE] = {0};
@@ -385,6 +462,7 @@ static int case_wire(void)
     size_t ci;
     int ok = 0;
 
+    if (!case_snapshot65_goldens()) goto done;
     if (twx_machine_create(TWX_PROFILE_NTSC_DIAGNOSTIC, &machine) != TWX_OK ||
         machine == NULL ||
         twx_machine_load_cartridge(machine, TWX_CART_UNBANKED_4K,
@@ -398,19 +476,12 @@ static int case_wire(void)
         fail("wire", "encode failed or crossed its output canaries");
         goto done;
     }
-    if (memcmp(guarded + 1u, format6_golden, TWX_SNAPSHOT_SIZE) != 0) {
-        size_t i;
-        for (i = 0u; i < TWX_SNAPSHOT_SIZE; ++i) {
-            if (guarded[i + 1u] != format6_golden[i]) {
-                (void)printf("# ORACLE_MISMATCH: wire byte %zu expected=%02x actual=%02x\n",
-                             i, format6_golden[i], guarded[i + 1u]);
-                break;
-            }
-        }
+    if (!current_matches_v6(guarded + 1u, format6_golden, 0)) {
+        fail("wire", "current reset did not project to historical golden");
         goto done;
     }
     if (!twx_snapshot_encode(machine, second) ||
-        memcmp(second, format6_golden, sizeof(second)) != 0) {
+        !current_matches_v6(second, format6_golden, 0)) {
         fail("wire", "repeated save differed from the complete golden image");
         goto done;
     }
@@ -422,14 +493,13 @@ static int case_wire(void)
                                   TWX_SNAPSHOT_SIZE, &written) != TWX_OK ||
         written != TWX_SNAPSHOT_SIZE || api_output[0] != 0xa5u ||
         api_output[sizeof(api_output) - 1u] != 0xa5u ||
-        memcmp(api_output + 1u, format6_golden,
-               TWX_SNAPSHOT_SIZE) != 0) {
-        fail("wire", "public snapshot sizing or save did not report format 6");
+        !current_matches_v6(api_output + 1u, format6_golden, 0)) {
+        fail("wire", "public snapshot sizing, save or historical projection did not match");
         goto done;
     }
-    if (api_output[9] != 6u || api_output[29] != 0xf2u ||
-        api_output[30] != 0x01u) {
-        fail("wire", "public snapshot save did not report wire version 6 payload 498");
+    if (api_output[9] != 8u || api_output[29] != 0x74u ||
+        api_output[30] != 0x02u) {
+        fail("wire", "public snapshot save did not report wire version 8 payload 628");
         goto done;
     }
 
@@ -482,7 +552,7 @@ static int case_wire(void)
         fail("wire", "could not encode pre-refusal target");
         goto done;
     }
-    (void)memcpy(refused, format6_golden, sizeof(refused));
+    (void)snapshot65_expected(refused, 0, 0, 0);
     refused[12] = 1u;
     if (twx_snapshot_decode(machine, refused, sizeof(refused)) !=
             TWX_SNAPSHOT_RESULT_INVALID ||
@@ -530,7 +600,7 @@ static int case_wire(void)
     state_machine->audio_output.preclamp_clip_count = 0xffffffffu;
     state_machine->bus_latch = 0x5au;
     if (!twx_snapshot_encode(state_machine, state_wire) ||
-        memcmp(state_wire, format6_state_golden, sizeof(state_wire)) != 0) {
+        !current_matches_v6(state_wire, format6_state_golden, 1)) {
         fail("wire",
              "nonzero appended state did not encode the format-6 state golden");
         goto done;
@@ -555,8 +625,7 @@ static int case_wire(void)
                                 sizeof(format6_state_golden)) !=
                 TWX_SNAPSHOT_RESULT_OK ||
             !twx_snapshot_encode(round_trip, state_wire) ||
-            memcmp(state_wire, format6_state_golden,
-                   sizeof(state_wire)) != 0 ||
+            !current_matches_v6(state_wire, format6_state_golden, 1) ||
             state_wire[561] != 0x5au) {
             twx_machine_destroy(round_trip);
             fail("wire",
@@ -566,7 +635,7 @@ static int case_wire(void)
         twx_machine_destroy(round_trip);
     }
 
-    /* V5 re-encode: a decoder-valid format-5 record re-encodes to format 6 with
+    /* V5 re-encode: a decoder-valid format-5 record re-encodes to format 8 with
      * byte 561 = 0xFF and an unchanged prefix. format5_state_golden is never
      * decoded: it is an encode-only fixed point whose Group B DC words fail
      * audio_output_state_valid. */
@@ -584,13 +653,13 @@ static int case_wire(void)
                                 sizeof(format5_golden)) !=
                 TWX_SNAPSHOT_RESULT_OK ||
             !twx_snapshot_encode(legacy, reencoded) ||
-            reencoded[8] != 6u || reencoded[28] != 0xf2u ||
-            reencoded[29] != 0x01u || reencoded[561] != 0xffu ||
+            reencoded[8] != 8u || reencoded[28] != 0x74u ||
+            reencoded[29] != 0x02u || reencoded[561] != 0xffu ||
             !legacy_prefix_matches(reencoded, format5_golden,
                                    sizeof(format5_golden))) {
             twx_machine_destroy(legacy);
             fail("wire",
-                 "format-5 record did not re-encode to format 6 with a 0xFF latch");
+                 "format-5 record did not re-encode to format 8 with a 0xFF latch");
             goto done;
         }
         twx_machine_destroy(legacy);
@@ -635,16 +704,16 @@ static int case_wire(void)
         for (ci = 0u; ci < 8u; ++ci) {
             source_cx[ci] = twx_tia_read(color, (uint8_t)(0x30u + ci));
         }
-        if (wire_size != 562u ||
+        if (wire_size != 692u ||
             !twx_snapshot_encode(color, collision_wire) ||
-            collision_wire[8] != 6u ||
+            collision_wire[8] != 8u ||
             collision_wire[390] == 0u || collision_wire[391] != 0u) {
-            fail("wire", "latched machine did not encode a format-6 mask");
+            fail("wire", "latched machine did not encode a format-8 mask");
             goto done;
         }
         if (twx_snapshot_decode(restored, collision_wire, wire_size) !=
             TWX_SNAPSHOT_RESULT_OK) {
-            fail("wire", "format-6 collision record did not decode");
+            fail("wire", "format-8 collision record did not decode");
             goto done;
         }
         for (ci = 0u; ci < 8u; ++ci) {
@@ -1943,13 +2012,13 @@ static int case_format4_full_golden(void)
                             sizeof(format4_full_golden)) !=
             TWX_SNAPSHOT_RESULT_OK ||
         !twx_snapshot_encode(target, reencoded) ||
-        reencoded[8] != 6u || reencoded[28] != 0xf2u ||
-        reencoded[29] != 0x01u || reencoded[561] != 0xffu ||
+        reencoded[8] != 8u || reencoded[28] != 0x74u ||
+        reencoded[29] != 0x02u || reencoded[561] != 0xffu ||
         !legacy_prefix_matches(reencoded, format4_full_golden,
                                sizeof(format4_full_golden)) ||
         !appended_bytes_zero(reencoded, 393u, TWX_SNAPSHOT_V5_SIZE)) {
         fail("format4 golden",
-             "nonzero format-4 golden did not re-encode as a format-6 fixed point");
+             "nonzero format-4 golden did not re-encode as a format-8 fixed point");
         goto done;
     }
     for (i = 0u; i < 8u; ++i) {
@@ -2376,7 +2445,7 @@ static int case_format5_continuation(void)
      * save sits inside it with a populated Group A state (a nonzero pulse
      * register and divider_count <= 1). The appended audio-generator carrier
      * and output-stage state must restore exactly, the record must be a
-     * 562-byte fixed point immediately after restore, and the 160-clock tail
+     * 692-byte fixed point immediately after restore, and the 160-clock tail
      * crosses the falling edge at 1172. */
     if (!create_loaded_machine(TWX_PROFILE_NTSC_COLOR, TWX_CART_UNBANKED_4K,
                                image, sizeof(image), &wave_source) ||
@@ -2463,7 +2532,7 @@ static int case_format5_continuation(void)
                          reencoded) ||
         memcmp(reencoded, wire, sizeof(wire)) != 0) {
         fail("format5 continuation",
-             "mid-waveform restore was not an immediate 562-byte fixed point");
+             "mid-waveform restore was not an immediate 692-byte fixed point");
         goto done;
     }
     {
@@ -2891,10 +2960,10 @@ done:
     return ok;
 }
 
-/* PAL continuation: the version-7 wire, the version x profile domain table,
+/* PAL continuation: the version-9 wire, the version x profile domain table,
  * the profile-resolved resample-phase bound and cross-region refusal. NTSC
- * writes version 6 with wire 0/1; PAL writes version 7 with wire 2, at the
- * same 562-byte extent. A record whose version and wire disagree is a timing
+ * writes version 8 with wire 0/1; PAL writes version 9 with wire 2, at the
+ * same 692-byte extent. A record whose version and wire disagree is a timing
  * domain confusion (INVALID); a record from the other region is an identity
  * mismatch (MISMATCH). Both leave the machine and the caller buffer
  * byte-identical. */
@@ -2918,8 +2987,8 @@ static int case_pal_continuation(void)
                                image, sizeof(image), &pal_source) ||
         !create_loaded_machine(TWX_PROFILE_PAL_COLOR, TWX_CART_UNBANKED_4K,
                                image, sizeof(image), &pal_target) ||
-        !encode_snapshot("NTSC v6 record", ntsc_source, ntsc_record) ||
-        !encode_snapshot("PAL v7 record", pal_source, pal_record)) {
+        !encode_snapshot("NTSC v8 record", ntsc_source, ntsc_record) ||
+        !encode_snapshot("PAL v9 record", pal_source, pal_record)) {
         fail("PAL continuation", "could not create the PAL/NTSC pair");
         goto done;
     }
@@ -2934,23 +3003,23 @@ static int case_pal_continuation(void)
     }
 
     /* Positive siblings: both records restore and re-encode byte-identically. */
-    if (!expect_valid_restore("v6 + NTSC color wire", ntsc_target, ntsc_record) ||
-        !expect_valid_restore("v7 + PAL wire", pal_target, pal_record)) {
+    if (!expect_valid_restore("v8 + NTSC color wire", ntsc_target, ntsc_record) ||
+        !expect_valid_restore("v9 + PAL wire", pal_target, pal_record)) {
         goto done;
     }
 
-    /* Domain table: version 6 with the PAL wire is the refused interim. */
+    /* Domain table: version 8 with the PAL wire is invalid. */
     (void)memcpy(offered, ntsc_record, sizeof(offered));
     offered[16] = 2u;
-    if (!expect_refusal_preserves_record("v6 + PAL wire", ntsc_target, offered,
+    if (!expect_refusal_preserves_record("v8 + PAL wire", ntsc_target, offered,
                                          sizeof(offered))) {
         goto done;
     }
 
-    /* Domain table: version 7 with an NTSC wire is the mirror image. */
+    /* Domain table: version 9 with an NTSC wire is the mirror image. */
     (void)memcpy(offered, ntsc_record, sizeof(offered));
     offered[8] = (uint8_t)TWX_SNAPSHOT_FORMAT_VERSION_PAL;
-    if (!expect_refusal_preserves_record("v7 + NTSC wire", ntsc_target, offered,
+    if (!expect_refusal_preserves_record("v9 + NTSC wire", ntsc_target, offered,
                                          sizeof(offered))) {
         goto done;
     }
@@ -3002,6 +3071,90 @@ done:
     return ok;
 }
 
+static int case_snapshot65_legacy(void)
+{
+    static const size_t sizes[5] = {4096, 2048, 8192, 16384, 32768};
+    static const size_t extents[7] = {372, 374, 386, 393, 561, 562, 562};
+    uint8_t image[32768] = {0}, expected[692], record[692], saved[692];
+    unsigned board, profile, version, accepted = 0;
+    for (board = 0; board < 5; ++board) for (profile = 0; profile < 3; ++profile) {
+        twx_machine *m = NULL;
+        if (!create_loaded_machine((twx_profile_id)profile, (twx_cartridge_id)board,
+                                   image, sizes[board], &m)) return 0;
+        for (version = 1; version <= 7; ++version) {
+            size_t extent = extents[version - 1], written = 0;
+            unsigned payload = (unsigned)extent - 64u;
+            int legal = version <= 5 || (version == 6 && profile < 2) || (version == 7 && profile == 2);
+            if (!snapshot65_expected(expected, board, profile, 0)) { twx_machine_destroy(m); return 0; }
+            memcpy(record, expected, sizeof record);
+            record[8] = (uint8_t)version;
+            record[28] = (uint8_t)payload; record[29] = (uint8_t)(payload >> 8);
+            if (twx_machine_restore_snapshot(m, record, extent) != (legal ? TWX_OK : TWX_INVALID_SNAPSHOT)) {
+                (void)printf("# legacy mismatch board=%u profile=%u version=%u\n", board, profile, version);
+                twx_machine_destroy(m); return 0;
+            }
+            if (legal) {
+                ++accepted;
+                if (twx_machine_save_snapshot(m, saved, sizeof saved, &written) != TWX_OK ||
+                    written != sizeof saved || memcmp(saved, expected, sizeof saved)) {
+                    twx_machine_destroy(m); return fail("snapshot65 legacy", "legacy reset seeding changed");
+                }
+            }
+        }
+        twx_machine_destroy(m);
+    }
+    if (accepted != 90) return 0;
+    puts("SNAPSHOT_LEGACY_PASS rows=7 boards=5 profiles=3 accepted=90");
+    return 1;
+}
+
+static int case_snapshot65_refusals(void)
+{
+    uint8_t image[8192] = {0}, record[692], copy[692];
+    twx_machine *m = NULL;
+    unsigned board, i;
+    if (!create_loaded_machine(TWX_PROFILE_NTSC_DIAGNOSTIC, TWX_CART_UNBANKED_4K,
+                               image, 4096, &m)) return 0;
+    for (board = 5; board <= 8; ++board) {
+        for (i = 1; i <= 7; ++i) {
+            static const size_t sizes[7] = {372,374,386,393,561,562,562};
+            size_t extent = sizes[i-1];
+            snapshot65_expected(record, 0, 0, 0);
+            record[8] = (uint8_t)i; record[20] = (uint8_t)board;
+            record[28] = (uint8_t)(extent - 64); record[29] = (uint8_t)((extent - 64) >> 8);
+            memcpy(copy, record, sizeof copy);
+            if (!expect_decode_result_unchanged("legacy new-board representation", m, record, extent,
+                                                TWX_SNAPSHOT_RESULT_INVALID) ||
+                memcmp(copy, record, sizeof copy)) goto bad;
+        }
+    }
+    snapshot65_expected(record, 0, 0, 0); record[32] ^= 1u; record[8] = 10;
+    if (!expect_result_preserves_record("unknown before foreign identity", m, record, 692, TWX_SNAPSHOT_RESULT_UNSUPPORTED_VERSION)) goto bad;
+    record[8] = 8; record[0] = 'X';
+    if (!expect_result_preserves_record("magic before foreign identity", m, record, 692, TWX_SNAPSHOT_RESULT_INVALID)) goto bad;
+    record[0] = 'T'; record[10] = 63;
+    if (!expect_result_preserves_record("framing before foreign identity", m, record, 692, TWX_SNAPSHOT_RESULT_INVALID)) goto bad;
+    record[10] = 64; record[16] = 2;
+    if (!expect_result_preserves_record("domain before foreign identity", m, record, 692, TWX_SNAPSHOT_RESULT_INVALID)) goto bad;
+    record[16] = 0; record[562] = 1;
+    if (!expect_result_preserves_record("identity before state", m, record, 692, TWX_SNAPSHOT_RESULT_MISMATCH)) goto bad;
+    record[32] ^= 1u;
+    if (!expect_result_preserves_record("RAM on non-RAM board", m, record, 692, TWX_SNAPSHOT_RESULT_INVALID)) goto bad;
+    record[562] = 0; record[690] = 1;
+    if (!expect_result_preserves_record("unused selector", m, record, 692, TWX_SNAPSHOT_RESULT_INVALID)) goto bad;
+    twx_machine_destroy(m); m = NULL;
+    if (!create_loaded_machine(TWX_PROFILE_NTSC_DIAGNOSTIC, TWX_CART_BANKED_E0_8K, image, sizeof image, &m)) return 0;
+    for (i = 0; i < 3; ++i) {
+        snapshot65_expected(record, 8, 0, 0); record[i == 0 ? 371 : 689 + i] = 8;
+        if (!expect_result_preserves_record("E0 selector out of range", m, record, 692, TWX_SNAPSHOT_RESULT_INVALID)) goto bad;
+    }
+    twx_machine_destroy(m);
+    return 1;
+bad:
+    twx_machine_destroy(m);
+    return 0;
+}
+
 static int case_domains(void)
 {
     uint8_t image[TWX_ROM_SIZE] = {0};
@@ -3048,7 +3201,11 @@ static int case_domains(void)
         {"version 6 extent 386", 6u, 386u},
         {"version 6 extent 393", 6u, 393u},
         {"version 6 extent 561", 6u, 561u},
-        {"version 5 extent 562", 5u, 562u}
+        {"version 5 extent 562", 5u, 562u},
+        {"version 6 extent 692", 6u, 692u},
+        {"version 7 extent 692", 7u, 692u},
+        {"version 8 extent 562", 8u, 562u},
+        {"version 9 extent 562", 9u, 562u}
     };
 
     /* Each accepted boundary sits exactly one step inside its documented
@@ -3075,6 +3232,7 @@ static int case_domains(void)
          {{405, 0x97}, {406, 0xd0}, {407, 0x58}, {408, 0x02}}, 4u}
     };
 
+    if (!case_snapshot65_legacy() || !case_snapshot65_refusals()) goto done;
     if (!create_loaded_machine(TWX_PROFILE_NTSC_DIAGNOSTIC,
                                TWX_CART_UNBANKED_4K,
                                image, sizeof(image), &source) ||
@@ -3258,8 +3416,8 @@ static int case_domains(void)
 
     /* Header, identity, exact extent and framing have stable reason classes. */
     (void)memcpy(offered, base, sizeof(offered));
-    offered[8] = 8u;
-    if (!expect_decode_result_unchanged("unsupported snapshot version 8",
+    offered[8] = 10u;
+    if (!expect_decode_result_unchanged("unsupported snapshot version 10",
                                         target, offered, sizeof(offered),
                                         TWX_SNAPSHOT_RESULT_UNSUPPORTED_VERSION))
         goto done;
@@ -3289,7 +3447,7 @@ static int case_domains(void)
                                         offered, sizeof(offered),
                                         TWX_SNAPSHOT_RESULT_INVALID)) goto done;
     (void)memcpy(offered, base, sizeof(offered));
-    offered[20] = 5u;
+    offered[20] = 9u;
     if (!expect_decode_result_unchanged("unknown board wire id", target,
                                         offered, sizeof(offered),
                                         TWX_SNAPSHOT_RESULT_INVALID)) goto done;

@@ -2,7 +2,7 @@
 # Package the Linux x86_64 libretro core release artifact.
 #
 # Usage:
-#   TWX_VERSION=v0.8.0-preview.1 \
+#   TWX_VERSION=v0.13.0-preview.1 \
 #   TWX_SOURCE_COMMIT=<40 lowercase hex> \
 #   SOURCE_DATE_EPOCH=<commit timestamp, integer> \
 #   TWX_CORE=build/hosts/libretro/twx_libretro.so \
@@ -143,16 +143,26 @@ directory. RetroArch pairs them by basename, so keep both names unchanged.
 
 Mapper
 ------
-The core exposes one core option, twx_mapper, with five explicit values:
+The core exposes three core options: twx_mapper, twx_region and twx_palette.
+The twx_mapper option has nine explicit values:
 
-  unbanked-2k   2 KiB
   unbanked-4k   4 KiB (default)
+  unbanked-2k   2 KiB
   f8-8k         8 KiB
   f6-16k       16 KiB
   f4-32k       32 KiB
+  f8sc-8k       8 KiB
+  f6sc-16k     16 KiB
+  f4sc-32k     32 KiB
+  e0-8k         8 KiB
 
 The board is explicit; the core never infers a scheme from file size. A wrong
 size for the selected board is refused before any machine is created.
+Equal-sized images load as selected: F8, F8SC and E0 all accept 8 KiB, but a
+different choice can change execution.
+Current saves use 692-byte format 8 on NTSC and format 9 on PAL. Restore
+requires matching profile, board and cartridge identity; refusal preserves the
+live machine. Formats 1-7 cannot represent SuperChip or E0 boards.
 
 License
 -------

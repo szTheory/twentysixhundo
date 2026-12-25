@@ -13,7 +13,7 @@ static bool observed_init(SDL_InitFlags flags)
 
 void twx_usage(FILE *out)
 {
-    fputs("No game loaded\nStart with --rom PATH and --board unbanked-2k, unbanked-4k, f8-8k, f6-16k or f4-32k, and optionally --region ntsc|pal and --palette ntsc|pal. The palette follows the region by default. No window opens until both are valid.\n",out);
+    fputs("No game loaded\nStart with --rom PATH and --board unbanked-4k, unbanked-2k, f8-8k, f6-16k, f4-32k, f8sc-8k, f6sc-16k, f4sc-32k or e0-8k, and optionally --region ntsc|pal and --palette ntsc|pal. The palette follows the region by default. No window opens until both are valid.\n",out);
 }
 /* Region allowlist: the exact lowercase literals ntsc and pal. An unmodeled
  * value is refused with one fixed path-free line that names the standards this

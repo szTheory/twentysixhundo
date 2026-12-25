@@ -32,12 +32,13 @@ static bool supported_snapshot_extent(size_t size)
 {
     return size==TWX_HOST_STATE_SIZE_V1 || size==TWX_HOST_STATE_SIZE_V2 ||
         size==TWX_HOST_STATE_SIZE_V3 || size==TWX_HOST_STATE_SIZE_V4 ||
-        size==TWX_HOST_STATE_SIZE_V5 || size==TWX_HOST_STATE_SIZE_V6;
+        size==TWX_HOST_STATE_SIZE_V5 || size==TWX_HOST_STATE_SIZE_V6 ||
+        size==TWX_HOST_STATE_SIZE_V8;
 }
 
 /* TWX_SNAPSHOT_MISMATCH also covers a wrong cartridge identity, which must stay
  * silent. The public snapshot contract documents the 16-bit little-endian
- * format version at offset 8, and formats 6 and 7 name the NTSC and PAL timing
+ * format version at offset 8, and formats 6/8 and 7/9 name the NTSC and PAL timing
  * domains. A refused record is cross-region only when its documented domain
  * differs from the live machine's profile. */
 static bool snapshot_is_cross_region(const uint8_t *bytes,size_t size,twx_profile_id profile)
@@ -45,8 +46,8 @@ static bool snapshot_is_cross_region(const uint8_t *bytes,size_t size,twx_profil
     unsigned version;
     if(size<10) return false;
     version=(unsigned)bytes[8] | ((unsigned)bytes[9]<<8);
-    if(version==TWX_SNAPSHOT_FORMAT_VERSION_PAL) return profile!=TWX_PROFILE_PAL_COLOR;
-    if(version==TWX_SNAPSHOT_FORMAT_VERSION) return profile==TWX_PROFILE_PAL_COLOR;
+    if(version==7u || version==TWX_SNAPSHOT_FORMAT_VERSION_PAL) return profile!=TWX_PROFILE_PAL_COLOR;
+    if(version==6u || version==TWX_SNAPSHOT_FORMAT_VERSION) return profile==TWX_PROFILE_PAL_COLOR;
     return false;
 }
 

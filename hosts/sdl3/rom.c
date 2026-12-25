@@ -2,7 +2,7 @@
 #include "rom.h"
 #include <stdio.h>
 #include <string.h>
-#define TWX_BOARD_MESSAGE "Unsupported board; choose unbanked-2k or unbanked-4k, or a banked board: f8-8k, f6-16k or f4-32k"
+#define TWX_BOARD_MESSAGE "Unsupported board; choose unbanked-4k, unbanked-2k, f8-8k, f6-16k, f4-32k, f8sc-8k, f6sc-16k, f4sc-32k or e0-8k"
 #if defined(__unix__) || defined(__APPLE__)
 #include <fcntl.h>
 #include <unistd.h>
@@ -24,7 +24,9 @@ twx_file_ops twx_file_defaults(void) { return (twx_file_ops){0}; }
 #endif
 static const twx_board_row boards[]={
     {"unbanked-4k",TWX_CART_UNBANKED_4K},{"unbanked-2k",TWX_CART_UNBANKED_2K},
-    {"f8-8k",TWX_CART_BANKED_F8_8K},{"f6-16k",TWX_CART_BANKED_F6_16K},{"f4-32k",TWX_CART_BANKED_F4_32K}};
+    {"f8-8k",TWX_CART_BANKED_F8_8K},{"f6-16k",TWX_CART_BANKED_F6_16K},{"f4-32k",TWX_CART_BANKED_F4_32K},
+    {"f8sc-8k",TWX_CART_BANKED_F8SC_8K},{"f6sc-16k",TWX_CART_BANKED_F6SC_16K},
+    {"f4sc-32k",TWX_CART_BANKED_F4SC_32K},{"e0-8k",TWX_CART_BANKED_E0_8K}};
 #define BOARDS (sizeof boards/sizeof *boards)
 const twx_board_row *twx_board_table(size_t *count) { if(count) *count=BOARDS; return boards; }
 bool twx_board_parse(const char *spelling,twx_cartridge_id *id)

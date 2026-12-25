@@ -10,7 +10,7 @@
 # gh release, and that the single publish job has needs on the test and platform
 # gates plus both builds, a tag guard and a tag-keyed concurrency group with
 # cancel-in-progress disabled, verifies every artifact checksum before any
-# gh release create/upload, and runs the one gh release create/upload. It also
+# gh release create, and runs one verified create without upload or edit. It also
 # asserts the release-test job runs the libretro lanes in both modes (no
 # lane-restricting flag) and the sanitized canonical check, and that the libretro
 # build job configures, builds, contracts, packages with the tagged commit's
@@ -140,6 +140,12 @@ check_positive() {
     [ -n "$build_libretro" ] || fail "build-libretro job missing"
     [ -n "$publish" ] || fail "publish job missing"
     [ -n "$release_test" ] || fail "release-test job missing"
+    for build in "$build_host" "$build_libretro"; do
+        require_text "$build" 'sh scripts/publish-release.sh --validate-tag "$GITHUB_REF_NAME"' 'build job lacks tag validation'
+    done
+    if printf '%s\n' "$build_libretro" | grep -Fq '${{ github.ref_type =='; then
+        fail 'libretro build interpolates the ref into shell'
+    fi
 
     # Every checkout is pinned to a commit SHA, not a mutable major tag, so the
     # code that builds and publishes the release cannot change under a tag move.
@@ -150,7 +156,7 @@ check_positive() {
     done
 
     # Publish job: waits for both builds, runs only on a tag, and serializes
-    # with a tag-keyed group so a release is complete or absent.
+    # with a tag-keyed group; a failed create can still leave a draft.
     needs_line=$(printf '%s\n' "$publish" | grep -m1 'needs:' || true)
     [ -n "$needs_line" ] || fail "publish job lacks needs"
     # Every gate must stay in the publish needs: a workflow that drops the test
@@ -163,6 +169,10 @@ check_positive() {
     done
     printf '%s\n' "$publish" | grep -Fq -- "if: startsWith(github.ref, 'refs/tags/v')" \
         || fail "publish job lacks the tag guard"
+    require_text "$publish" "github.repository == 'szTheory/twentysixhundo'" \
+        'publish job lacks the repository guard'
+    require_text "$publish" '"${GITHUB_REPOSITORY:-}"' \
+        'publish command lacks the repository guard'
     printf '%s\n' "$publish" | grep -q 'concurrency:' \
         || fail "publish job lacks concurrency"
     group_line=$(printf '%s\n' "$publish" | grep -m1 'group:' || true)
@@ -179,24 +189,36 @@ check_positive() {
     create_count=$(printf '%s\n' "$publish" | grep -c 'gh release create' || true)
     [ "$create_count" -eq 1 ] \
         || fail "publish job has $create_count gh release create commands (expected 1)"
-    upload_count=$(printf '%s\n' "$publish" | grep -c 'gh release upload' || true)
-    [ "$upload_count" -eq 1 ] \
-        || fail "publish job has $upload_count gh release upload commands (expected 1)"
-    # Re-publishing after a tag delete/recreate leaves the prior release as a
-    # draft; the upload branch must clear that state explicitly.
-    printf '%s\n' "$publish" | grep -q -- '--draft=false' \
-        || fail "publish job does not clear the draft state on an existing release"
+    if printf '%s\n' "$publish" | grep -Eq 'release[[:space:]]+(upload|edit|delete)|--clobber'; then
+        fail 'publish job contains forbidden release mutation'
+    fi
+    create_line=$(printf '%s\n' "$publish" | grep 'gh release create' || true)
+    for flag in --verify-tag --prerelease --title --notes-file; do
+        printf '%s\n' "$create_line" | grep -Fq -- "$flag" || fail "publish create lacks $flag"
+    done
+    asset_count=$(printf '%s\n' "$create_line" | awk '{ print gsub(/dist\//, "&") }')
+    [ "$asset_count" -eq 4 ] || fail 'publish create must name exactly four assets'
+    require_text "$create_line" '--title "$GITHUB_REF_NAME"' 'publish create lacks the tag title'
+    require_text "$create_line" '--repo szTheory/twentysixhundo' 'publish create lacks the explicit repository'
+    require_text "$create_line" '--notes-file "$note"' 'publish create lacks the tracked note'
+    case "$create_line" in *'dist/*'*) fail 'publish create uses an asset wildcard' ;; esac
+    printf '%s\n' "$publish" | grep -Fq -- 'GH_TOKEN: ${{ github.token }}' || fail 'publish job lacks the workflow token'
+    printf '%s\n' "$publish" | awk '
+        /sh scripts\/publish-release\.sh --assert-release-absent "\$GITHUB_REF_NAME"[[:space:]]*$/ { check=NR }
+        /gh release create/ { create=NR }
+        END { exit !(check && create == check + 1) }
+    ' || fail 'release absence check must immediately precede creation'
 
-    # The release note is a tracked artifact read by both publish branches, so a
-    # re-run refreshes the note and an absent or empty note fails before any
-    # release call. Assert the tag-keyed path, both reads and the guard.
+    # The release note is tracked, nonempty and read by the one create call.
     notes_file_count=$(printf '%s\n' "$publish" | grep -c -- '--notes-file' || true)
-    [ "$notes_file_count" -ge 2 ] \
-        || fail "publish job does not read the release note on both branches"
+    [ "$notes_file_count" -eq 1 ] \
+        || fail "publish job does not read one release note"
     require_text "$publish" 'docs/releases/${GITHUB_REF_NAME}.md' \
         "publish job does not read the tag-keyed release note"
     require_text "$publish" 'the release note is missing or empty' \
         "publish job does not guard a missing release note"
+    require_text "$publish" 'git ls-files --error-unmatch' \
+        "publish job does not require a tracked release note"
 
     # Both packagers name the archive with the release version, so the expected
     # list must assert the versioned prefixes the tag run actually produces.
@@ -206,6 +228,21 @@ check_positive() {
     require_text "$publish" \
         'twentysixhundo-libretro-linux-x86_64-${GITHUB_REF_NAME}.tar.gz' \
         "publish job does not assert the versioned libretro archive"
+    for asset in \
+        'dist/twentysixhundo-sdl3-linux-x86_64-${GITHUB_REF_NAME}.tar.gz' \
+        'dist/twentysixhundo-sdl3-linux-x86_64-${GITHUB_REF_NAME}.tar.gz.sha256' \
+        'dist/twentysixhundo-libretro-linux-x86_64-${GITHUB_REF_NAME}.tar.gz' \
+        'dist/twentysixhundo-libretro-linux-x86_64-${GITHUB_REF_NAME}.tar.gz.sha256'; do
+        printf '%s\n' "$create_line" | grep -Fq -- "$asset" || fail 'publish create lacks an expected asset'
+    done
+    require_text "$publish" 'release asset set is unexpected' \
+        'publish job does not require the exact asset set'
+    require_text "$publish" 'sh scripts/publish-release.sh --assert-main-ci "$GITHUB_SHA"' \
+        'publish job lacks exact-main CI verification'
+    require_text "$publish" 'length($1) == 64' \
+        'publish job lacks checksum row validation'
+    require_text "$publish" '$0 == $1 "  " name' \
+        'publish job does not bind checksums to sibling filenames'
 
     # The release-test job must exercise the libretro lanes in both modes and run
     # the sanitized canonical check, so the tag is the sanitizer authority point
@@ -275,7 +312,7 @@ check_positive() {
     # scan runs on the continuation-joined copy and accepts the `"$GH" release
     # create` variable spelling as well as the literal `gh` command, so neither
     # a split command nor a variable can hide a publisher.
-    publisher_re='(^|[^[:alnum:]_])(gh[[:space:]]+)?release[[:space:]]+(create|upload)'
+    publisher_re='(^|[^[:alnum:]_])(gh[[:space:]]+)?release[[:space:]]+(create|upload|edit|delete)'
     publisher_jobs=0
     for job in release-test platform-gate build-host build-libretro publish; do
         if slice_job "$scan" "$job" | grep -Eq -- "$publisher_re"; then
@@ -323,6 +360,31 @@ expect_fail() {
 }
 
 case "$control" in
+    missing_verify_tag)
+        grep -v -- '--verify-tag' "$workflow" > "$work/mutation.yml"
+        expect_fail "$control" 'publish create lacks --verify-tag' "$work/mutation.yml"
+        ;;
+    missing_absence)
+        grep -v -- '--assert-release-absent' "$workflow" > "$work/mutation.yml"
+        expect_fail "$control" 'release absence check must immediately precede creation' "$work/mutation.yml"
+        ;;
+    forbidden_edit|overwrite|second_create)
+        case "$control" in
+            forbidden_edit) injected='gh release edit bogus'; reason='publish job contains forbidden release mutation' ;;
+            overwrite) injected='gh release upload bogus --clobber'; reason='publish job contains forbidden release mutation' ;;
+            second_create) injected='gh release create bogus'; reason='publish job has 2 gh release create commands' ;;
+        esac
+        awk -v injected="$injected" '/gh release create/ && !done { print "          " injected; done=1 } { print }' "$workflow" > "$work/mutation.yml"
+        expect_fail "$control" "$reason" "$work/mutation.yml"
+        ;;
+    missing_asset)
+        sed '/gh release create/,/--prerelease/ s@dist/twentysixhundo-libretro-linux-x86_64-${GITHUB_REF_NAME}.tar.gz.sha256@dist/other.sha256@' "$workflow" > "$work/mutation.yml"
+        expect_fail "$control" 'publish create lacks an expected asset' "$work/mutation.yml"
+        ;;
+    missing_note)
+        sed '/gh release create/,/--prerelease/ s/--notes-file/--no-note/' "$workflow" > "$work/mutation.yml"
+        expect_fail "$control" 'publish create lacks --notes-file' "$work/mutation.yml"
+        ;;
     two_publishers)
         awk '
             { print }
@@ -373,9 +435,9 @@ case "$control" in
     # Direct-invocation control: kept out of the registered CTest set so the
     # Phase 35 lane count stays stable; the positive check above is the gate.
     missing_draft_clear)
-        grep -v -- '--draft=false' "$workflow" > "$work/missing_draft_clear.yml" \
+        grep -v -- '--prerelease' "$workflow" > "$work/missing_draft_clear.yml" \
             || fail "control fixture write failed"
-        expect_fail missing_draft_clear "publish job does not clear the draft state" \
+        expect_fail missing_draft_clear "publish create lacks --prerelease" \
             "$work/missing_draft_clear.yml"
         ;;
     missing_file_tool)
@@ -451,7 +513,7 @@ case "$control" in
         awk '
             /sha256sum -c/ { saved = $0; next }
             { print }
-            /gh release create/ { print saved }
+            /--prerelease/ { print saved }
         ' "$workflow" > "$work/checksum_after_publish.yml" \
             || fail "control fixture write failed"
         expect_fail checksum_after_publish \
@@ -462,13 +524,12 @@ case "$control" in
     # libretro lane count stays stable; the positive check above is the gate.
     checksum_after_upload)
         awk '
-            /sha256sum -c/ { saved = $0; next }
+            /sha256sum -c/ { print "          gh release upload bogus-control" }
             { print }
-            /gh release upload/ { print saved }
         ' "$workflow" > "$work/checksum_after_upload.yml" \
             || fail "control fixture write failed"
         expect_fail checksum_after_upload \
-            "checksum verification must precede gh release create/upload" \
+            "publish job contains forbidden release mutation" \
             "$work/checksum_after_upload.yml"
         ;;
     # Direct-invocation control: kept out of the registered CTest set so the

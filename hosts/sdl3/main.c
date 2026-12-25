@@ -79,7 +79,7 @@ int main(int argc,char **argv)
     twx_cli cli;
     if(!twx_cli_parse(argc,argv,&cli,stderr)) return 2;
     if(cli.help) {
-        puts("Start game: twx_sdl3_host --rom PATH --board unbanked-2k|unbanked-4k|f8-8k|f6-16k|f4-32k [--region ntsc|pal] [--palette ntsc|pal]\n2600-ntsc-color-joystick-p0");
+        puts("Start game: twx_sdl3_host --rom PATH --board unbanked-4k|unbanked-2k|f8-8k|f6-16k|f4-32k|f8sc-8k|f6sc-16k|f4sc-32k|e0-8k [--region ntsc|pal] [--palette ntsc|pal]\n2600-ntsc-color-joystick-p0");
         print_controls(stdout);
         return 0;
     }

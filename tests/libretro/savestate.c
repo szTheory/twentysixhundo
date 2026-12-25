@@ -2,7 +2,7 @@
  *
  * The harness dlopens the built module through harness_common and proves the
  * three libretro savestate callbacks are a thin delegation over the native
- * format-6 snapshot: 0 bytes and false before content, exactly 562 bytes after
+ * format-8 snapshot: 0 bytes and false before content, exactly 692 bytes after
  * load, a byte-equal match against a direct native save of the same starting
  * state, a 16-byte canary past the prefix left untouched, and a re-save after
  * restore byte-identical to the saved payload. It links only ${CMAKE_DL_LIBS}
@@ -23,7 +23,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#define TWX_SAVESTATE_SIZE 562u
+#define TWX_SAVESTATE_SIZE 692u
 #define TWX_SAVESTATE_CANARY 16u
 /* The preservation lane compares the submitted PCM of the uninterrupted module
  * against the module restored from the same payload. The authored audio probe
@@ -239,19 +239,19 @@ static int run_lane(const char *path)
         "frame-probe content load was refused");
 
     twx_harness_require(api.serialize_size() == TWX_SAVESTATE_SIZE,
-        "retro_serialize_size is not 562 after load");
+        "retro_serialize_size is not 692 after load");
 
-    /* Save into a guarded buffer: the 562-byte prefix must equal a direct
+    /* Save into a guarded buffer: the 692-byte prefix must equal a direct
      * native save of the same starting state, and the 16-byte 0x6d tail past
      * it must survive untouched. */
     memset(guarded, 0x6d, sizeof guarded);
     memcpy(canary_before, guarded + TWX_SAVESTATE_SIZE, sizeof canary_before);
     twx_harness_require(api.serialize(guarded, sizeof guarded),
-        "retro_serialize refused a 578-byte buffer");
+        "retro_serialize refused a 708-byte buffer");
     twx_harness_require(
         memcmp(guarded + TWX_SAVESTATE_SIZE, canary_before,
             sizeof canary_before) == 0,
-        "retro_serialize wrote past the 562-byte prefix");
+        "retro_serialize wrote past the 692-byte prefix");
     twx_harness_require(
         twx_machine_save_snapshot(reference, reference_bytes,
             sizeof reference_bytes, &written) == TWX_OK &&
@@ -269,7 +269,7 @@ static int run_lane(const char *path)
 
     twx_harness_require(
         api.unserialize(guarded, TWX_SAVESTATE_SIZE),
-        "retro_unserialize refused a valid 562-byte payload");
+        "retro_unserialize refused a valid 692-byte payload");
     memset(resaved, 0, sizeof resaved);
     twx_harness_require(api.serialize(resaved, sizeof resaved),
         "re-save after restore was refused");
@@ -302,8 +302,10 @@ static int run_control_refusal(const char *path)
     uint8_t image[TWX_FIXTURE_ROM_SIZE];
     uint8_t saved[TWX_SAVESTATE_SIZE];
     uint8_t resaved[TWX_SAVESTATE_SIZE];
-    uint8_t short_buffer[TWX_SAVESTATE_SIZE - 2u];
-    uint8_t short_before[TWX_SAVESTATE_SIZE - 2u];
+    uint8_t short_buffer[560u];
+    uint8_t short_before[560u];
+    uint8_t current_short[TWX_SAVESTATE_SIZE - 1u];
+    uint8_t current_short_before[TWX_SAVESTATE_SIZE - 1u];
     uint8_t corrupt[TWX_SAVESTATE_SIZE];
 
     if (open_frame_probe(path, &api, image, sizeof image) != 0)
@@ -324,8 +326,19 @@ static int run_control_refusal(const char *path)
     twx_harness_require(memcmp(resaved, saved, sizeof saved) == 0,
         "a short-buffer refusal changed the live machine");
 
+    memset(current_short, 0x6d, sizeof current_short);
+    memcpy(current_short_before, current_short, sizeof current_short);
+    twx_harness_require(!api.serialize(current_short, sizeof current_short),
+        "retro_serialize accepted a 691-byte buffer");
+    twx_harness_require(memcmp(current_short, current_short_before,
+                               sizeof current_short) == 0,
+        "a current short-buffer refusal changed the caller buffer");
+    twx_harness_require(api.serialize(resaved, sizeof resaved) &&
+                        memcmp(resaved, saved, sizeof saved) == 0,
+        "a current short-buffer refusal changed the live machine");
+
     /* (b) A 560-byte payload is refused. */
-    twx_harness_require(!api.unserialize(saved, sizeof saved - 2u),
+    twx_harness_require(!api.unserialize(saved, 560u),
         "retro_unserialize accepted a 560-byte payload");
     twx_harness_require(api.serialize(resaved, sizeof resaved),
         "re-save after the short-payload refusal was refused");
@@ -353,14 +366,14 @@ static int run_control_refusal(const char *path)
 }
 
 /* Every legacy extent the native decoder accepts must still restore through the
- * adapter, and the next save must be a 562-byte format-6 record. The adapter
+ * adapter, and the next save must be a 692-byte format-8 record. The adapter
  * delegates the extent decision to the core decoder rather than restating the
- * ladder, so a pre-format-6 savestate is not silently refused. */
+ * ladder, so a historical savestate is not silently refused. */
 static int run_control_legacy_extents(const char *path)
 {
-    static const uint8_t versions[] = {1u, 2u, 3u, 4u, 5u};
-    static const size_t extents[] = {372u, 374u, 386u, 393u, 561u};
-    static const uint32_t payloads[] = {308u, 310u, 322u, 329u, 497u};
+    static const uint8_t versions[] = {1u, 2u, 3u, 4u, 5u, 6u};
+    static const size_t extents[] = {372u, 374u, 386u, 393u, 561u, 562u};
+    static const uint32_t payloads[] = {308u, 310u, 322u, 329u, 497u, 498u};
     twx_harness_lib api;
     uint8_t image[TWX_FIXTURE_ROM_SIZE];
     uint8_t saved[TWX_SAVESTATE_SIZE];
@@ -372,8 +385,10 @@ static int run_control_legacy_extents(const char *path)
         return 1;
     twx_harness_require(api.serialize(saved, sizeof saved),
         "the initial save was refused");
-    twx_harness_require(saved[8] == 6u && saved[9] == 0u,
-        "the initial save is not a format-6 record");
+    twx_harness_require(saved[8] == 8u && saved[9] == 0u &&
+                        saved[28] == 0x74u && saved[29] == 0x02u &&
+                        saved[30] == 0u && saved[31] == 0u,
+        "the initial save is not a format-8 record");
 
     for (index = 0; index < sizeof versions / sizeof versions[0]; ++index) {
         memcpy(legacy, saved, sizeof legacy);
@@ -388,10 +403,10 @@ static int run_control_legacy_extents(const char *path)
         memset(resaved, 0, sizeof resaved);
         twx_harness_require(api.serialize(resaved, sizeof resaved),
             "re-save after a legacy restore was refused");
-        twx_harness_require(resaved[8] == 6u && resaved[9] == 0u,
-            "a legacy restore did not re-save as format 6");
+        twx_harness_require(resaved[8] == 8u && resaved[9] == 0u,
+            "a legacy restore did not re-save as format 8");
         twx_harness_require(api.serialize_size() == TWX_SAVESTATE_SIZE,
-            "the post-restore serialize size is not 562");
+            "the post-restore serialize size is not 692");
     }
 
     if (close_frame_probe(&api) != 0)
@@ -400,9 +415,8 @@ static int run_control_legacy_extents(const char *path)
     return 0;
 }
 
-/* A 560-byte payload is a truncated current record and a 563-byte payload is an
- * extended one; both are refused before any field is read, leaving the machine
- * and the caller buffer unchanged. */
+/* Historical boundary negatives and current short/long records must all be
+ * refused without changing the machine or caller buffer. */
 static int run_control_legacy_refusal(const char *path)
 {
     twx_harness_lib api;
@@ -418,12 +432,16 @@ static int run_control_legacy_refusal(const char *path)
         "the initial save was refused");
     memcpy(before, saved, sizeof before);
 
-    twx_harness_require(!api.unserialize(saved, sizeof saved - 2u),
+    twx_harness_require(!api.unserialize(saved, 560u),
         "retro_unserialize accepted a 560-byte payload");
     memcpy(extended, saved, sizeof saved);
     extended[TWX_SAVESTATE_SIZE] = 0xa5u;
-    twx_harness_require(!api.unserialize(extended, sizeof extended),
+    twx_harness_require(!api.unserialize(extended, 563u),
         "retro_unserialize accepted a 563-byte payload");
+    twx_harness_require(!api.unserialize(saved, 691u),
+        "retro_unserialize accepted a 691-byte payload");
+    twx_harness_require(!api.unserialize(extended, sizeof extended),
+        "retro_unserialize accepted a 693-byte payload");
 
     twx_harness_require(memcmp(saved, before, sizeof saved) == 0,
         "a refused legacy payload changed the caller buffer");

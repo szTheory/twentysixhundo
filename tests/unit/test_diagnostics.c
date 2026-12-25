@@ -8,7 +8,7 @@ enum {
     UNBANKED_ROM_SIZE = 4096,
     DIAGNOSTIC_RING_CAPACITY = 4,
     FAULT_ADVANCE_BUDGET = 228,
-    SNAPSHOT_SIZE = 562
+    SNAPSHOT_SIZE = 692
 };
 
 /* Project-authored diagnostic guests assembled from documented 6507
@@ -868,7 +868,7 @@ static int run_snapshot_isolation(void)
 
     if (twx_machine_snapshot_size(source, &size) != TWX_OK ||
         size != (size_t)SNAPSHOT_SIZE ||
-        TWX_SNAPSHOT_FORMAT_VERSION != 6u) {
+        TWX_SNAPSHOT_FORMAT_VERSION != 8u) {
         (void)printf("# DIAGNOSTICS_SNAPSHOT_ISOLATION_FAIL size\n");
         goto cleanup;
     }
@@ -1060,7 +1060,7 @@ static int run_api_layout(void)
     memcpy(before, &ring, sizeof(before));
 
     if (TWX_API_VERSION != 1u ||
-        TWX_SNAPSHOT_FORMAT_VERSION != 6u ||
+        TWX_SNAPSHOT_FORMAT_VERSION != 8u ||
         TWX_STOP_BUDGET_EXHAUSTED != 0 ||
         TWX_STOP_UNSUPPORTED_EXECUTION != 1 ||
         TWX_STOP_GUEST_FAULT != 2 ||

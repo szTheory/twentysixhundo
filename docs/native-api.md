@@ -135,7 +135,8 @@ measurements from a physical console.
 
 ## Profile and evidence boundary
 
-Two profiles are implemented: `TWX_PROFILE_NTSC_DIAGNOSTIC` retains its
+The following NTSC description covers two of the three implemented profiles:
+`TWX_PROFILE_NTSC_DIAGNOSTIC` retains its
 predecessor identity and name `2600-ntsc-linear4k-joystick-p0`, and
 `TWX_PROFILE_NTSC_COLOR` is named `2600-ntsc-color-joystick-p0`. Both describe
 the NTSC color-clock/TIA, P0 joystick, raw-output and deterministic machine
@@ -145,7 +146,7 @@ does not select a cartridge board. `TWX_CART_UNBANKED_4K` and
 exact image lengths of 4096 and 2048 bytes. The 4 KiB board uses a `$0FFF`
 cartridge address mask; the 2 KiB board uses `$07FF`, so both halves of its
 address window read the same 2 KiB image without duplicating stored bytes.
-Both profiles accept either board. Three banked boards are described in
+Both profiles accept either board. The banked boards are described in
 [Cartridge boards](#cartridge-boards).
 
 Both profiles use a 3:1 color-clock-to-CPU-cycle ratio and a maximum accepted
@@ -246,23 +247,35 @@ fifteen per-color-clock collision latches; and the documented reset and HMOVE
 behavior, including the four-phase counter, W+5/W+6/W+4 reset starts, the
 blank-armed starts and the early/late/deferred HMOVE comb.
 
-Phase 24 adds no API. `twx_profile_id`, `twx_stop_reason`, `twx_cartridge_id`
-and the public function set are unchanged, as are the two profiles, five boards
-and four snapshot formats. The object-probe and SDL3 object-picture lanes
+At Phase 24 this added no API: the then-current two profiles, five boards and
+four snapshot formats were unchanged. The object-probe and SDL3 object-picture lanes
 exercise this model through public calls only.
 
 ## Cartridge boards
 
-Boards are selected only by explicit `twx_cartridge_id`; the core never infers
-a board from an image size. Ids are explicit, appended and never renumbered.
+Board identity and image size are never inferred. The caller supplies the
+explicit `twx_cartridge_id`, bytes and size; the selected board determines the
+required extent. Equal-sized bytes load as the selected board even when authored
+for another board: F8, F8SC and E0 each accept 8192 bytes, but choosing a
+different board can change execution. Ids are explicit, appended and never
+renumbered. A refused replacement preserves the existing session, and a snapshot
+from a different board is refused without changing the current machine.
 
-| Id | Value | `name` from `twx_cartridge_get_info` | Image size | Banks | RAM bytes | Hotspots (13-bit addresses) | Starting bank |
+| Id | Value | `name` from `twx_cartridge_get_info` | Image size | Granularity | Banks | RAM bytes | Availability |
 |---|---|---|---|---|---|---|---|
-| `TWX_CART_UNBANKED_4K` | 0 | `unbanked-4k` | 4096 | 1 | 0 | none | only bank |
-| `TWX_CART_UNBANKED_2K` | 1 | `unbanked-2k` | 2048 | 1 | 0 | none | only bank |
-| `TWX_CART_BANKED_F8_8K` | 2 | `f8-8k` | 8192 | 2 | 0 | $1FF8-$1FF9 | the last bank (1) |
-| `TWX_CART_BANKED_F6_16K` | 3 | `f6-16k` | 16384 | 4 | 0 | $1FF6-$1FF9 | the last bank (3) |
-| `TWX_CART_BANKED_F4_32K` | 4 | `f4-32k` | 32768 | 8 | 0 | $1FF4-$1FFB | the last bank (7) |
+| `TWX_CART_UNBANKED_4K` | 0 | `unbanked-4k` | 4096 | 4096 | 1 | 0 | loadable |
+| `TWX_CART_UNBANKED_2K` | 1 | `unbanked-2k` | 2048 | 2048 | 1 | 0 | loadable |
+| `TWX_CART_BANKED_F8_8K` | 2 | `f8-8k` | 8192 | 4096 | 2 | 0 | loadable |
+| `TWX_CART_BANKED_F6_16K` | 3 | `f6-16k` | 16384 | 4096 | 4 | 0 | loadable |
+| `TWX_CART_BANKED_F4_32K` | 4 | `f4-32k` | 32768 | 4096 | 8 | 0 | loadable |
+| `TWX_CART_BANKED_F8SC_8K` | 5 | `f8sc-8k` | 8192 | 4096 | 2 | 128 | loadable |
+| `TWX_CART_BANKED_F6SC_16K` | 6 | `f6sc-16k` | 16384 | 4096 | 4 | 128 | loadable |
+| `TWX_CART_BANKED_F4SC_32K` | 7 | `f4sc-32k` | 32768 | 4096 | 8 | 128 | loadable |
+| `TWX_CART_BANKED_E0_8K` | 8 | `e0-8k` | 8192 | 1024 | 8 | 0 | loadable |
+
+`bank_count` is image size divided by granularity; it is not the number of
+independent selectors. The F-series uses one selector; E0 has three. The
+[board design](cartridge-board-design.md) records the evidence and policy limits.
 
 `twx_cartridge_get_info(id, info)` copies a `twx_cartridge_info` record: `id`,
 `name` (static lifetime), `image_size`, `bank_count` and `ram_bytes`. A null
@@ -279,7 +292,9 @@ stated with their sources in the
 section, and the [F8 game](f8game.md) is the small original two-bank program
 used to demonstrate them through a host.
 
-Hotspot rules. A banked board maps one 4096-byte window of its image at a time.
+Hotspot rules for the loadable F-series. Each maps one 4096-byte window at a time:
+F8 uses $1FF8-$1FF9, F6 $1FF6-$1FF9 and F4 $1FF4-$1FFB. Each starts in
+the last bank (1, 3 and 7, respectively).
 Guest bus accesses to the first hotspot address select bank 0, the next
 selects bank 1, and so on. Reads and writes both switch, including dummy reads,
 indexed page-crossing reads and each cycle of a read-modify-write instruction.
@@ -294,7 +309,7 @@ restart establish the starting bank. There is deliberately no bank query:
 evidence for bank state is guest-visible, through signatures a guest reads from
 the selected bank.
 
-Policy and evidence limits. The starting bank (the last bank) and the byte
+F-series policy and evidence limits. The starting bank (the last bank) and the byte
 returned on the cycle that touches a hotspot (the byte of the newly selected
 bank) are emulator model policy, not claims about physical power-on or
 gate-level behavior. The hotspot ranges come from historical references (the
@@ -305,8 +320,27 @@ tests, including a `BIT` at a hotspot, are model probes of these bus rules and
 are not claimed to be hardware-verified. No commercial-title compatibility is
 claimed.
 
+E0 has an 8192-byte image, eight 1024-byte banks (shift 10), no RAM and
+four windows. Load and reset select 4/5/6 for the first three; the fourth is
+fixed at 7 and supplies vectors. Reads and writes at inclusive `$1FE0–$1FE7`,
+`$1FE8–$1FEF` and `$1FF0–$1FF7` select A0–A2, including 7, independently
+for windows 0, 1 and 2. Addresses fold to 13 bits; neighbors do not switch.
+A hotspot read returns the fixed-bank byte and a write drives its supplied byte.
+Startup, endpoint and read timing are emulator policies, not hardware measurements.
+A refused replacement preserves the entire session and selectors. See the
+[board design](cartridge-board-design.md) for sources and control witnesses.
+
+Each SuperChip board shares 128 bytes of cartridge RAM across its banks.
+Writes at $1000-$107F store RAM; reads there store and return the previously
+driven bus latch. Reads at $1080-$10FF return RAM, and writes there only drive
+the bus latch. These addresses fold through 13 bits. A successful load or
+replacement clears RAM; reset retains it. This deterministic latch behavior is
+an emulator policy, not a claim of measured analog behavior. Cartridge storage
+grew by 28672 ROM bytes, 10 selector bytes and 128 RAM bytes (28810 total);
+the actual machine allocation also depends on platform layout and alignment.
+
 Refusal postconditions. A refused load (null argument, unknown board, wrong
-size) preserves the image, the selected bank, CPU, RIOT, TIA and the guest
+size) preserves the image, the selected bank or selectors, CPU, RIOT, TIA and the guest
 clock, including when the previous session was in a non-initial bank.
 
 ## Ownership and operation contract
@@ -315,9 +349,13 @@ The opaque `twx_machine` handle owns copied cartridge bytes and its internal
 state. Each machine holds up to 32768 bytes of cartridge storage inline
 (`TWX_MAX_CARTRIDGE_ROM`) with no allocation after create. Relative to 0.2.0,
 per-instance storage grows by 28672 bytes (cartridge storage from 4096 to
-32768) plus the size of the cartridge state record, 28680 bytes in total as
-measured by the library's own `sizeof` and printed by the banked cartridge info
-test. The caller owns every input, result, and output span and may reuse those
+32768), plus the 10-byte cartridge state record and 128-byte SuperChip RAM:
+28810 bytes in total, printed by the banked cartridge info test. This storage
+arithmetic is separate from the actual `sizeof(twx_machine)` allocation,
+which is platform-dependent.
+The historical 0.3.0 performance measurement used the earlier 28680-byte
+storage growth and is retained in [performance evidence](performance.md).
+The caller owns every input, result, and output span and may reuse those
 objects after a call returns. Profile strings have static process lifetime.
 Calls on a single machine handle must be serialized by the caller; separate
 machine handles own independent state. The core does not retain caller pointers
@@ -364,7 +402,7 @@ The public record fields and constants are:
 | `twx_machine_create(profile, out)` | Allocates a caller-owned opaque handle. | Null `out` gives `TWX_INVALID_ARGUMENT`; unknown profile gives `TWX_UNSUPPORTED_PROFILE`; allocation failure gives `TWX_OUT_OF_MEMORY`; `*out` is unchanged on failure. |
 | `twx_machine_destroy(machine)` | Frees a handle; null is accepted. | A non-null handle must not be used after destruction. |
 | `twx_cartridge_get_info(id, info)` | Copies the static description of a board (see Cartridge boards). | Null `info` gives `TWX_INVALID_ARGUMENT`; unknown id gives `TWX_UNSUPPORTED_CARTRIDGE`; the record is unchanged. |
-| `twx_machine_load_cartridge(machine, board, bytes, size)` | Copies exactly 4096, 2048, 8192, 16384 or 32768 bytes for the board named by id (`TWX_CART_UNBANKED_4K`, `TWX_CART_UNBANKED_2K`, `TWX_CART_BANKED_F8_8K`, `TWX_CART_BANKED_F6_16K`, `TWX_CART_BANKED_F4_32K`), then begins normal reset-vector boot. The caller may alter or release `bytes` after return. | Null machine/bytes gives `TWX_INVALID_ARGUMENT`; unknown board gives `TWX_UNSUPPORTED_CARTRIDGE`; wrong size gives `TWX_INVALID_IMAGE_SIZE`. A refused load preserves the previous cartridge, selected bank and complete machine session. Accepted replacement allocates nothing after create. |
+| `twx_machine_load_cartridge(machine, board, bytes, size)` | Copies exactly 4096, 2048, 8192, 16384 or 32768 bytes for the board named by id (including F-series, SuperChip and E0 boards in the table above), then begins normal reset-vector boot. The caller may alter or release `bytes` after return. | Null machine/bytes gives `TWX_INVALID_ARGUMENT`; unknown board gives `TWX_UNSUPPORTED_CARTRIDGE`; wrong size gives `TWX_INVALID_IMAGE_SIZE`. A refused load preserves the previous cartridge, selected bank and complete machine session. Accepted replacement allocates nothing after create. |
 | `twx_machine_reset(machine)` | Retains the cartridge and applies the deterministic profile reset policy. | Null gives `TWX_INVALID_ARGUMENT`; absent cartridge gives `TWX_NO_CARTRIDGE` and leaves the machine unchanged. |
 | `twx_machine_advance(machine, input, budget, output, result)` | Consumes the exact positive budget up to 65,536 clocks, or returns a truthful prefix if guest execution reaches an unsupported opcode. | See the advance rules below. Every refused call preserves machine state, `result`, and caller sample bytes. |
 | `twx_machine_read_riot_ram(machine, offset, out, count)` | Copies a read-only range of the 128-byte RIOT RAM without bus side effects. | Null machine, nonzero count with null output, or an out-of-range span gives `TWX_INVALID_ARGUMENT` before copying. A refused read leaves the destination unchanged. Count zero accepts offsets 0–128 and a null output. |
@@ -444,24 +482,15 @@ A record whose ownership canary was overwritten is reported as corrupt;
 
 ## Machine snapshots
 
-The native API supports the full two-profile by five-board matrix: both
-`TWX_PROFILE_NTSC_DIAGNOSTIC` and `TWX_PROFILE_NTSC_COLOR` with
-`TWX_CART_UNBANKED_2K`, `TWX_CART_UNBANKED_4K`, `TWX_CART_BANKED_F8_8K`,
-`TWX_CART_BANKED_F6_16K`, and `TWX_CART_BANKED_F4_32K`. Board identity is
-explicit; the core does not infer it from image size. This is ten supported
-profile/board combinations.
-
-`twx_machine_snapshot_size` reports exactly 562 bytes for a loaded machine in
-either timing domain. `twx_machine_save_snapshot` writes one record of that
-extent into caller-owned storage: NTSC writes format 6 and PAL writes format 7,
-at the same 562-byte extent. On refusal it sets `written` to zero and leaves the
-destination bytes unchanged. `twx_machine_restore_snapshot` accepts exact
-format-1 through format-6 records and the format-7 PAL record only when their
-profile,
-board, image extent, and SHA-256 digest match the currently loaded cartridge.
-It validates the whole candidate before applying any state; malformed,
-unsupported-version, wrong-identity, truncated, or oversized input leaves the
-complete live machine unchanged.
+The snapshot API supports all three profiles and all nine explicitly selected
+boards in the [board table](#cartridge-boards): 27 profile/board combinations.
+`twx_machine_snapshot_size` reports 692 bytes. Save writes format 8 for NTSC
+or format 9 for PAL into caller-owned storage. On refusal it sets a supplied
+`written` to zero and leaves destination bytes unchanged. Restore accepts
+exact supported formats 1–9 when the timing domain and loaded profile, board,
+image extent and SHA-256 digest match. Formats 1–7 cannot encode board IDs 5–8.
+It validates the whole candidate before application; refusal leaves live state
+and the caller buffer unchanged.
 
 The saved payload captures mutable guest continuation state: CPU microstate,
 RIOT RAM/ports/timer, TIA and audio generator phases, the per-channel audio
@@ -469,13 +498,13 @@ generator counters and latches, each player's in-flight
 new/old graphics latches, both missiles' and the ball's counter/HMOVE state and
 new/old enable latches, the fifteen collision latches, the transient HBLANK
 comb, the core-owned output-stage resample accumulator, filter history, and
-DC-blocker state, the shared last-driven-bus latch, active bank, guest clock and
+DC-blocker state, the shared last-driven-bus latch, cartridge RAM, selectors, guest clock and
 divider, frame-observer state,
 and the seven
 logical input levels. It does not contain cartridge ROM, pointers or
 C padding, test tracing, caller buffers, host clocks, physical keys, SDL
 devices, queued audio, or presentation pixels. The exact field order, ranges,
-and identity encoding are in the [format-6 specification](snapshot-format-v6.md).
+and identity encoding are in the [current wire contract](snapshot-format-v8.md).
 
 Format 2 added captured player graphics latches; format 3 adds missile and
 ball counter and pending-motion state; format 4 adds the player new/old
@@ -489,8 +518,8 @@ missile/ball state to reset values;
 formats 1-3 restore seed the format-4 fields they do not carry (ball enables
 from ENABL, collision mask all clear, comb `68`) by the documented rules; and
 formats 1-4 restore seed both format-5 groups at their all-zero reset values.
-Formats 1-5 restore seed the bus latch `0xFF`. New saves use format 6 on NTSC and
-format 7 on PAL, at the same 562-byte extent. See the
+Formats 1-5 restore seed the bus latch `0xFF`. New saves use format 8 on NTSC and
+format 9 on PAL at 692 bytes. See the
 [format-1 specification](snapshot-format.md),
 [format-2 specification](snapshot-format-v2.md),
 [format-3 specification](snapshot-format-v3.md),
@@ -503,13 +532,13 @@ Every release that advertises snapshot format 1 reads valid matching
 format-1 states. A stored-state meaning change requires a new format version.
 This does not promise the same gameplay across emulator builds,
 cross-emulator interchange, migration, or continued support for v1 in every
-future release. There is no integrity checksum: none of the six formats carries a checksum. The cartridge SHA-256 digest binds state to already loaded
+future release. There is no integrity checksum: none of the nine formats carries a checksum. The cartridge SHA-256 digest binds state to already loaded
 content and does not authenticate the snapshot or make its fields trustworthy.
 
-All five current cartridge board descriptions report zero cartridge RAM. A
-machine snapshot preserves volatile machine continuation; it does not provide
-battery-backed game progress. If a future board adds cartridge RAM, durable
-RAM persistence needs its own explicit board and storage contract.
+SuperChip boards provide 128 bytes of volatile cartridge RAM. Fresh load and
+replacement clear it, reset retains it, and a valid snapshot restores it.
+Snapshots preserve machine continuation, not battery-backed game progress;
+durable RAM storage needs a separate host and board contract.
 
 For `twx_machine_advance`:
 

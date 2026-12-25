@@ -14,7 +14,8 @@
 
 enum {
     RAM_SIZE = 128,
-    SNAPSHOT_SIZE = 562,
+    SNAPSHOT_SIZE = 692,
+    LEGACY_V5_SIZE = 561,
     SAMPLE_CAPACITY = 640,
     PCM_CAPACITY = 1024,
     CAPTURE_BOTH = TWX_CAPTURE_VIDEO | TWX_CAPTURE_AUDIO
@@ -643,13 +644,18 @@ static int save_reference_snapshot(twx_machine *reference,
 
     if (twx_machine_snapshot_size(reference, &snapshot_size) != TWX_OK ||
         snapshot_size != SNAPSHOT_SIZE) {
-        return report("HARNESS_FAILURE", "format-6 snapshot size was not 562 bytes");
+        return report("HARNESS_FAILURE", "format-8 snapshot size was not 692 bytes");
     }
     memset(snapshot, 0xa5, SNAPSHOT_SIZE + 1u);
     if (twx_machine_save_snapshot(reference, snapshot, SNAPSHOT_SIZE,
                                   written) != TWX_OK ||
         *written != SNAPSHOT_SIZE || snapshot[SNAPSHOT_SIZE] != 0xa5u) {
         return report("HARNESS_FAILURE", "snapshot save extent or trailing canary failed");
+    }
+    if (snapshot[8] != 8u || snapshot[9] != 0u ||
+        snapshot[28] != 0x74u || snapshot[29] != 0x02u ||
+        snapshot[30] != 0u || snapshot[31] != 0u) {
+        return report("HARNESS_FAILURE", "snapshot is not format 8 with payload 628");
     }
     return 0;
 }
@@ -1032,7 +1038,7 @@ static continuation_cut select_cut(const profile_name *profile,
 /* Restore one offered record into a freshly created, never-advanced machine and
  * require the value the unmodeled read consumes into RAM[0]. A decoder that
  * ignores byte 561 (seeding 0xFF) fails the 0x00 case; a decoder that seeds for
- * format 6 fails the positive case. */
+ * the current format fails the positive case. */
 static int restore_open_bus_mutant(
     twx_profile_id profile, const board_name *board, const uint8_t *image,
     size_t image_size, const twx_input *neutral, uint64_t max_budget,
@@ -1135,13 +1141,13 @@ static int run_open_bus_cut(
     {
         uint8_t zeroed[SNAPSHOT_SIZE];
         uint8_t flipped[SNAPSHOT_SIZE];
-        uint8_t legacy[SNAPSHOT_SIZE];
+        uint8_t legacy[LEGACY_V5_SIZE];
 
         memcpy(zeroed, snapshot, SNAPSHOT_SIZE);
         zeroed[561] = 0x00u;
         memcpy(flipped, snapshot, SNAPSHOT_SIZE);
         flipped[561] = 0xffu;
-        memcpy(legacy, snapshot, SNAPSHOT_SIZE);
+        memcpy(legacy, snapshot, sizeof legacy);
         legacy[8] = 5u;   /* version low byte */
         legacy[9] = 0u;   /* version high byte */
         legacy[28] = 0xf1u; /* payload 497 low byte */
@@ -1159,7 +1165,7 @@ static int run_open_bus_cut(
                                     "0xFF byte-561 mutant consumed at RAM[0]") != 0 ||
             restore_open_bus_mutant(profile->id, board, image, image_size,
                                     neutral, max_budget, legacy,
-                                    SNAPSHOT_SIZE - 1u, 0xffu,
+                                    sizeof legacy, 0xffu,
                                     "legacy V5 record seeds 0xFF at RAM[0]") != 0) {
             goto cleanup;
         }

@@ -123,10 +123,10 @@ function(twx_assert_required_counts)
   list(LENGTH TWX_REQUIRED_HOST_TESTS TWX_COUNT_HOST)
   list(LENGTH TWX_REQUIRED_LIBRETRO_TESTS TWX_COUNT_LIBRETRO)
   if(UNIX)
-    set(TWX_COUNT_EXPECTED_CORE 253)
+    set(TWX_COUNT_EXPECTED_CORE 273)
     set(TWX_COUNT_EXPECTED_HOST 39)
   else()
-    set(TWX_COUNT_EXPECTED_CORE 247)
+    set(TWX_COUNT_EXPECTED_CORE 267)
     set(TWX_COUNT_EXPECTED_HOST 36)
   endif()
   set(TWX_COUNT_EXPECTED_CONSUMER 103)
@@ -145,6 +145,55 @@ function(twx_assert_required_counts)
     endif()
   endforeach()
 endfunction()
+
+# Each supported fixture has an explicit extent; unknown and duplicate keys
+# never inherit an assumed 4 KiB size.
+set(TWX_PROBE_EXTENTS
+  boot=4096 boot-variant=4096 input=4096 input-variant=4096
+  console=4096 console-variant=4096 riot-ports=4096 riot-ports-variant=4096
+  riot-timer=4096 riot-timer-variant=4096 timed-wsync=4096 timed-wsync-variant=4096
+  audio=4096 audio-variant=4096 stack=4096 edge=4096 object-probe=4096
+  frame-probe=4096 audio-probe=4096 frame-stall=4096 input-probe=4096 latency-probe=4096
+  openbus-frame=4096 openbus-input=4096 openbus-rmw-frame=4096 openbus-audio=4096
+  openbus-read-mask=4096 openbus-alias=4096 openbus-riot-decode=4096 openbus-cart-chain=4096
+  f8-reset-any=8192 f8=8192 f6-reset-any=16384 f6=16384 f4-reset-any=32768 f4=32768)
+function(twx_probe_extent KEY ENTRIES OUT_SIZE)
+  set(SIZE "")
+  foreach(ENTRY IN LISTS ENTRIES)
+    if(NOT ENTRY MATCHES "^([^=]+)=([0-9]+)$")
+      set(${OUT_SIZE} "" PARENT_SCOPE)
+      return()
+    endif()
+    if(CMAKE_MATCH_1 STREQUAL KEY)
+      if(NOT SIZE STREQUAL "")
+        set(${OUT_SIZE} "" PARENT_SCOPE)
+        return()
+      endif()
+      set(SIZE "${CMAKE_MATCH_2}")
+    endif()
+  endforeach()
+  set(${OUT_SIZE} "${SIZE}" PARENT_SCOPE)
+endfunction()
+function(twx_probe_extent_matches KEY ENTRIES ACTUAL OUT_MATCH)
+  twx_probe_extent("${KEY}" "${ENTRIES}" EXPECTED)
+  if(EXPECTED STREQUAL "" OR NOT ACTUAL STREQUAL EXPECTED)
+    set(${OUT_MATCH} FALSE PARENT_SCOPE)
+  else()
+    set(${OUT_MATCH} TRUE PARENT_SCOPE)
+  endif()
+endfunction()
+twx_probe_extent("unknown" "${TWX_PROBE_EXTENTS}" TWX_PROBE_CONTROL)
+if(NOT TWX_PROBE_CONTROL STREQUAL "")
+  message(FATAL_ERROR "FIXTURE_EXTENT_CONTROL_FAILED: unknown key accepted")
+endif()
+twx_probe_extent("boot" "${TWX_PROBE_EXTENTS};boot=4096" TWX_PROBE_CONTROL)
+if(NOT TWX_PROBE_CONTROL STREQUAL "")
+  message(FATAL_ERROR "FIXTURE_EXTENT_CONTROL_FAILED: duplicate key accepted")
+endif()
+twx_probe_extent_matches("f8" "${TWX_PROBE_EXTENTS}" "4096" TWX_PROBE_CONTROL)
+if(TWX_PROBE_CONTROL)
+  message(FATAL_ERROR "FIXTURE_EXTENT_CONTROL_FAILED: wrong size accepted")
+endif()
 
 if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
   function(twx_validate_beacon_matrix SECTION EXPECTED_ROWS OUT_ERROR)
@@ -277,8 +326,11 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
                     "${TWX_BEACON_EXPECTED_ROW}")
                   list(GET TWX_BEACON_EXPECTED_FIELDS 1 TWX_BEACON_EXPECTED_SUITE)
                   list(GET TWX_BEACON_EXPECTED_FIELDS 2 TWX_BEACON_EXPECTED_RECEIPT)
-                  if(TWX_BEACON_EXPECTED_SUITE STREQUAL "host")
+                  if(TWX_BEACON_EXPECTED_SUITE STREQUAL "host" AND NOT (ARGC GREATER 3 AND ARGV3))
                     set(TWX_BEACON_EXPECTED_SUITE "SDL3 host")
+                  endif()
+                  if(ARGC GREATER 3 AND ARGV3)
+                    set(TWX_BEACON_EXPECTED_SUITE "`${TWX_BEACON_EXPECTED_SUITE}`")
                   endif()
                   if(NOT TWX_BEACON_SUITE_CELL STREQUAL
                       TWX_BEACON_EXPECTED_SUITE OR
@@ -323,6 +375,164 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     set(${OUT_ERROR} "${TWX_BEACON_ERROR}" PARENT_SCOPE)
   endfunction()
 
+  # Examine current sections only: historical observations cannot satisfy a
+  # missing current field. The same validator is used on mutated copies below.
+  function(twx_current_section PATH START END OUT)
+    file(READ "${TWX_PROJECT_ROOT}/${PATH}" TEXT)
+    string(FIND "${TEXT}" "${START}" BEGIN)
+    if(BEGIN EQUAL -1)
+      message(FATAL_ERROR "CURRENT_WIRE_SECTION_MISSING: ${PATH}: ${START}")
+    endif()
+    string(SUBSTRING "${TEXT}" ${BEGIN} -1 SECTION)
+    if(NOT "${END}" STREQUAL "")
+      string(FIND "${SECTION}" "${END}" FINISH)
+      if(FINISH EQUAL -1)
+        message(FATAL_ERROR "CURRENT_WIRE_SECTION_MISSING: ${PATH}: ${END}")
+      endif()
+      string(SUBSTRING "${SECTION}" 0 ${FINISH} SECTION)
+    endif()
+    set(${OUT} "${SECTION}" PARENT_SCOPE)
+  endfunction()
+  function(twx_current_fields SECTION KIND OUT)
+    if(KIND STREQUAL "policy")
+      set(FIELDS "regular deadline is 180 seconds" "sanitized deadline is 240 seconds"
+        "273 required core lanes" "103 installed consumer lanes" "39 SDL3 host lanes"
+        "121" "267 core" "139 combined" "692 bytes" "172.843 s" "75.3333 s"
+        "156.392 s" "Two Phase 66 paired" "attempts timed out at 180 s"
+        "186.283 s" "77.62%" "53.717 s" "192 s"
+        "stage and per-test" "(snapshot-format-v8.md)")
+    elseif(KIND STREQUAL "header")
+      set(FIELDS "| 0 | 8 | ASCII `TWXSTATE` |" "| 8 | 2 | Version: 8 or 9 |"
+        "| 10 | 2 | Header extent: 64 |" "| 12 | 4 | Reserved: zero |"
+        "| 16 | 4 | Profile wire |" "| 20 | 4 | Board wire |"
+        "| 24 | 4 | Exact image extent in bytes |" "| 28 | 4 | Payload extent: 628 |"
+        "| 32 | 32 | SHA-256 of the exact loaded image |"
+        "| 0 | `TWX_CART_UNBANKED_4K` | 4,096 | 1 | 0 |"
+        "| 1 | `TWX_CART_UNBANKED_2K` | 2,048 | 1 | 0 |"
+        "| 2 | `TWX_CART_BANKED_F8_8K` | 8,192 | 2 | 0–1 |"
+        "| 3 | `TWX_CART_BANKED_F6_16K` | 16,384 | 4 | 0–3 |"
+        "| 4 | `TWX_CART_BANKED_F4_32K` | 32,768 | 8 | 0–7 |"
+        "| 5 | `TWX_CART_BANKED_F8SC_8K` | 8,192 | 2 | 0–1 |"
+        "| 6 | `TWX_CART_BANKED_F6SC_16K` | 16,384 | 4 | 0–3 |"
+        "| 7 | `TWX_CART_BANKED_F4SC_32K` | 32,768 | 8 | 0–7 |"
+        "| 8 | `TWX_CART_BANKED_E0_8K` | 8,192 | 8 | 0–7 |")
+    elseif(KIND STREQUAL "payload")
+      set(FIELDS "| 371 | 1 | Selector 0" "| 561 | 1 | Retained shared bus latch"
+        "| 562 | 128 | Shared SuperChip RAM" "| 690 | 1 | E0 selector 1"
+        "| 691 | 1 | E0 selector 2" "| 1 | 372 | 308 | 0, 1, 2 | 0–4 |"
+        "| 2 | 374 | 310 | 0, 1, 2 | 0–4 |" "| 3 | 386 | 322 | 0, 1, 2 | 0–4 |"
+        "| 4 | 393 | 329 | 0, 1, 2 | 0–4 |" "| 5 | 561 | 497 | 0, 1, 2 | 0–4 |"
+        "| 6 | 562 | 498 | 0, 1 | 0–4 |" "| 7 | 562 | 498 | 2 | 0–4 |"
+        "| 8 | 692 | 628 | 0, 1 | 0–8 |"
+        "| 9 | 692 | 628 | 2 | 0–8 |" "Formats 1–7 cannot represent"
+        "`0xFF`" "Missing cartridge" "(snapshot-format-v7.md)")
+    elseif(KIND STREQUAL "refusal")
+      set(FIELDS "TWX_INVALID_ARGUMENT" "TWX_NO_CARTRIDGE" "TWX_UNSUPPORTED_SNAPSHOT_VERSION"
+        "TWX_SNAPSHOT_MISMATCH" "TWX_INVALID_SNAPSHOT" "every refusal preserves")
+    elseif(KIND STREQUAL "sdl")
+      set(FIELDS "`unbanked-4k` | 4096" "`unbanked-2k` | 2048" "`f8-8k` | 8192"
+        "`f6-16k` | 16384" "`f4-32k` | 32768" "`f8sc-8k` | 8192"
+        "`f6sc-16k` | 16384" "`f4sc-32k` | 32768" "`e0-8k` | 8192"
+        "exact extents 372, 374, 386, 393, 561, 562 and 692 bytes"
+        "(../../docs/snapshot-format-v8.md)")
+    elseif(KIND STREQUAL "hardware")
+      set(FIELDS "`$1000–$107F`" "`$1080–$10FF`" "pre-access shared bus latch"
+        "reset preserves" "`$1FE0–$1FE7`" "`$1FE8–$1FEF`" "`$1FF0–$1FF7`"
+        "`$1FF8`" "4/5/6" "physical hardware behavior")
+    elseif(KIND STREQUAL "release")
+      set(FIELDS "v0.13.0-preview.1" "F8SC" "F6SC" "F4SC" "E0" "692 bytes"
+        "format 8" "format 9" "/docs/snapshot-format-v8.md)" "LADDER-03"
+        "physical-console" "compatibility rate" "SECAM" "PAL-M" "0.13.0"
+        "colour loss is unmodelled" "`$1FF7`" "4/5/6" "352-line")
+    elseif(KIND STREQUAL "overview")
+      set(FIELDS "(snapshot-format-v8.md)" "692 bytes" "(8,692)" "(9,692)"
+        "TWX_INVALID_SNAPSHOT" "TWX_SNAPSHOT_MISMATCH")
+    elseif(KIND STREQUAL "native")
+      set(FIELDS "692 bytes" "format 8" "format 9" "Formats 1–7" "refusal leaves live state"
+        "(snapshot-format-v8.md)")
+    elseif(KIND STREQUAL "libretro")
+      set(FIELDS "692 bytes" "format 8" "format 9" "formats 1–7" "(../../docs/snapshot-format-v8.md)"
+        "bounded refusal")
+    elseif(KIND STREQUAL "api")
+      set(FIELDS "(snapshot-format-v8.md)" "nine explicitly" "formats 8")
+    elseif(KIND STREQUAL "public-header")
+      set(FIELDS "docs/snapshot-format-v8.md" "690-691" "692 bytes" "Formats 1-7 cannot")
+    endif()
+    foreach(FIELD IN LISTS FIELDS)
+      string(FIND "${SECTION}" "${FIELD}" POSITION)
+      if(POSITION EQUAL -1)
+        set(${OUT} "CURRENT_WIRE_FIELD_MISSING: ${KIND}: ${FIELD}" PARENT_SCOPE)
+        return()
+      endif()
+    endforeach()
+    set(${OUT} "" PARENT_SCOPE)
+  endfunction()
+  foreach(POLICY_DOC IN ITEMS qualification.md sdl3-qualification.md)
+    twx_current_section("docs/${POLICY_DOC}" "## Current qualification policy" "\n## " POLICY)
+    twx_current_fields("${POLICY}" policy ERROR)
+    if(NOT ERROR STREQUAL "")
+      message(FATAL_ERROR "${ERROR}: ${POLICY_DOC}")
+    endif()
+  endforeach()
+  twx_current_section("docs/snapshot-format-v8.md" "## Header and identity" "\n## Payload" WIRE_HEADER)
+  twx_current_section("docs/snapshot-format-v8.md" "## Payload and compatibility" "\n## Validation" WIRE_PAYLOAD)
+  twx_current_section("docs/snapshot-format-v8.md" "## Validation and refusal" "" WIRE_REFUSAL)
+  twx_current_section("hosts/sdl3/README.md" "Board identity and image size" "in the [native snapshot format]" SDL_CURRENT)
+  twx_current_section("docs/hardware-timing.md" "### SuperChip RAM" "\n## Documented NMOS" HARDWARE_CURRENT)
+  twx_current_section("docs/releases/v0.13.0-preview.1.md" "# twentysixhundo v0.13.0-preview.1" "" RELEASE_CURRENT)
+  twx_current_section("docs/snapshot-format.md" "## Current formats and historical records" "\n## Format 1" OVERVIEW_CURRENT)
+  twx_current_section("docs/native-api.md" "## Machine snapshots" "" NATIVE_CURRENT)
+  twx_current_section("hosts/libretro/README.md" "## Savestates" "\n## " LIBRETRO_CURRENT)
+  twx_current_section("docs/api.md" "# Native API and logical input" "\n## " API_CURRENT)
+  twx_current_section("include/twentysixhundo/twentysixhundo.h" " * Formats 6 and 7 share" "twx_machine_restore_snapshot" PUBLIC_HEADER_CURRENT)
+  foreach(PAIR IN ITEMS "WIRE_HEADER;header" "WIRE_PAYLOAD;payload" "WIRE_REFUSAL;refusal"
+      "SDL_CURRENT;sdl" "HARDWARE_CURRENT;hardware" "RELEASE_CURRENT;release"
+      "OVERVIEW_CURRENT;overview" "NATIVE_CURRENT;native" "LIBRETRO_CURRENT;libretro"
+      "API_CURRENT;api" "PUBLIC_HEADER_CURRENT;public-header")
+    list(GET PAIR 0 VAR)
+    list(GET PAIR 1 KIND)
+    twx_current_fields("${${VAR}}" "${KIND}" ERROR)
+    if(NOT ERROR STREQUAL "")
+      message(FATAL_ERROR "${ERROR}")
+    endif()
+  endforeach()
+  foreach(CONTROL IN ITEMS link offset extent board deadline)
+    if(CONTROL STREQUAL "link")
+      set(KIND policy)
+      string(REPLACE "(snapshot-format-v8.md)" "(missing.md)" MUTATED "${POLICY}")
+      set(EXPECT "CURRENT_WIRE_FIELD_MISSING: policy: (snapshot-format-v8.md)")
+      set(ORIGINAL "${POLICY}")
+    elseif(CONTROL STREQUAL "offset")
+      set(KIND payload)
+      string(REPLACE "| 690 | 1 | E0 selector 1" "| 689 | 1 | E0 selector 1" MUTATED "${WIRE_PAYLOAD}")
+      set(EXPECT "CURRENT_WIRE_FIELD_MISSING: payload: | 690 | 1 | E0 selector 1")
+      set(ORIGINAL "${WIRE_PAYLOAD}")
+    elseif(CONTROL STREQUAL "extent")
+      set(KIND sdl)
+      string(REPLACE "561, 562 and 692 bytes" "561 and 562 bytes" MUTATED "${SDL_CURRENT}")
+      set(EXPECT "CURRENT_WIRE_FIELD_MISSING: sdl: exact extents 372, 374, 386, 393, 561, 562 and 692 bytes")
+      set(ORIGINAL "${SDL_CURRENT}")
+    elseif(CONTROL STREQUAL "board")
+      set(KIND header)
+      string(REPLACE "TWX_CART_BANKED_E0_8K" "TWX_CART_BANKED_X0_8K" MUTATED "${WIRE_HEADER}")
+      set(EXPECT "CURRENT_WIRE_FIELD_MISSING: header: | 8 | `TWX_CART_BANKED_E0_8K` | 8,192 | 8 | 0–7 |")
+      set(ORIGINAL "${WIRE_HEADER}")
+    else()
+      set(KIND policy)
+      string(REPLACE "sanitized deadline is 240 seconds" "sanitized deadline is 180 seconds" MUTATED "${POLICY}")
+      set(EXPECT "CURRENT_WIRE_FIELD_MISSING: policy: sanitized deadline is 240 seconds")
+      set(ORIGINAL "${POLICY}")
+    endif()
+    if(MUTATED STREQUAL ORIGINAL)
+      message(FATAL_ERROR "CURRENT_WIRE_CONTROL_INVALID: ${CONTROL} did not mutate")
+    endif()
+    twx_current_fields("${MUTATED}" "${KIND}" ERROR)
+    if(NOT ERROR STREQUAL EXPECT)
+      message(FATAL_ERROR "CURRENT_WIRE_CONTROL_FAILED: ${CONTROL}: ${ERROR}")
+    endif()
+  endforeach()
+  message(STATUS "CURRENT_WIRE_CONTROLS_PASS: link offset extent board deadline")
+
   function(twx_require_document_fields PATH LABEL)
     if(NOT EXISTS "${PATH}")
       message(FATAL_ERROR "DOCUMENTATION_MISSING: ${LABEL} is absent")
@@ -361,7 +571,14 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "TWX_CART_BANKED_F8_8K"
     "TWX_CART_BANKED_F6_16K"
     "TWX_CART_BANKED_F4_32K"
+    "TWX_CART_BANKED_F8SC_8K"
+    "TWX_CART_BANKED_F6SC_16K"
+    "TWX_CART_BANKED_F4SC_32K"
+    "TWX_CART_BANKED_E0_8K"
+    "Board identity and image size are never inferred"
     "`f8-8k`"
+    "`unbanked-4k`" "`unbanked-2k`" "`f6-16k`" "`f4-32k`"
+    "`f8sc-8k`" "`f6sc-16k`" "`f4sc-32k`" "`e0-8k`"
     "emulator model policy"
     "the last bank"
     "$1FF8"
@@ -465,12 +682,23 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "--board f8-8k"
     "reference model")
   twx_require_document_fields("${TWX_PROJECT_ROOT}/hosts/sdl3/README.md" sdl3-host-readme
+    "unbanked-4k"
+    "unbanked-2k"
     "f8-8k"
     "f6-16k"
     "f4-32k"
+    "f8sc-8k"
+    "f6sc-16k"
+    "f4sc-32k"
+    "e0-8k"
+    "Board identity and image size are never inferred"
     "32769"
     "f8game.md"
     "same-board")
+  twx_require_document_fields("${TWX_PROJECT_ROOT}/hosts/libretro/README.md" libretro-host-readme
+    "Board identity and image size are never inferred"
+    "unbanked-4k" "unbanked-2k" "f8-8k" "f6-16k" "f4-32k"
+    "f8sc-8k" "f6sc-16k" "f4sc-32k" "e0-8k")
   twx_require_document_fields("${TWX_PROJECT_ROOT}/README.md" root-readme
     "F8"
     "performance-v0.3.md")
@@ -510,11 +738,77 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     TWX_CPU_EDGE_VECTORS_SHA256)
   file(SHA256 "${TWX_PROJECT_ROOT}/tests/unit/test_cartridge_banked.c"
     TWX_CARTRIDGE_BANKED_TEST_SHA256)
+  file(SHA256 "${TWX_PROJECT_ROOT}/tests/fixtures/snapshot_wire_expectations.h"
+    TWX_SNAPSHOT_WIRE_MODEL_SHA256)
   file(SHA256 "${TWX_PROJECT_ROOT}/tests/fixtures/tia_object_probe_expectations.h"
     TWX_OBJECT_PROBE_EXPECTATIONS_SHA256)
   file(SHA256 "${TWX_PROJECT_ROOT}/tests/fixtures/tia_object_probe_video_expectations.h"
     TWX_OBJECT_PROBE_VIDEO_EXPECTATIONS_SHA256)
   include("${TWX_PROJECT_ROOT}/tests/fixtures/tia_object_model.lock.cmake")
+  include("${TWX_PROJECT_ROOT}/tests/fixtures/sc_admission.cmake")
+  foreach(TWX_SC_SOURCE IN ITEMS MODEL RECIPE RUNNER)
+    if(TWX_SC_SOURCE STREQUAL "MODEL")
+      set(TWX_SC_PATH "tests/fixtures/sc_guest_expectations.h")
+    elseif(TWX_SC_SOURCE STREQUAL "RECIPE")
+      set(TWX_SC_PATH "tests/fixtures/sc_guest.h")
+    else()
+      set(TWX_SC_PATH "tests/unit/test_superchip.c")
+    endif()
+    file(SHA256 "${TWX_PROJECT_ROOT}/${TWX_SC_PATH}" TWX_SC_ACTUAL_SHA256)
+    if(NOT TWX_SC_ACTUAL_SHA256 STREQUAL TWX_SC_${TWX_SC_SOURCE}_SHA256)
+      message(FATAL_ERROR "SUPERCHIP_SOURCE_MISMATCH: ${TWX_SC_SOURCE}")
+    endif()
+  endforeach()
+  if(NOT TWX_SC_F8SC_BOARD STREQUAL "f8sc" OR NOT TWX_SC_F8SC_EXTENT EQUAL 8192 OR
+     NOT TWX_SC_F6SC_BOARD STREQUAL "f6sc" OR NOT TWX_SC_F6SC_EXTENT EQUAL 16384 OR
+     NOT TWX_SC_F4SC_BOARD STREQUAL "f4sc" OR NOT TWX_SC_F4SC_EXTENT EQUAL 32768)
+    message(FATAL_ERROR "SUPERCHIP_IDENTITY_MISMATCH: board or extent")
+  endif()
+  include("${TWX_PROJECT_ROOT}/tests/fixtures/e0_admission.cmake")
+  foreach(TWX_E0_SOURCE IN ITEMS MODEL RECIPE RUNNER)
+    if(TWX_E0_SOURCE STREQUAL "MODEL")
+      set(TWX_E0_PATH "tests/fixtures/e0_guest_expectations.h")
+    elseif(TWX_E0_SOURCE STREQUAL "RECIPE")
+      set(TWX_E0_PATH "tests/fixtures/e0_guest.h")
+    else()
+      set(TWX_E0_PATH "tests/unit/test_e0.c")
+    endif()
+    file(SHA256 "${TWX_PROJECT_ROOT}/${TWX_E0_PATH}" TWX_E0_ACTUAL_SHA256)
+    if(NOT TWX_E0_ACTUAL_SHA256 STREQUAL TWX_E0_${TWX_E0_SOURCE}_SHA256)
+      message(FATAL_ERROR "E0_SOURCE_MISMATCH: ${TWX_E0_SOURCE}")
+    endif()
+  endforeach()
+  if(NOT TWX_E0_BOARD STREQUAL "e0-8k" OR NOT TWX_E0_EXTENT EQUAL 8192 OR
+     NOT TWX_E0_IMAGE_SHA256 STREQUAL "7c725c6fd4042677f6622e8947160a5a0498d1c79ad4402d7db9f697887d788d")
+    message(FATAL_ERROR "E0_IDENTITY_MISMATCH: board, extent or image digest")
+  endif()
+  twx_require_document_fields("${TWX_PROJECT_ROOT}/tests/fixtures/PROVENANCE.md" e0-provenance
+    "## Project-authored E0 guest" "${TWX_E0_MODEL_SHA256}" "${TWX_E0_RECIPE_SHA256}"
+    "${TWX_E0_RUNNER_SHA256}" "${TWX_E0_IMAGE_SHA256}" "e0-8k" "exactly 8192 bytes"
+    "7ae4a5c6b278c9f223bfdde412498e2cd9203be5"
+    "56a6c896dd6f74c1720e8400c5a88152b164a0f5"
+    "6cfee996d6052c71a9ee22e405306cc5f8800309"
+    "Apache-2.0" "third-party image or imported code" "300 color clocks")
+  twx_require_document_fields("${TWX_PROJECT_ROOT}/tests/fixtures/PROVENANCE.md" superchip-provenance
+    "## SuperChip authored guests"
+    "${TWX_SC_MODEL_SHA256}" "${TWX_SC_RECIPE_SHA256}"
+    "${TWX_SC_RUNNER_SHA256}" "${TWX_SC_F8SC_SHA256}"
+    "${TWX_SC_F6SC_SHA256}" "${TWX_SC_F4SC_SHA256}"
+    "1afc1fb20523b1e5d3475c06d74ebc41d1298959"
+    "exactly 8192 bytes" "exactly 16384 bytes" "exactly 32768 bytes")
+  # Restrict the current model digest check to its own provenance entry.
+  file(READ "${TWX_PROJECT_ROOT}/tests/fixtures/PROVENANCE.md" TWX_PROVENANCE_TEXT)
+  string(FIND "${TWX_PROVENANCE_TEXT}" "## Format 8/9 independent snapshot model" TWX_MODEL_START)
+  string(FIND "${TWX_PROVENANCE_TEXT}" "## Embedded banked-cartridge probes" TWX_MODEL_END)
+  if(TWX_MODEL_START LESS 0 OR TWX_MODEL_END LESS_EQUAL TWX_MODEL_START)
+    message(FATAL_ERROR "SNAPSHOT_MODEL_PROVENANCE_MISSING: model section")
+  endif()
+  math(EXPR TWX_MODEL_LENGTH "${TWX_MODEL_END} - ${TWX_MODEL_START}")
+  string(SUBSTRING "${TWX_PROVENANCE_TEXT}" ${TWX_MODEL_START} ${TWX_MODEL_LENGTH} TWX_MODEL_ENTRY)
+  string(FIND "${TWX_MODEL_ENTRY}" "${TWX_SNAPSHOT_WIRE_MODEL_SHA256}" TWX_MODEL_DIGEST_AT)
+  if(TWX_MODEL_DIGEST_AT LESS 0)
+    message(FATAL_ERROR "SNAPSHOT_MODEL_PROVENANCE_MISMATCH: model section digest")
+  endif()
   twx_require_document_fields("${TWX_PROJECT_ROOT}/tests/fixtures/PROVENANCE.md" fixture-provenance
     "# Diagnostic fixtures and embedded probe provenance"
     "## Standalone boot images"
@@ -694,10 +988,13 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "103 installed consumer lanes"
     "29 SDL3 host lanes"
     "131 installed consumer and host lanes"
-    "253 required core lanes"
+    "273 required core lanes"
     "142 installed consumer and host lanes"
     "39 SDL3 host lanes"
     "121 required libretro lanes"
+    "## Phase 66 host selection matrix"
+    "HOST_BOARD_PARITY_PASS boards=9 surfaces=19"
+    "HOST_BOARD_PARITY_CONTROLS_PASS surfaces=19"
     "## Phase 39 band-limited audio output stage matrix"
     "`audio_output_resampler`"
     "`audio_output_coefficients`"
@@ -743,6 +1040,7 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "LIBRETRO_NO_PACING_PASS: files="
     "LIBRETRO_NO_PACING_CONTROL_PASS")
   twx_require_document_fields("${TWX_PROJECT_ROOT}/docs/sdl3-qualification.md" sdl3-qualification
+    "The current lane checks 692-byte snapshots."
     "`installed_sdl3_f8game`"
     "SDL3_F8GAME_PASS"
     "`installed_sdl3_first_fault`"
@@ -755,34 +1053,89 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "201/201 core and 131/131"
     "101 required libretro lanes"
     "101/101 libretro"
-    "253 required core lanes"
+    "273 required core lanes"
     "142 installed consumer and host lanes"
     "39 SDL3 host lanes"
     "121 required libretro lanes")
-  # Phase 56 count cascade: a present-tense total that still says 230 while the
-  # decomposition says 237 leaves the public record self-contradictory. Dated
-  # run-observation rows keep their measured 230 and are not scanned here; only
-  # the present-tense "current" forms are refused. Phase 61 extends the same
-  # shape to the superseded 237 total, so the next stale edit fails closed.
+  # Check present-tense claims independently of the current totals elsewhere.
+  function(twx_validate_stale_count PATH OUT_ERROR)
+    file(READ "${PATH}" TEXT)
+    string(REGEX REPLACE "[ \t\r\n]+" " " TEXT "${TEXT}")
+    set(ERROR "")
+    foreach(COUNT IN ITEMS 230 237 242 248 250 252 253 258 264 271)
+      # A past-tense observation remains valid even after its total changes.
+      string(REGEX REPLACE "${COUNT}-lane inventory (was|were) (measured|recorded|observed)" "historical observation" TEXT "${TEXT}")
+      if(TEXT MATCHES "current (required )?(core )?inventory is ${COUNT}([^0-9]|$)" OR
+         TEXT MATCHES "${COUNT}-lane inventory")
+        set(ERROR "INVENTORY_COUNT_MISMATCH: ${PATH} retains present-tense total ${COUNT}")
+        break()
+      endif()
+    endforeach()
+    set(${OUT_ERROR} "${ERROR}" PARENT_SCOPE)
+  endfunction()
+
   foreach(TWX_STALE_COUNT_DOC IN ITEMS
       "${TWX_PROJECT_ROOT}/docs/qualification.md"
       "${TWX_PROJECT_ROOT}/docs/sdl3-qualification.md")
     file(READ "${TWX_STALE_COUNT_DOC}" TWX_STALE_COUNT_TEXT)
-    foreach(TWX_STALE_COUNT_PHRASE IN ITEMS
-        "current inventory is 230"
-        "current required inventory is 230"
-        "230-lane inventory"
-        "current inventory is 237"
-        "current required inventory is 237"
-        "237-lane inventory")
-      string(FIND "${TWX_STALE_COUNT_TEXT}" "${TWX_STALE_COUNT_PHRASE}"
-        TWX_STALE_COUNT_POS)
-      if(NOT TWX_STALE_COUNT_POS EQUAL -1)
-        message(FATAL_ERROR
-          "INVENTORY_COUNT_MISMATCH: ${TWX_STALE_COUNT_DOC} retains a present-tense '${TWX_STALE_COUNT_PHRASE}' total")
+    twx_validate_stale_count("${TWX_STALE_COUNT_DOC}" TWX_STALE_ERROR)
+    if(NOT TWX_STALE_ERROR STREQUAL "")
+      message(FATAL_ERROR "${TWX_STALE_ERROR}")
+    endif()
+    set(TWX_STALE_COPY "${TWX_BUILD_ROOT}/stale-count-${TWX_CHECK_TOKEN}.md")
+    file(MAKE_DIRECTORY "${TWX_BUILD_ROOT}")
+    foreach(TWX_STALE_COUNT IN ITEMS 230 237 242 248 250 252 253 258 264 271)
+      foreach(TWX_STALE_PHRASE IN ITEMS
+          "current inventory is\n${TWX_STALE_COUNT}"
+          "current required inventory is\n${TWX_STALE_COUNT}"
+          "current required core inventory is\n${TWX_STALE_COUNT}"
+          "${TWX_STALE_COUNT}-lane inventory")
+        file(WRITE "${TWX_STALE_COPY}" "${TWX_STALE_COUNT_TEXT}\n${TWX_STALE_PHRASE}\n")
+        twx_validate_stale_count("${TWX_STALE_COPY}" TWX_STALE_ERROR)
+        file(REMOVE "${TWX_STALE_COPY}")
+        if(NOT TWX_STALE_ERROR MATCHES "INVENTORY_COUNT_MISMATCH:.*${TWX_STALE_COUNT}")
+          message(FATAL_ERROR "STALE_COUNT_CONTROL_FAILED: ${TWX_STALE_PHRASE}")
+        endif()
+      endforeach()
+    endforeach()
+    foreach(TWX_HISTORICAL_COUNT IN ITEMS 252 258 264 271)
+      file(WRITE "${TWX_STALE_COPY}" "${TWX_STALE_COUNT_TEXT}\nOn 2026-12-01, the ${TWX_HISTORICAL_COUNT}-lane inventory was recorded.\n")
+      twx_validate_stale_count("${TWX_STALE_COPY}" TWX_STALE_ERROR)
+      file(REMOVE "${TWX_STALE_COPY}")
+      if(NOT TWX_STALE_ERROR STREQUAL "")
+        message(FATAL_ERROR "STALE_COUNT_HISTORICAL_CONTROL_FAILED: ${TWX_STALE_ERROR}")
       endif()
     endforeach()
   endforeach()
+  message(STATUS "STALE_COUNT_CONTROLS_OK: stale totals rejected independently in both documents")
+  function(twx_validate_pal_timing_fields TEXT OUT_MISSING)
+    set(MISSING "")
+    foreach(FIELD IN ITEMS "`pal_diagnostic_timing`" "`pal_diagnostic_timing_controls`"
+        "PAL_DIAGNOSTIC_TIMING_PASS" "PAL_DIAGNOSTIC_TIMING_CONTROLS_PASS")
+      string(FIND "${TEXT}" "${FIELD}" POSITION)
+      if(POSITION EQUAL -1)
+        set(MISSING "${FIELD}")
+        break()
+      endif()
+    endforeach()
+    set(${OUT_MISSING} "${MISSING}" PARENT_SCOPE)
+  endfunction()
+  foreach(DOC IN ITEMS "${TWX_PROJECT_ROOT}/docs/qualification.md" "${TWX_PROJECT_ROOT}/docs/sdl3-qualification.md")
+    file(READ "${DOC}" TEXT)
+    twx_validate_pal_timing_fields("${TEXT}" MISSING)
+    if(NOT MISSING STREQUAL "")
+      message(FATAL_ERROR "DOCUMENTATION_FIELD_MISSING: ${DOC} lacks ${MISSING}")
+    endif()
+    foreach(FIELD IN ITEMS "`pal_diagnostic_timing`" "`pal_diagnostic_timing_controls`"
+        "PAL_DIAGNOSTIC_TIMING_PASS" "PAL_DIAGNOSTIC_TIMING_CONTROLS_PASS")
+      string(REPLACE "${FIELD}" "" MUTATION "${TEXT}")
+      twx_validate_pal_timing_fields("${MUTATION}" MISSING)
+      if(NOT MISSING STREQUAL FIELD)
+        message(FATAL_ERROR "DOCUMENTATION_FIELD_CONTROL_FAILED: ${DOC} ${FIELD}")
+      endif()
+    endforeach()
+  endforeach()
+  message(STATUS "PAL_TIMING_DOCUMENTATION_CONTROLS_OK")
   twx_require_document_fields("${TWX_PROJECT_ROOT}/docs/libfuturo-extension-request.md"
     libfuturo-extension-request
     "# LibFuturo extension request"
@@ -844,6 +1197,9 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "%EMULATOR_RETROARCH% -L %CORE_RETROARCH%/twx_libretro.so %ROM%"
     "twx_mapper"
     "unbanked-4k"
+    "unbanked-2k" "f8-8k" "f6-16k" "f4-32k"
+    "f8sc-8k" "f6sc-16k" "f4sc-32k" "e0-8k"
+    "explicit and is never inferred from the image size"
     "D-pad"
     "fire"
     "Reset"
@@ -862,7 +1218,9 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "twx_palette"
     "presentation-only"
     "same retro_run call"
-    "562-byte")
+    "692-byte"
+    "format 8"
+    "format 9")
   twx_require_document_fields("${TWX_PROJECT_ROOT}/docs/snapshot-format-v6.md"
     snapshot-format-v6
     "# Native snapshot format 6"
@@ -883,7 +1241,11 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
   twx_require_document_fields("${TWX_PROJECT_ROOT}/docs/snapshot-format.md"
     snapshot-format-wire-table
     "(7,562)"
-    "(6,562)")
+    "(6,562)"
+    "(8,692)"
+    "(9,692)"
+    "562–689"
+    "690–691")
   twx_require_document_fields("${TWX_PROJECT_ROOT}/docs/releases/v0.12.0-preview.1.md"
     release-note-v0.12.0-preview.1
     "3546894/71136"
@@ -1180,6 +1542,9 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
   # Control matrix: every named lane must be in the matrix section of the
   # qualification record and in the fail-closed required inventory.
   set(TWX_MATRIX_LANES
+    e0_control_startup e0_control_neighbor e0_control_fixed
+    superchip_control_window_not_modelled superchip_control_write_port_reads_rom
+    superchip_control_single_port_mirror
     cartridge_banked_wrong_hotspot_bound_high cartridge_banked_wrong_hotspot_bound_low
     installed_sdl3_files cartridge_banked_wrong_commit_before_validate
     cartridge_banked_wrong_inspection_switch cartridge_banked_wrong_size_inference
@@ -1208,6 +1573,219 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
       installed_fseries_${TWX_MATRIX_BOARD}_main_unsupported_stop)
   endforeach()
   file(READ "${TWX_PROJECT_ROOT}/docs/qualification.md" TWX_MATRIX_DOCUMENT)
+  if(NOT DEFINED TWX_MATRIX_REQUIRED_FILE)
+    set(TWX_MATRIX_REQUIRED_FILE "${TWX_PROJECT_ROOT}/tests/required-tests.cmake")
+  endif()
+  include("${TWX_MATRIX_REQUIRED_FILE}")
+  function(twx_board_rows CORE HOST LIBRETRO MARKERS OUT_ROWS OUT_ERROR)
+    set(TWX_BOARD_ROWS)
+    set(TWX_BOARD_SEEN)
+    set(TWX_BOARD_ERROR "")
+    set(TWX_BOARD_ENTRIES ${CORE})
+    foreach(TWX_BOARD_LANE IN LISTS HOST)
+      list(APPEND TWX_BOARD_ENTRIES "${TWX_BOARD_LANE}|host")
+    endforeach()
+    foreach(TWX_BOARD_LANE IN LISTS LIBRETRO)
+      list(APPEND TWX_BOARD_ENTRIES "${TWX_BOARD_LANE}|libretro")
+    endforeach()
+    foreach(TWX_BOARD_ENTRY IN LISTS TWX_BOARD_ENTRIES)
+      if(NOT TWX_BOARD_ENTRY MATCHES "^([A-Za-z0-9_]+)\\|(core|consumer|host|libretro)$")
+        set(TWX_BOARD_ERROR "invalid inventory entry ${TWX_BOARD_ENTRY}")
+        break()
+      endif()
+      set(TWX_BOARD_LANE "${CMAKE_MATCH_1}")
+      set(TWX_BOARD_SUITE "${CMAKE_MATCH_2}")
+      if(TWX_BOARD_LANE IN_LIST TWX_BOARD_SEEN)
+        set(TWX_BOARD_ERROR "duplicate inventory lane ${TWX_BOARD_LANE}")
+        break()
+      endif()
+      list(APPEND TWX_BOARD_SEEN "${TWX_BOARD_LANE}")
+      if(NOT ((TWX_BOARD_SUITE STREQUAL "core" AND TWX_BOARD_LANE MATCHES "^(superchip_|e0_|cartridge_banked_|snapshot_|profile_board_orthogonality$|host_board_parity|fseries_|f8game_)") OR
+          (TWX_BOARD_SUITE STREQUAL "consumer" AND TWX_BOARD_LANE MATCHES "^installed_(fseries_|f8game_|snapshot_)") OR
+          (TWX_BOARD_SUITE STREQUAL "host" AND TWX_BOARD_LANE MATCHES "^installed_sdl3_(files|events|f8game)$") OR
+          (TWX_BOARD_SUITE STREQUAL "libretro" AND TWX_BOARD_LANE MATCHES "^libretro_(mapper_options|savestate)") OR
+          TWX_BOARD_LANE IN_LIST TWX_MATRIX_LANES))
+        continue()
+      endif()
+      if(TWX_BOARD_LANE MATCHES "^superchip_(f8sc|f6sc|f4sc)$")
+        set(TWX_BOARD_RECEIPT "SC_GUEST_PASS board=${CMAKE_MATCH_1}")
+      elseif(TWX_BOARD_LANE STREQUAL "superchip_control_window_not_modelled")
+        set(TWX_BOARD_RECEIPT "SC_CONTROL_PASS model=window_not_modelled field=80")
+      elseif(TWX_BOARD_LANE STREQUAL "superchip_control_write_port_reads_rom")
+        set(TWX_BOARD_RECEIPT "SC_CONTROL_PASS model=write_port_reads_rom field=82")
+      elseif(TWX_BOARD_LANE STREQUAL "superchip_control_single_port_mirror")
+        set(TWX_BOARD_RECEIPT "SC_CONTROL_PASS model=single_port_mirror field=81")
+      elseif(TWX_BOARD_LANE STREQUAL "e0_guest")
+        set(TWX_BOARD_RECEIPT "E0_GUEST_PASS board=e0-8k clocks=300 fetches=27 hotspot_data=3")
+      elseif(TWX_BOARD_SUITE STREQUAL "host")
+        set(TWX_BOARD_RECEIPT "")
+        foreach(TWX_BOARD_MARKER IN LISTS MARKERS)
+          if(TWX_BOARD_MARKER MATCHES "^${TWX_BOARD_LANE}\\|(.+)$")
+            if(NOT TWX_BOARD_RECEIPT STREQUAL "")
+              set(TWX_BOARD_ERROR "duplicate host marker ${TWX_BOARD_LANE}")
+              break()
+            endif()
+            set(TWX_BOARD_RECEIPT "${CMAKE_MATCH_1}")
+          endif()
+        endforeach()
+        if(TWX_BOARD_RECEIPT STREQUAL "")
+          set(TWX_BOARD_ERROR "missing host marker ${TWX_BOARD_LANE}")
+          break()
+        endif()
+      else()
+        set(TWX_BOARD_RECEIPT "CTest ${TWX_BOARD_LANE}")
+      endif()
+      list(APPEND TWX_BOARD_ROWS "${TWX_BOARD_LANE}|${TWX_BOARD_SUITE}|${TWX_BOARD_RECEIPT}")
+    endforeach()
+    set(${OUT_ROWS} "${TWX_BOARD_ROWS}" PARENT_SCOPE)
+    set(${OUT_ERROR} "${TWX_BOARD_ERROR}" PARENT_SCOPE)
+  endfunction()
+  function(twx_board_platform IS_UNIX OUT_ROWS OUT_COUNTS)
+    set(UNIX "${IS_UNIX}")
+    include("${TWX_MATRIX_REQUIRED_FILE}")
+    twx_assert_required_counts()
+    twx_board_rows("${TWX_REQUIRED_TESTS}" "${TWX_REQUIRED_HOST_TESTS}"
+      "${TWX_REQUIRED_LIBRETRO_TESTS}" "${TWX_REQUIRED_HOST_MARKERS}" ROWS ERROR)
+    if(NOT ERROR STREQUAL "")
+      message(FATAL_ERROR "BOARD_MATRIX_INVENTORY_INVALID: ${ERROR}")
+    endif()
+    set(CORE_COUNT 0)
+    set(CONSUMER_COUNT 0)
+    foreach(ENTRY IN LISTS TWX_REQUIRED_TESTS)
+      if(ENTRY MATCHES "\\|core$")
+        math(EXPR CORE_COUNT "${CORE_COUNT}+1")
+      elseif(ENTRY MATCHES "\\|consumer$")
+        math(EXPR CONSUMER_COUNT "${CONSUMER_COUNT}+1")
+      endif()
+    endforeach()
+    list(LENGTH TWX_REQUIRED_HOST_TESTS HOST_COUNT)
+    list(LENGTH TWX_REQUIRED_LIBRETRO_TESTS LIBRETRO_COUNT)
+    math(EXPR COMBINED_COUNT "${CONSUMER_COUNT}+${HOST_COUNT}")
+    set(${OUT_ROWS} "${ROWS}" PARENT_SCOPE)
+    set(${OUT_COUNTS} "${CORE_COUNT}/${CONSUMER_COUNT}/${HOST_COUNT}/${COMBINED_COUNT}/${LIBRETRO_COUNT}" PARENT_SCOPE)
+  endfunction()
+  twx_board_platform(ON TWX_BOARD_UNIX_ROWS TWX_BOARD_UNIX_COUNTS)
+  twx_board_platform(OFF TWX_BOARD_OTHER_ROWS TWX_BOARD_OTHER_COUNTS)
+  set(TWX_BOARD_ROWS ${TWX_BOARD_UNIX_ROWS})
+  foreach(TWX_BOARD_ROW IN LISTS TWX_BOARD_OTHER_ROWS)
+    if(NOT TWX_BOARD_ROW IN_LIST TWX_BOARD_ROWS)
+      list(APPEND TWX_BOARD_ROWS "${TWX_BOARD_ROW}")
+    endif()
+  endforeach()
+  string(FIND "${TWX_MATRIX_DOCUMENT}" "## Board inventory coverage\n" TWX_BOARD_START)
+  if(TWX_BOARD_START EQUAL -1)
+    message(FATAL_ERROR "BOARD_MATRIX_MISSING: board inventory coverage section")
+  endif()
+  string(SUBSTRING "${TWX_MATRIX_DOCUMENT}" ${TWX_BOARD_START} -1 TWX_BOARD_SECTION)
+  string(SUBSTRING "${TWX_BOARD_SECTION}" 3 -1 TWX_BOARD_TAIL)
+  string(FIND "${TWX_BOARD_TAIL}" "\n## " TWX_BOARD_END)
+  if(NOT TWX_BOARD_END EQUAL -1)
+    math(EXPR TWX_BOARD_END "${TWX_BOARD_END} + 3")
+    string(SUBSTRING "${TWX_BOARD_SECTION}" 0 ${TWX_BOARD_END} TWX_BOARD_SECTION)
+  endif()
+  twx_validate_beacon_matrix("${TWX_BOARD_SECTION}" "${TWX_BOARD_ROWS}" TWX_BOARD_ERROR TRUE)
+  if(NOT TWX_BOARD_ERROR STREQUAL "")
+    message(FATAL_ERROR "BOARD_MATRIX_INVALID: ${TWX_BOARD_ERROR}")
+  endif()
+  # Remove the actual row, keeping a prose mention and a longer lookalike.
+  set(TWX_SC_ROW "| `superchip_f8sc` | `core` | `SC_GUEST_PASS board=f8sc` |")
+  string(REPLACE "${TWX_SC_ROW}\n" "" TWX_SC_OMITTED "${TWX_BOARD_SECTION}")
+  if(TWX_SC_OMITTED STREQUAL TWX_BOARD_SECTION)
+    message(FATAL_ERROR "BOARD_MATRIX_CONTROL_INVALID: superchip_f8sc row absent")
+  endif()
+  string(APPEND TWX_SC_OMITTED "\nProse mentions `superchip_f8sc`.\n| `superchip_f8sc_longer` | `core` | `lookalike` |\n")
+  twx_validate_beacon_matrix("${TWX_SC_OMITTED}" "${TWX_BOARD_ROWS}" TWX_SC_ERROR TRUE)
+  if(NOT TWX_SC_ERROR STREQUAL "identity table is missing lane superchip_f8sc")
+    message(FATAL_ERROR "BOARD_MATRIX_OMISSION_ACCEPTED: expected missing superchip_f8sc, got '${TWX_SC_ERROR}'")
+  endif()
+  message(STATUS "BOARD_MATRIX_OMISSION_PASS lane=superchip_f8sc")
+  # Mutate real rows and compare the named diagnostic, not merely a failure.
+  string(REPLACE "${TWX_SC_ROW}" "${TWX_SC_ROW}\n${TWX_SC_ROW}" TWX_BOARD_DUPLICATE "${TWX_BOARD_SECTION}")
+  twx_validate_beacon_matrix("${TWX_BOARD_DUPLICATE}" "${TWX_BOARD_ROWS}" TWX_BOARD_CONTROL_ERROR TRUE)
+  if(NOT TWX_BOARD_CONTROL_ERROR STREQUAL "identity table repeats lane superchip_f8sc")
+    message(FATAL_ERROR "BOARD_MATRIX_CONTROL_FAILED: duplicate: ${TWX_BOARD_CONTROL_ERROR}")
+  endif()
+  string(REPLACE "${TWX_SC_ROW}" "| `superchip_f8sc` | `consumer` | `SC_GUEST_PASS board=f8sc` |" TWX_BOARD_WRONG_SUITE "${TWX_BOARD_SECTION}")
+  twx_validate_beacon_matrix("${TWX_BOARD_WRONG_SUITE}" "${TWX_BOARD_ROWS}" TWX_BOARD_CONTROL_ERROR TRUE)
+  if(NOT TWX_BOARD_CONTROL_ERROR STREQUAL "superchip_f8sc suite or expected receipt differs")
+    message(FATAL_ERROR "BOARD_MATRIX_CONTROL_FAILED: suite: ${TWX_BOARD_CONTROL_ERROR}")
+  endif()
+  function(twx_board_platform_controls IS_UNIX BASE_ROWS BASE_COUNTS)
+    set(UNIX "${IS_UNIX}")
+    include("${TWX_MATRIX_REQUIRED_FILE}")
+    list(REMOVE_ITEM TWX_REQUIRED_TESTS "superchip_f8sc|core")
+    twx_board_rows("${TWX_REQUIRED_TESTS}" "${TWX_REQUIRED_HOST_TESTS}" "${TWX_REQUIRED_LIBRETRO_TESTS}" "${TWX_REQUIRED_HOST_MARKERS}" MUTATED ERROR)
+    if(NOT ERROR STREQUAL "" OR "superchip_f8sc|core|SC_GUEST_PASS board=f8sc" IN_LIST MUTATED)
+      message(FATAL_ERROR "BOARD_MATRIX_CONTROL_FAILED: inventory omission ${IS_UNIX}: ${ERROR}")
+    endif()
+    twx_validate_beacon_matrix("${TWX_BOARD_SECTION}" "${MUTATED}" ERROR TRUE)
+    if(NOT ERROR STREQUAL "identity table contains unexpected lane superchip_f8sc")
+      message(FATAL_ERROR "BOARD_MATRIX_CONTROL_FAILED: inventory omission diagnosis ${IS_UNIX}: ${ERROR}")
+    endif()
+    list(APPEND TWX_REQUIRED_TESTS "superchip_f8sc|core" "superchip_f8sc|core")
+    twx_board_rows("${TWX_REQUIRED_TESTS}" "${TWX_REQUIRED_HOST_TESTS}" "${TWX_REQUIRED_LIBRETRO_TESTS}" "${TWX_REQUIRED_HOST_MARKERS}" MUTATED ERROR)
+    if(NOT ERROR STREQUAL "duplicate inventory lane superchip_f8sc")
+      message(FATAL_ERROR "BOARD_MATRIX_CONTROL_FAILED: inventory duplicate ${IS_UNIX}: ${ERROR}")
+    endif()
+    include("${TWX_MATRIX_REQUIRED_FILE}")
+    list(REMOVE_ITEM TWX_REQUIRED_TESTS "superchip_f8sc|core")
+    list(APPEND TWX_REQUIRED_TESTS "superchip_f8sc|consumer")
+    twx_board_rows("${TWX_REQUIRED_TESTS}" "${TWX_REQUIRED_HOST_TESTS}" "${TWX_REQUIRED_LIBRETRO_TESTS}" "${TWX_REQUIRED_HOST_MARKERS}" MUTATED ERROR)
+    if(NOT ERROR STREQUAL "" OR "superchip_f8sc|core|SC_GUEST_PASS board=f8sc" IN_LIST MUTATED)
+      message(FATAL_ERROR "BOARD_MATRIX_CONTROL_FAILED: inventory suite ${IS_UNIX}: ${ERROR}")
+    endif()
+    twx_validate_beacon_matrix("${TWX_BOARD_SECTION}" "${MUTATED}" ERROR TRUE)
+    if(NOT ERROR STREQUAL "identity table contains unexpected lane superchip_f8sc")
+      message(FATAL_ERROR "BOARD_MATRIX_CONTROL_FAILED: inventory suite diagnosis ${IS_UNIX}: ${ERROR}")
+    endif()
+    if(IS_UNIX)
+      if(NOT "installed_sdl3_state_files" IN_LIST TWX_REQUIRED_HOST_TESTS)
+        message(FATAL_ERROR "BOARD_MATRIX_CONTROL_FAILED: UNIX-only host missing")
+      endif()
+      list(REMOVE_ITEM TWX_REQUIRED_HOST_TESTS installed_sdl3_state_files)
+    else()
+      if("installed_sdl3_state_files" IN_LIST TWX_REQUIRED_HOST_TESTS)
+        message(FATAL_ERROR "BOARD_MATRIX_CONTROL_FAILED: UNIX-only host present off UNIX")
+      endif()
+      list(APPEND TWX_REQUIRED_HOST_TESTS installed_sdl3_state_files)
+    endif()
+    list(LENGTH TWX_REQUIRED_HOST_TESTS MUTATED_HOST_COUNT)
+    string(REPLACE "/" ";" COUNT_FIELDS "${BASE_COUNTS}")
+    list(GET COUNT_FIELDS 2 EXPECTED_HOST_COUNT)
+    if(MUTATED_HOST_COUNT EQUAL EXPECTED_HOST_COUNT)
+      message(FATAL_ERROR "BOARD_MATRIX_CONTROL_FAILED: platform perturbation ${IS_UNIX}")
+    endif()
+  endfunction()
+  twx_board_platform_controls(ON "${TWX_BOARD_UNIX_ROWS}" "${TWX_BOARD_UNIX_COUNTS}")
+  twx_board_platform_controls(OFF "${TWX_BOARD_OTHER_ROWS}" "${TWX_BOARD_OTHER_COUNTS}")
+  function(twx_board_totals SECTION PLATFORM COUNTS OUT_ERROR)
+    set(ROW "| `${PLATFORM}` | `${COUNTS}` |")
+    string(FIND "${SECTION}" "${ROW}" POSITION)
+    if(POSITION EQUAL -1)
+      set(${OUT_ERROR} "missing total ${PLATFORM} ${COUNTS}" PARENT_SCOPE)
+    else()
+      set(${OUT_ERROR} "" PARENT_SCOPE)
+    endif()
+  endfunction()
+  foreach(TWX_BOARD_PLATFORM IN ITEMS UNIX non-UNIX)
+    if(TWX_BOARD_PLATFORM STREQUAL "UNIX")
+      set(TWX_BOARD_COUNTS "${TWX_BOARD_UNIX_COUNTS}")
+    else()
+      set(TWX_BOARD_COUNTS "${TWX_BOARD_OTHER_COUNTS}")
+    endif()
+    twx_board_totals("${TWX_BOARD_SECTION}" "${TWX_BOARD_PLATFORM}" "${TWX_BOARD_COUNTS}" TWX_BOARD_TOTAL_ERROR)
+    if(NOT TWX_BOARD_TOTAL_ERROR STREQUAL "")
+      message(FATAL_ERROR "BOARD_MATRIX_TOTAL_MISMATCH: ${TWX_BOARD_TOTAL_ERROR}")
+    endif()
+    set(TWX_BOARD_TOTAL_ROW "| `${TWX_BOARD_PLATFORM}` | `${TWX_BOARD_COUNTS}` |")
+    string(REPLACE "${TWX_BOARD_TOTAL_ROW}" "| `${TWX_BOARD_PLATFORM}` | `0/0/0/0/0` |" TWX_BOARD_STALE "${TWX_BOARD_SECTION}")
+    twx_board_totals("${TWX_BOARD_STALE}" "${TWX_BOARD_PLATFORM}" "${TWX_BOARD_COUNTS}" TWX_BOARD_TOTAL_ERROR)
+    if(NOT TWX_BOARD_TOTAL_ERROR STREQUAL "missing total ${TWX_BOARD_PLATFORM} ${TWX_BOARD_COUNTS}")
+      message(FATAL_ERROR "BOARD_MATRIX_CONTROL_FAILED: stale total ${TWX_BOARD_PLATFORM}: ${TWX_BOARD_TOTAL_ERROR}")
+    endif()
+  endforeach()
+  message(STATUS "BOARD_MATRIX_PASS unix=${TWX_BOARD_UNIX_COUNTS} non_unix=${TWX_BOARD_OTHER_COUNTS} (core/consumer/host/combined/libretro)")
+  message(STATUS "BOARD_MATRIX_CONTROLS_PASS: omission duplicate suite totals and platform")
   string(FIND "${TWX_MATRIX_DOCUMENT}" "## Control matrix for banked cartridges, the F8 game and host selection" TWX_MATRIX_START)
   if(TWX_MATRIX_START EQUAL -1)
     message(FATAL_ERROR "DOCUMENTATION_FIELD_MISSING: qualification lacks the control matrix section")
@@ -1235,6 +1813,30 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     endif()
     if(TWX_MATRIX_IN_CORE EQUAL -1 AND "${TWX_MATRIX_IN_HOST}" STREQUAL "")
       message(FATAL_ERROR "INVENTORY_MATRIX_MISSING: ${TWX_MATRIX_LANE} is not in the required inventory")
+    endif()
+  endforeach()
+
+  # All seven E0 cases must appear in this section and exactly once as core.
+  foreach(TWX_E0_LANE IN ITEMS cartridge_banked_e0_tracer cartridge_banked_e0_matrix
+      cartridge_banked_e0_snapshot e0_guest e0_control_startup e0_control_neighbor e0_control_fixed)
+    string(FIND "${TWX_MATRIX_SECTION}" "`${TWX_E0_LANE}`" TWX_E0_DOC_POSITION)
+    string(REGEX MATCHALL "\"${TWX_E0_LANE}[|]core\"" TWX_E0_ROWS "${TWX_MATRIX_INVENTORY}")
+    list(LENGTH TWX_E0_ROWS TWX_E0_ROW_COUNT)
+    if(TWX_E0_DOC_POSITION EQUAL -1 OR NOT TWX_E0_ROW_COUNT EQUAL 1)
+      message(FATAL_ERROR "INVENTORY_MATRIX_MISSING: ${TWX_E0_LANE} must be documented and registered once as core")
+    endif()
+  endforeach()
+  foreach(TWX_E0_RECEIPT IN ITEMS
+      "E0_TRACER_PASS startup=456 fixed=7 reset=456"
+      "E0_MATRIX_PASS aliases=8 banks=8 selectors=3 directions=2"
+      "E0_SNAPSHOT_PASS profiles=3 legacy=1-7 continuation=96"
+      "E0_GUEST_PASS board=e0-8k clocks=300 fetches=27 hotspot_data=3"
+      "E0_CONTROL_REJECTED model=startup field=80"
+      "E0_CONTROL_REJECTED model=neighbor field=8A"
+      "E0_CONTROL_REJECTED model=fixed field=8B")
+    string(FIND "${TWX_MATRIX_SECTION}" "${TWX_E0_RECEIPT}" TWX_E0_RECEIPT_POSITION)
+    if(TWX_E0_RECEIPT_POSITION EQUAL -1)
+      message(FATAL_ERROR "DOCUMENTATION_FIELD_MISSING: E0 matrix lacks ${TWX_E0_RECEIPT}")
     endif()
   endforeach()
 
@@ -2135,7 +2737,7 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
       "INVENTORY_MATRIX_MISSING: Phase 42 lane list has ${TWX_PHASE42_LANE_COUNT}, expected 11")
   endif()
   foreach(TWX_PHASE42_FIELD IN ITEMS
-      "253 required core lanes"
+      "273 required core lanes"
       "142 installed consumer and host lanes"
       "121 required libretro lanes")
     string(FIND "${TWX_PHASE42_MATRIX_SECTION}" "${TWX_PHASE42_FIELD}"
@@ -2218,7 +2820,7 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
       "INVENTORY_MATRIX_MISSING: Phase 43 lane list has ${TWX_PHASE43_LANE_COUNT}, expected 16")
   endif()
   foreach(TWX_PHASE43_FIELD IN ITEMS
-      "253 required core lanes"
+      "273 required core lanes"
       "142 installed consumer and host lanes"
       "121 required libretro lanes")
     string(FIND "${TWX_PHASE43_MATRIX_SECTION}" "${TWX_PHASE43_FIELD}"
@@ -2278,7 +2880,7 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
       "INVENTORY_MATRIX_MISSING: Phase 45 lane list has ${TWX_PHASE45_LANE_COUNT}, expected 1")
   endif()
   foreach(TWX_PHASE45_FIELD IN ITEMS
-      "253 required core lanes"
+      "273 required core lanes"
       "142 installed consumer and host lanes"
       "121 required libretro lanes"
       "SWEEP_CONTROLS_PASSED"
@@ -2505,6 +3107,56 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
   if(NOT TWX_BEACON_MATRIX_ERROR STREQUAL "")
     message(FATAL_ERROR "DOCUMENTATION_BEACON_MATRIX_INVALID: ${TWX_BEACON_MATRIX_ERROR}")
   endif()
+  set(TWX_PHASE66_ROWS
+    "cartridge_banked_info|core|ok 1 - info"
+    "installed_sdl3_files|host|SDL3_FILES_PASS"
+    "installed_sdl3_events|host|SDL3_EVENTS_PASS"
+    "libretro_mapper_options|libretro|LIBRETRO_MAPPER_OPTIONS_PASS"
+    "libretro_mapper_options_auto_present|libretro|LIBRETRO_MAPPER_CONTROL_AUTO_PRESENT_PASS"
+    "libretro_mapper_options_accepted_wrong_size|libretro|LIBRETRO_MAPPER_CONTROL_ACCEPTED_WRONG_SIZE_PASS"
+    "libretro_mapper_options_applied_live_change|libretro|LIBRETRO_MAPPER_CONTROL_APPLIED_LIVE_CHANGE_PASS"
+    "host_board_parity|core|HOST_BOARD_PARITY_PASS boards=9 surfaces=19"
+    "host_board_parity_controls|core|HOST_BOARD_PARITY_CONTROLS_PASS surfaces=19")
+  string(FIND "${TWX_BEACON_MATRIX_DOCUMENT}" "## Phase 66 host selection matrix" TWX_PHASE66_START)
+  if(TWX_PHASE66_START EQUAL -1)
+    message(FATAL_ERROR "DOCUMENTATION_PHASE66_MATRIX_MISSING")
+  endif()
+  string(SUBSTRING "${TWX_BEACON_MATRIX_DOCUMENT}" ${TWX_PHASE66_START} -1 TWX_PHASE66_SECTION)
+  string(SUBSTRING "${TWX_PHASE66_SECTION}" 3 -1 TWX_PHASE66_TAIL)
+  string(FIND "${TWX_PHASE66_TAIL}" "\n## " TWX_PHASE66_END)
+  if(NOT TWX_PHASE66_END EQUAL -1)
+    math(EXPR TWX_PHASE66_END "${TWX_PHASE66_END}+3")
+    string(SUBSTRING "${TWX_PHASE66_SECTION}" 0 ${TWX_PHASE66_END} TWX_PHASE66_SECTION)
+  endif()
+  twx_validate_beacon_matrix("${TWX_PHASE66_SECTION}" "${TWX_PHASE66_ROWS}" TWX_PHASE66_ERROR)
+  if(NOT TWX_PHASE66_ERROR STREQUAL "")
+    message(FATAL_ERROR "DOCUMENTATION_PHASE66_MATRIX_INVALID: ${TWX_PHASE66_ERROR}")
+  endif()
+  foreach(TWX_PHASE66_ROW IN LISTS TWX_PHASE66_ROWS)
+    string(REPLACE "|" ";" TWX_PHASE66_FIELDS "${TWX_PHASE66_ROW}")
+    list(GET TWX_PHASE66_FIELDS 0 TWX_PHASE66_LANE)
+    list(GET TWX_PHASE66_FIELDS 1 TWX_PHASE66_SUITE)
+    list(GET TWX_PHASE66_FIELDS 2 TWX_PHASE66_RECEIPT)
+    if(TWX_PHASE66_SUITE STREQUAL "core")
+      set(TWX_PHASE66_ENTRY "${TWX_PHASE66_LANE}|core")
+      set(TWX_PHASE66_INVENTORY "${TWX_REQUIRED_TESTS}")
+    elseif(TWX_PHASE66_SUITE STREQUAL "host")
+      set(TWX_PHASE66_ENTRY "${TWX_PHASE66_LANE}|${TWX_PHASE66_RECEIPT}")
+      set(TWX_PHASE66_INVENTORY "${TWX_REQUIRED_HOST_MARKERS}")
+    else()
+      set(TWX_PHASE66_ENTRY "${TWX_PHASE66_LANE}")
+      set(TWX_PHASE66_INVENTORY "${TWX_REQUIRED_LIBRETRO_TESTS}")
+    endif()
+    set(TWX_PHASE66_COUNT 0)
+    foreach(TWX_PHASE66_ITEM IN LISTS TWX_PHASE66_INVENTORY)
+      if(TWX_PHASE66_ITEM STREQUAL TWX_PHASE66_ENTRY)
+        math(EXPR TWX_PHASE66_COUNT "${TWX_PHASE66_COUNT}+1")
+      endif()
+    endforeach()
+    if(NOT TWX_PHASE66_COUNT EQUAL 1)
+      message(FATAL_ERROR "INVENTORY_PHASE66_INVALID: ${TWX_PHASE66_ENTRY} count=${TWX_PHASE66_COUNT}")
+    endif()
+  endforeach()
   message(STATUS "DOCUMENTATION_BEACON_CONTROLS_OK: conflicting duplicate, unexpected, prose, false-close, and indented-fence rows rejected")
   message(STATUS "DOCUMENTATION_FIELDS_OK: native API, fit record, and fixture provenance")
   return()
@@ -3287,6 +3939,16 @@ if(NOT TWX_DISCOVERED_VARIANTS STREQUAL TWX_EXPECTED_PROBE_VARIANTS)
   message(FATAL_ERROR
     "FIXTURE_DISCOVERY_FAILURE: listed variants '${TWX_DISCOVERED_VARIANTS}' do not match the bounded inventory '${TWX_EXPECTED_PROBE_VARIANTS}'")
 endif()
+set(TWX_EXTENT_KEYS "")
+foreach(TWX_EXTENT_ENTRY IN LISTS TWX_PROBE_EXTENTS)
+  if(NOT TWX_EXTENT_ENTRY MATCHES "^([^=]+)=([0-9]+)$")
+    message(FATAL_ERROR "FIXTURE_EXTENT_INVALID: ${TWX_EXTENT_ENTRY}")
+  endif()
+  list(APPEND TWX_EXTENT_KEYS "${CMAKE_MATCH_1}")
+endforeach()
+if(NOT TWX_EXTENT_KEYS STREQUAL TWX_EXPECTED_PROBE_VARIANTS)
+  message(FATAL_ERROR "FIXTURE_EXTENT_INVALID: keys do not match the exact fixture inventory")
+endif()
 
 file(SHA256 "${TWX_PROJECT_ROOT}/tests/fixtures/diagnostic_recipe.c"
   TWX_CURRENT_RECIPE_SHA256)
@@ -3299,16 +3961,9 @@ foreach(TWX_VARIANT IN LISTS TWX_DISCOVERED_VARIANTS)
     "${TWX_PROBE_IMAGE}" "${TWX_VARIANT}"
   )
   file(SIZE "${TWX_PROBE_IMAGE}" TWX_PROBE_SIZE)
-  if(TWX_VARIANT MATCHES "^f8")
-    set(TWX_PROBE_EXPECTED_SIZE 8192)
-  elseif(TWX_VARIANT MATCHES "^f6")
-    set(TWX_PROBE_EXPECTED_SIZE 16384)
-  elseif(TWX_VARIANT MATCHES "^f4")
-    set(TWX_PROBE_EXPECTED_SIZE 32768)
-  else()
-    set(TWX_PROBE_EXPECTED_SIZE 4096)
-  endif()
-  if(NOT TWX_PROBE_SIZE EQUAL TWX_PROBE_EXPECTED_SIZE)
+  twx_probe_extent("${TWX_VARIANT}" "${TWX_PROBE_EXTENTS}" TWX_PROBE_EXPECTED_SIZE)
+  twx_probe_extent_matches("${TWX_VARIANT}" "${TWX_PROBE_EXTENTS}" "${TWX_PROBE_SIZE}" TWX_PROBE_SIZE_MATCH)
+  if(NOT TWX_PROBE_SIZE_MATCH)
     message(FATAL_ERROR
       "FIXTURE_IDENTITY_MISMATCH: ${TWX_VARIANT} probe has ${TWX_PROBE_SIZE} bytes, expected ${TWX_PROBE_EXPECTED_SIZE}")
   endif()
@@ -3381,7 +4036,8 @@ twx_run_timed_stage("dedicated title replay driver build"
 # authored roster into it only when it is empty.
 file(MAKE_DIRECTORY "${TWX_SWEEP_FIXTURE_DIR}")
 
-twx_run_marked_stage("authored compatibility sweep" SWEEP_PASSED --
+twx_run_marked_stage("authored compatibility sweep"
+  SWEEP_PASSED SWEEP_KEYED_ROUNDTRIP_PASS --
   "${CMAKE_COMMAND}"
   "-DTWX_SWEEP_EXE=${TWX_SWEEP_EXE}"
   "-DTWX_SWEEP_RECIPE=${TWX_SWEEP_RECIPE}"
@@ -3392,6 +4048,7 @@ twx_run_marked_stage("authored compatibility sweep" SWEEP_PASSED --
   -DTWX_SWEEP_CALL_CAP=400
   "-DTWX_SWEEP_TIMEOUT=${TWX_SWEEP_TIMEOUT}"
   -DTWX_SWEEP_EXPECTED=strict
+  -DTWX_SWEEP_ROUNDTRIP=ON
   -P "${TWX_PROJECT_ROOT}/scripts/sweep.cmake")
 
 # The planted, zero, drop, expected, ratchet-drop, rise, refused-authored,
@@ -3458,7 +4115,8 @@ string(REPEAT "A" 100 TWX_SWEEP_REFUSED_BYTES)
 file(WRITE "${TWX_SWEEP_CONTROLS_DIR}/refused/frame-probe.a26"
   "${TWX_SWEEP_REFUSED_BYTES}")
 
-twx_run_marked_stage("compatibility sweep controls" SWEEP_CONTROLS_PASSED --
+twx_run_marked_stage("compatibility sweep controls"
+  SWEEP_CONTROLS_PASSED SWEEP_KEYED_CONTROLS_PASSED --
   "${CMAKE_COMMAND}"
   "-DTWX_SWEEP_EXE=${TWX_SWEEP_EXE}"
   "-DTWX_SWEEP_FIXTURE_DIR=${TWX_SWEEP_FIXTURE_DIR}"
@@ -3468,6 +4126,7 @@ twx_run_marked_stage("compatibility sweep controls" SWEEP_CONTROLS_PASSED --
   -DTWX_SWEEP_EXPECTED=strict
   -DTWX_SWEEP_CONTROL=planted
   -DTWX_SWEEP_CONTROL_DEPTH=0
+  -DTWX_SWEEP_ROUNDTRIP_IN_AUTHORED_STAGE=ON
   "-DTWX_SWEEP_ZERO_FIXTURE_DIR=${TWX_SWEEP_CONTROLS_DIR}/zero"
   "-DTWX_SWEEP_DROP_FIXTURE_DIR=${TWX_SWEEP_CONTROLS_DIR}/drop"
   "-DTWX_SWEEP_PLANTED_FIXTURE_DIR=${TWX_SWEEP_CONTROLS_DIR}/planted"

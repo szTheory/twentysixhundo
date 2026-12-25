@@ -26,7 +26,7 @@ target_compile_options(twx_libretro PRIVATE -fvisibility=hidden)
 target_link_options(twx_libretro PRIVATE
   -Wl,--no-undefined
   -Wl,--exclude-libs,ALL)
-target_compile_definitions(twx_libretro PRIVATE TWX_LIBRETRO_VERSION="0.12.0")
+target_compile_definitions(twx_libretro PRIVATE TWX_LIBRETRO_VERSION="0.13.0")
 if(TWX_ENABLE_SANITIZERS)
   target_compile_options(twx_libretro PRIVATE ${TWX_SANITIZER_COMPILE_OPTIONS})
   target_link_options(twx_libretro PRIVATE ${TWX_SANITIZER_LINK_OPTIONS})
@@ -56,7 +56,7 @@ if(TWX_ENABLE_SANITIZERS)
     TWX_HARNESS_SANITIZED=1)
 endif()
 # The mapper harness models a frontend's core-option callbacks and dlopens the
-# real module, so it links only ${CMAKE_DL_LIBS}.
+# real module and links a separate native core for independent snapshots.
 add_executable(twx_libretro_mapper_options
   ../../tests/libretro/mapper_options.c
   ../../tests/libretro/harness_common.c)
@@ -69,7 +69,7 @@ target_include_directories(twx_libretro_mapper_options PRIVATE
   "${PROJECT_SOURCE_DIR}/tests/libretro"
   "${PROJECT_SOURCE_DIR}/hosts/sdl3"
   "${PROJECT_SOURCE_DIR}/include")
-target_link_libraries(twx_libretro_mapper_options PRIVATE ${CMAKE_DL_LIBS})
+target_link_libraries(twx_libretro_mapper_options PRIVATE ${CMAKE_DL_LIBS} twentysixhundo)
 if(TWX_ENABLE_SANITIZERS)
   target_compile_options(twx_libretro_mapper_options PRIVATE
     ${TWX_SANITIZER_COMPILE_OPTIONS})
@@ -270,9 +270,9 @@ if(TWX_ENABLE_SANITIZERS)
 endif()
 
 # The savestate harness dlopens the real module and links the static core so
-# the reference save is the real native format-6 encoder. It drives the authored
+# the reference save is the real native format-8 encoder. It drives the authored
 # frame-probe guest and proves the three callbacks delegate over the frozen
-# 562-byte wire: 0/false before load, 562/true after load, an untouched canary
+# 692-byte wire: 0/false before load, 692/true after load, an untouched canary
 # past the prefix and a byte-identical re-save after restore.
 add_executable(twx_libretro_savestate
   ../../tests/libretro/savestate.c
@@ -303,7 +303,7 @@ endif()
 
 # The run-ahead harness dlopens the real module and links the static core plus
 # the SDL-free presentation source as an independent reference. It drives the
-# RetroArch single-instance model at depths 1-3: save the 562-byte snapshot, run
+# RetroArch single-instance model at depths 1-3: save the 692-byte snapshot, run
 # speculative frames whose output is discarded, restore, run the real frame, and
 # compare its pixels, audio batch and post-call state against an uninterrupted
 # reference call. A second rollback must reproduce the first result.
@@ -1071,8 +1071,8 @@ if(BUILD_TESTING)
       "LIBRETRO_HARNESS_MISMATCH|CALLBACK_AFTER_UNLOAD|HARNESS_FAILURE")
 
   # The legacy-extent lanes prove the adapter delegates the extent decision to
-  # the core decoder: every pre-format-6 extent restores and re-saves as format
-  # 6, while a truncated or extended record is refused unchanged.
+  # the core decoder: compatible historical extents restore and re-save in the
+  # current format, while truncated or extended records are refused unchanged.
   add_test(NAME libretro_savestate_legacy_extents
     COMMAND twx_libretro_savestate --control legacy-extents
             $<TARGET_FILE:twx_libretro>)
@@ -1151,7 +1151,7 @@ if(BUILD_TESTING)
 
   # The omitted-load control skips the restore after the speculative frame, so
   # the real call runs from the post-speculative state. The wrong frame and
-  # 562-byte state must differ from the reference, and the correct depth-1
+  # 692-byte state must differ from the reference, and the correct depth-1
   # model at the same call must still match.
   add_test(NAME libretro_runahead_omitted_load
     COMMAND twx_libretro_runahead --control omitted-load
@@ -1466,6 +1466,8 @@ if(BUILD_TESTING)
   # artifact and core-info contracts. The lane is release-only: the sanitized
   # module necessarily needs libasan and libubsan, so the sanitized lane
   # excludes this family.
+  # Exercise the same preview identifier in the positive and control cases.
+  set(TWX_PACKAGING_VERSION v0.13.0-preview.1)
   add_test(NAME libretro_packaging_contract
     COMMAND sh "${PROJECT_SOURCE_DIR}/tests/libretro/packaging_contract.sh"
             --packager "${PROJECT_SOURCE_DIR}/scripts/package-libretro.sh"
@@ -1480,7 +1482,7 @@ if(BUILD_TESTING)
             --abi $<TARGET_FILE:twx_libretro_dlopen_lifecycle>
             --license "${PROJECT_SOURCE_DIR}/LICENSE"
             --notice "${PROJECT_SOURCE_DIR}/NOTICE"
-            --version v0.12.0-preview.1)
+            --version ${TWX_PACKAGING_VERSION})
   set_tests_properties(libretro_packaging_contract PROPERTIES
     TIMEOUT 120
     PASS_REGULAR_EXPRESSION "LIBRETRO_PACKAGING_PASS"
@@ -1514,7 +1516,7 @@ if(BUILD_TESTING)
               --abi $<TARGET_FILE:twx_libretro_dlopen_lifecycle>
               --license "${PROJECT_SOURCE_DIR}/LICENSE"
               --notice "${PROJECT_SOURCE_DIR}/NOTICE"
-              --version v0.12.0-preview.1
+              --version ${TWX_PACKAGING_VERSION}
               --control "${CONTROL}")
     set_tests_properties(libretro_packaging_contract_${CONTROL} PROPERTIES
       TIMEOUT 120

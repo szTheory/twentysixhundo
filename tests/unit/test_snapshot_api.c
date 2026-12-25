@@ -7,7 +7,7 @@
 enum {
     UNBANKED_ROM_SIZE = 4096,
     F8_ROM_SIZE = 8192,
-    SNAPSHOT_SIZE = 562,
+    SNAPSHOT_SIZE = 692,
     SNAPSHOT_ACTIVE_BANK_OFFSET = 371,
     FOLLOWUP_CLOCKS = 96
 };
@@ -646,7 +646,7 @@ static bool test_save_refusal_and_span_contract(void)
             TWX_OK ||
         written != SNAPSHOT_SIZE || !save_snapshot(loaded, expected) ||
         memcmp(exact, expected, sizeof(exact)) != 0 ||
-        exact[8] != 6u || exact[392] != 68u) {
+        exact[8] != 8u || exact[392] != 68u) {
         goto cleanup;
     }
 
@@ -659,10 +659,14 @@ static bool test_save_refusal_and_span_contract(void)
         goto cleanup;
     }
     written = 0xfeedu;
-    /* A 561-byte capacity is one byte short of the format-6 extent: it must
+    /* Both the historic capacity and one byte short of the current extent must
      * report TWX_OUTPUT_TOO_SMALL with written 0 and leave both the destination
      * prefix and the canary tail untouched. */
     if (twx_machine_save_snapshot(loaded, guarded, 561u, &written) !=
+            TWX_OUTPUT_TOO_SMALL || written != 0u ||
+        memcmp(guarded, original, sizeof(guarded)) != 0) goto cleanup;
+    written = 0xfeedu;
+    if (twx_machine_save_snapshot(loaded, guarded, 691u, &written) !=
             TWX_OUTPUT_TOO_SMALL ||
         written != 0u || memcmp(guarded, original, sizeof(guarded)) != 0) {
         goto cleanup;
@@ -710,11 +714,7 @@ static bool test_restore_refusal_matrix(void)
     memcpy(malformed, offered, sizeof(offered));
     malformed[SNAPSHOT_SIZE] = 0xa5u;
     malformed[SNAPSHOT_OFF_HEADER_SIZE] = 63u;
-    /* Named control: wrong extent. A valid 562-byte format-6 record is offered
-     * at zero, two bytes short (559), one byte short of the legacy extent
-     * (560), at the valid legacy extent (561, whose version-6 row size is 562,
-     * so it must be INVALID rather than UNSUPPORTED), and one byte long (563);
-     * every span is refused before any field is inspected. */
+    /* Check historic extents as well as zero and both current boundaries. */
     if (!refused_restore_preserves(TWX_PROFILE_NTSC_DIAGNOSTIC,
                                    TWX_CART_UNBANKED_4K, image, sizeof(image),
                                    offered, 0u, TWX_INVALID_SNAPSHOT) ||
@@ -727,6 +727,9 @@ static bool test_restore_refusal_matrix(void)
         !refused_restore_preserves(TWX_PROFILE_NTSC_DIAGNOSTIC,
                                    TWX_CART_UNBANKED_4K, image, sizeof(image),
                                    offered, 561u, TWX_INVALID_SNAPSHOT) ||
+        !refused_restore_preserves(TWX_PROFILE_NTSC_DIAGNOSTIC,
+                                   TWX_CART_UNBANKED_4K, image, sizeof(image),
+                                   offered, 691u, TWX_INVALID_SNAPSHOT) ||
         !refused_restore_preserves(TWX_PROFILE_NTSC_DIAGNOSTIC,
                                    TWX_CART_UNBANKED_4K, image, sizeof(image),
                                    malformed, SNAPSHOT_SIZE + 1u,
@@ -766,19 +769,19 @@ static bool test_restore_refusal_matrix(void)
                                    TWX_INVALID_SNAPSHOT)) {
         return false;
     }
-    /* Version 7 is a known version (PAL); on an NTSC record it is a version x
+    /* Version 9 is a known version (PAL); on an NTSC record it is a version x
      * profile domain mismatch, which is INVALID rather than UNSUPPORTED. */
     memcpy(malformed, offered, sizeof(offered));
-    malformed[8] = 7u;
+    malformed[8] = 9u;
     if (!refused_restore_preserves(TWX_PROFILE_NTSC_DIAGNOSTIC,
                                    TWX_CART_UNBANKED_4K, image, sizeof(image),
                                    malformed, SNAPSHOT_SIZE,
                                    TWX_INVALID_SNAPSHOT)) {
         return false;
     }
-    /* Version 8 stays outside the known set and must remain UNSUPPORTED. */
+    /* Version 10 stays outside the known set and must remain UNSUPPORTED. */
     memcpy(malformed, offered, sizeof(offered));
-    malformed[8] = 8u;
+    malformed[8] = 10u;
     if (!refused_restore_preserves(TWX_PROFILE_NTSC_DIAGNOSTIC,
                                    TWX_CART_UNBANKED_4K, image, sizeof(image),
                                    malformed, SNAPSHOT_SIZE,
@@ -1006,8 +1009,8 @@ cleanup:
 
 static int run_contract(void)
 {
-    if (TWX_SNAPSHOT_FORMAT_VERSION != 6u) {
-        (void)printf("# SNAPSHOT_API_MISMATCH: public_format_version expected=6 actual=%u\n",
+    if (TWX_SNAPSHOT_FORMAT_VERSION != 8u) {
+        (void)printf("# SNAPSHOT_API_MISMATCH: public_format_version expected=8 actual=%u\n",
                      (unsigned)TWX_SNAPSHOT_FORMAT_VERSION);
         return 1;
     }
@@ -1024,7 +1027,7 @@ static int run_contract(void)
         (void)printf("# SNAPSHOT_API_MISMATCH: contract field=stopped_state\n");
     }
     if (partial && active_bank && stopped) {
-        (void)printf("SNAPSHOT_API_CONTRACT_PASS size=562 partial_clock=1 f8_bank=1 stopped=1\n");
+        (void)printf("SNAPSHOT_API_CONTRACT_PASS size=692 partial_clock=1 f8_bank=1 stopped=1\n");
         return 0;
     }
     return 1;

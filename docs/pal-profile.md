@@ -44,10 +44,10 @@ last column; this record is their source.
 | CPU clock | 1182298 | 1,182,298 Hz | derived-from-standard | the three-to-one color-clock divider | 57 | Phase 57 profile row |
 | Pacing clock | 3546894 | 3,546,894 Hz | derived-from-standard | the same integer as the video root, not a second declared clock | 60 | Phase 60 pacing assert |
 | Audio denominator | 39015834 | - | derived-from-standard | eleven times the color clock | 59 | per-profile resampler pair |
-| Audio ratio | 8000/591149 | exactly 48000 Hz | derived-from-standard | the step over the denominator, reduced by 66; the denominator is exactly six times the ratio denominator | 59 | Phase 59 static assert |
+| Audio ratio | 8000/591149 | exactly 48000 Hz | derived-from-standard | the step over the denominator, reduced by 66; the denominator is exactly 66 times the ratio denominator and the clock is exactly six times it | 59 | Phase 59 static assert |
 | Pitch | 3546894/3579545 | 0.990878 | derived-from-standard | the color clock over the NTSC color clock | 59 | Phase 59 measured lane |
 | No-sync bound | 80256 | 80,256 clocks, 352 lines | prior-art | the adopted 352-line policy sits above the surveyed 284-342 line range | 58 | presentation descriptor row and refusal lane |
-| Crop | 160x228 | 228 rows | observed-in-admitted-fixture | the admitted fixture's 3/45/228/36 field structure gives the 228 rows; the 160-pixel width is the TIA line structure, 228 clocks less 68 HBLANK | 58 | descriptor row and static assert |
+| Crop | 160x228 | 228 rows | observed-in-admitted-fixture | the guest draws 228 rows; its measured nominal structure is 3/44/228/38, while 160 pixels follow from 228 clocks less 68 HBLANK | 58, 62 | descriptor row and timing lane |
 | Display aspect | 4/3 | pixel aspect 19/10 | derived-from-standard | 4:3 is the published display aspect for both television standards; the 160-wide picture at pixel aspect 19/10 over 228 rows reduces to exactly 4/3, and 19/10 is this project's presentation choice | 58, 60 | descriptor and static assert |
 | Rejected clock | 3562500 | - | derived-from-standard | the broadcast line rate paired with 228 clocks per line; recorded only and never used | record only | doc gate |
 | Rejected frame rate | 50.08 | 50.08 Hz, 0.44 percent fast | derived-from-standard | the broadcast line rate over a 312-line field; recorded only and never used | record only | doc gate |
@@ -103,19 +103,19 @@ rejected clock and the rejected frame rate fails that lane.
 The audio stage keeps the NTSC mechanism and changes only its numbers. The step
 is 528000 output samples per resampler unit, the denominator is eleven times the
 color clock, `11 x 3546894` = 39015834, and the ratio is 8000/591149. Under the
-clock that ratio is exactly 48000 Hz: the denominator is six times the ratio
-denominator, and six times 591149 is the clock. The Kaiser-beta8 kernel, the
-sixteen-tap ring and the Q30 DC-blocker pole are unchanged; only the step,
-denominator and phase bound differ per profile.
+clock that ratio is exactly 48000 Hz: the denominator is sixty-six times the
+ratio denominator, and the clock is exactly six times it. The Kaiser-beta8
+kernel, the sixteen-tap ring and the Q30 DC-blocker pole are unchanged; only the
+step, denominator and phase bound differ per profile.
 
 The pitch ratio is 3546894/3579545, documented as 0.990878, so a 1,000 Hz input
 renders at 990.878 Hz. That is a property of the two color clocks, not a
 correction applied to the resampler.
 
-Per-frame output samples follow the frame length, rounded up to a whole sample
-because a stop-silence literal must cover the widest case:
+Per-frame output samples follow the frame length. The table gives the rounded-up
+count for each documented frame length:
 
-| Frame lines | Samples per frame |
+| Frame lines | Samples per frame (rounded up) |
 |---|---|
 | 262 | 809 |
 | 284 | 877 |
@@ -123,6 +123,21 @@ because a stop-silence literal must cover the widest case:
 | 336 | 1037 |
 | 342 | 1056 |
 | 352 | 1087 |
+
+The shipped stop-silence literal is not the rounded-up per-frame count. It is
+the nominal 262-line per-frame count truncated to whole samples: 801 for NTSC
+(262 x 228 clocks at 528000/39375000) and 808 for PAL (262 x 228 clocks at
+8000/591149). `hosts/libretro/audio.h` ships both values and the adapter selects
+one by the loaded region, so a stop submits the nominal 262-line silence.
+
+That choice is a documented limit. The conservative ceiling for the PAL
+262-line count is 809 samples, one above the shipped 808; a 312-line frame would
+need 963. A PAL machine that stops after a 262-line frame can therefore submit
+one sample fewer than a strict ceiling would, because the shipped value is the
+truncation of the nominal count and not a claim that it covers every frame. The
+reopening trigger is an observed PAL stop-silence underrun in a frontend, or a
+change to the PAL 262-line layout or the audio ratio; either re-opens this limit
+and the shipped literal together.
 
 The per-call scratch count at the 65536-clock advance cap is 887 samples. The
 libretro accumulator must be sized for the widest frame with a floor of at least
@@ -137,41 +152,23 @@ not an integer for any frame length.
 
 ## Snapshot-format decision
 
-The decision is B-prime. NTSC keeps writing snapshot version 6 byte-identically,
-so a build from the previous release reads a new NTSC save. PAL writes version 7
-at the same 562-byte extent. No 563rd byte is added: the version number is the
-timing domain, and the profile byte already carries the region identity.
+Phase 59 chose B-prime: NTSC wrote version 6 byte-identically and PAL wrote
+version 7 at 562 bytes. This historical decision avoided a duplicate timing
+byte and preserved the then-current NTSC wire. Its legacy domain remains in
+force: 6 accepts profile wires 0/1 and 7 accepts wire 2. Versions 1–5 retain
+their original profile semantics. The historical `TWX_SNAPSHOT_FORMAT_VERSION_PAL`
+selected version 7. The historical field layout and the
+byte-identical 6/7 payload projection remain regression references, with
+version and header differences checked explicitly.
 
-`TWX_SNAPSHOT_FORMAT_VERSION` stays 6u. A distinct
-`TWX_SNAPSHOT_FORMAT_VERSION_PAL` is 7u, and the encoder selects between them by
-profile. The version-7 decoder resolves the resampler phase bound from the
-profile byte rather than from a stored field, so the version number and the
-profile byte together select the timing domain and neither can drift alone.
-
-| Record version | Accepted profile wire |
-|---|---|
-| 6 | 0 or 1 |
-| 7 | 2 |
-
-A disagreement is `TWX_INVALID_SNAPSHOT` at the identity gate before any field
-is read: a version-6 record carrying PAL profile wire, and a version-7 record
-carrying an NTSC profile wire, are both refused. In `src/snapshot.c` the check
-sits after the raw `wire_profile = get_u32(bytes + SNAP_OFF_PROFILE)` read and
-after `profile_from_wire` has validated and decoded that wire, ahead of the
-identity compare. It therefore sees the validated wire value (0, 1 or 2) and the
-decoded profile, never an undecoded raw value; the version row and the decoded
-profile are compared before any field is read. A refused restore leaves the
-machine and the caller buffer byte-identically unchanged, and the cross-region
-refusal prints one fixed path-free line naming the region difference.
-
-Two alternatives are rejected with their costs. Bumping the single version to 7
-for every profile would break NTSC wire identity for no PAL reason, and formats
-1-6 are promised readable forever. Appending a 563rd byte would break the extent
-identity that every caller buffer and unit lane asserts, and would duplicate the
-version number as a second timing selector. The `562` literal fans out across
-the unit, machine, consumer, libretro and performance lanes and the snapshot
-documents; Phase 59 owns that fan-out and must not treat this decision as a pair
-of constants.
+Phase 65 extends the decision: all nine boards now write 692-byte version 8
+for NTSC wires 0/1 and version 9 for PAL wire 2. Both use a 64-byte header and
+628-byte payload. The version and profile together select the timing domain;
+a disagreement is `TWX_INVALID_SNAPSHOT` before identity comparison or payload
+decoding. A refused restore preserves the live machine and input buffer. The
+SDL3 host reports cross-region refusal with a fixed path-free line. See the
+[current wire contract](snapshot-format.md#current-formats-and-historical-records)
+for the complete version table, identity and cartridge state.
 
 ## Presentation decision
 
@@ -204,6 +201,17 @@ so the first drawn line 48 sits at the top of the published window; the
 window still admits a 262-line NTSC-authored picture without clipping. The SDL3
 aspect static assert is per-profile, so the logical area follows the selected
 region's 4:3 crop rather than a single hard-coded area.
+
+The recommended 312-line field and the admitted guest's frozen table values
+are reference geometry, not the emitted field length. Late-line raw samples
+and consecutive VSYNC rises measure `variant + width - 2` lines: nominal
+width 3 and variant 312 emit 3/44/228/38, or 313 lines. At width 4 the four
+variants emit 286/314/338/344 lines, requiring 883/969/1043/1062 samples at
+48 kHz. The table's 877/963/1037/1056 values describe the intended
+three-line-VSYNC reference lengths. The 45-line crop is relative to VSYNC fall;
+it does not mean the guest emits 45 complete top-blank lines. The timing and
+negative-control lanes measure all 16 combinations and reject fixed lengths and
+incorrect blank splits; the guest's natural schedule covers only four pairs.
 
 No new public geometry accessor is added. The shared presentation descriptor in
 `hosts/sdl3/presentation.h` is the single declaration site for width, height,

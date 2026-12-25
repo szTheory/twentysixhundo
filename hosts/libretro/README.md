@@ -5,6 +5,8 @@ adapter over the unchanged public native API. It links the existing static core
 and adds no SDL or other host library to the core. The frontend owns timing,
 video presentation and audio playback; the core performs no sleep, host-clock
 read or self-pacing.
+The libretro core version is 0.13.0; the native package remains 0.3.0 and its
+API version remains 1.
 
 The adapter lives beside `hosts/sdl3/` so `src/`, `include/` and the SDL3 host
 stay byte-identical to the phase baseline. It includes only `libretro.h`, its
@@ -45,8 +47,12 @@ restarts the machine or reloads content on its own.
 
 ## `twx_mapper` core option
 
-The cartridge board is always explicit. `twx_mapper` has exactly five values in
-this order, with `unbanked-4k` as the default:
+Board identity and image size are never inferred. The frontend supplies the
+board selection and image bytes and size; the selected board sets the required
+extent. Equal-sized bytes load as selected even if authored for another board:
+F8, F8SC and E0 each accept 8192 bytes, but choosing another can change
+execution. `twx_mapper` has exactly nine values in this order, with
+`unbanked-4k` as the default:
 
 | Value | Board | Image extent |
 |---|---|---|
@@ -55,6 +61,14 @@ this order, with `unbanked-4k` as the default:
 | `f8-8k` | `TWX_CART_BANKED_F8_8K` | 8192 bytes |
 | `f6-16k` | `TWX_CART_BANKED_F6_16K` | 16384 bytes |
 | `f4-32k` | `TWX_CART_BANKED_F4_32K` | 32768 bytes |
+| `f8sc-8k` | `TWX_CART_BANKED_F8SC_8K` | 8192 bytes |
+| `f6sc-16k` | `TWX_CART_BANKED_F6SC_16K` | 16384 bytes |
+| `f4sc-32k` | `TWX_CART_BANKED_F4SC_32K` | 32768 bytes |
+| `e0-8k` | `TWX_CART_BANKED_E0_8K` | 8192 bytes |
+
+The SuperChip boards add shared 128-byte volatile RAM to their F-series bank
+switching. E0 instead has three independently selected 1 KiB windows and a
+fourth fixed to bank 7. See the [board design](../../docs/cartridge-board-design.md).
 
 There is no `auto` value and no size inference. An absent or unrecognized value
 resolves to `unbanked-4k` and is logged once; the frontend may pass a stale
@@ -217,28 +231,34 @@ controls end to end against a live reference.
 
 ## Savestates
 
-`retro_serialize_size` returns 0 with no content loaded and exactly 562 bytes
+`retro_serialize_size` returns 0 with no content loaded and exactly 692 bytes
 after a load. `retro_serialize` and `retro_unserialize` delegate to the native
 snapshot (`twx_machine_save_snapshot` / `twx_machine_restore_snapshot`): an NTSC
-machine writes format 6 and a PAL machine writes format 7, both at the same
-562-byte extent, so the payload is the frozen native wire, including the Phase 39
-output-stage state and the format-6 bus latch; there is no libretro-specific
+machine writes format 8 and a PAL machine writes format 9, both at the same
+692-byte extent, so the payload is the frozen native wire, including output-stage
+state, bus latch, cartridge RAM and E0 registers; there is no libretro-specific
 header, version or audio blob. The version number and the profile byte select the
 timing domain together, and a version/profile disagreement is refused as
 `TWX_INVALID_SNAPSHOT` before any field is read. The adapter accepts every extent
-the native decoder accepts, so a format-1 through format-6 savestate restores and
-re-saves as the loaded region's format (6 on NTSC, 7 on PAL). A short
+the native decoder accepts. Formats 1–5 restore on either timing domain with
+matching profile and cartridge identity. Format 6 requires NTSC and format 7
+requires PAL; formats 1–7 admit only board IDs 0–4. Formats 8/9 admit all nine
+boards and require NTSC/PAL respectively. Exact version/extent pairs and
+validation order are in the [current snapshot reference](../../docs/snapshot-format-v8.md).
+A new save uses format 8 on NTSC or 9 on PAL. A short
 buffer, a wrong-size payload, a malformed payload or an unsupported
 `RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT` (netplay rollback or unknown) is a
-bounded refusal that leaves the live machine and the caller buffer unchanged. A
+bounded refusal that leaves the live machine and the caller buffer unchanged.
+A snapshot from a different board is likewise refused without changing the live
+machine, even if the image bytes and extent match. A
 successful restore discards the per-call audio accumulator and marks the cached
 guest clock for re-anchor; the presentation is deliberately not reset. The
 one-line chunk fixed point is the run-ahead foundation: with the presentation
-phase invariant at each call boundary, the machine-only 562-byte payload is
+phase invariant at each call boundary, the machine-only 692-byte payload is
 sufficient. The Linux lane proves the run-ahead model at depths 1-3 against a
 live uninterrupted reference, and each of the four broken-host controls carries
 the correct model as its positive sibling: omitted and stale restores and a
-one-call-late input must change the published frame and the 562-byte state,
+one-call-late input must change the published frame and the 692-byte state,
 while the leaked-audio control builds the batch with the anchor call's PCM
 prepended and requires the lane's own audio comparison to reject it. The shipped
 `.info` advertises `savestate = "true"` and
@@ -276,7 +296,7 @@ covers the release artifact contract and its seven named negative controls, the
 real-dlopen lifecycle and its oracle control, the `twx_mapper` lanes and their
 three controls, the video and audio frame/lifecycle lanes with their named
 controls, the four savestate lanes (round-trip, refusal, context and
-preservation) over the native 562-byte format-6 snapshot, the three latency
+preservation) over the native 692-byte format-8 snapshot, the three latency
 lanes (same-call, neutral and one-frame-late), the seven run-ahead lanes (depths
 1-3 plus the omitted-load, stale-load, late-input and leaked-audio broken-host
 controls), the include-guard lanes, and the fail-closed Linux-only lane

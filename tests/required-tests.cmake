@@ -1,4 +1,14 @@
 set(TWX_REQUIRED_TESTS
+  "e0_guest|core"
+  "e0_control_startup|core"
+  "e0_control_neighbor|core"
+  "e0_control_fixed|core"
+  "superchip_f8sc|core"
+  "superchip_f6sc|core"
+  "superchip_f4sc|core"
+  "superchip_control_window_not_modelled|core"
+  "superchip_control_write_port_reads_rom|core"
+  "superchip_control_single_port_mirror|core"
   "fixture_layout_validation|core"
   "perf_baseline_controls|core"
   "fixture_rebuild|core"
@@ -28,6 +38,8 @@ set(TWX_REQUIRED_TESTS
   "pal_diagnostic_order|core"
   "pal_region_alignment|core"
   "pal_region_alignment_controls|core"
+  "pal_diagnostic_timing|core"
+  "pal_diagnostic_timing_controls|core"
   "game2048_scenarios|core"
   "game2048_scenario_controls|core"
   "game2048_content_controls|core"
@@ -117,6 +129,12 @@ set(TWX_REQUIRED_TESTS
   "cartridge_2k|core"
   "cartridge_2k_wrong_marker|core"
   "cartridge_banked_tracer|core"
+  "cartridge_banked_e0_tracer|core"
+  "cartridge_banked_e0_matrix|core"
+  "cartridge_banked_e0_snapshot|core"
+  "cartridge_banked_sc_ports|core"
+  "cartridge_banked_sc_snapshot|core"
+  "cartridge_banked_sc_lifecycle|core"
   "cartridge_banked_info|core"
   "cartridge_banked_extents|core"
   "cartridge_banked_hotspots|core"
@@ -354,6 +372,10 @@ list(APPEND TWX_REQUIRED_TESTS
   "profile_equality_guard_controls|core"
   "profile_board_orthogonality|core"
   "profile_board_orthogonality_controls|core")
+
+list(APPEND TWX_REQUIRED_TESTS
+  "host_board_parity|core"
+  "host_board_parity_controls|core")
 
 # Phase 43 EFF-02: the zero-allocation advance lane and its injection control.
 # Both are portable C executables that link the instrumented test core.

@@ -1,4 +1,14 @@
-# Logical input for the NTSC diagnostic profile
+# Native API and logical input
+
+The experimental native package is `twentysixhundo` 0.3.0 with API version 1.
+It provides one deterministic machine, three profiles and nine explicitly
+selected cartridge boards; [the native API guide](native-api.md) gives their
+ownership, exact extents and refusal rules. Image size does not infer a board.
+The current [snapshot reference](snapshot-format-v8.md) specifies formats 8
+and 9, their identity checks and the accepted historical records. Host clocks,
+physical input, files and presentation remain outside the machine.
+
+## Logical input for the NTSC diagnostic profile
 
 Pass a `twx_input` value to each `twx_machine_advance` call. The machine copies
 all seven fields together when an advance is accepted and holds those values

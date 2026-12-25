@@ -153,7 +153,7 @@ if(UNIX)
     add_test(NAME installed_sdl3_first_fault COMMAND twx_sdl3_first_fault)
     set_tests_properties(installed_sdl3_first_fault PROPERTIES TIMEOUT 15
       ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy"
-      PASS_REGULAR_EXPRESSION "SDL3_FIRST_FAULT_PASS:")
+      PASS_REGULAR_EXPRESSION "SDL3_FIRST_FAULT_PASS:.*SDL3_PAL_TO_NTSC_REFUSAL_PASS")
   endif()
 endif()
 find_package(twentysixhundo 0.3.0 EXACT CONFIG REQUIRED

@@ -2,9 +2,9 @@ name: release-linux-x86_64
 
 # Milestone-end cadence: push a v* tag to build, contract, package and publish
 # both Linux x86_64 artifacts. The two build jobs only upload artifacts; one
-# publish job creates or uploads the release once, under a tag-keyed
-# concurrency group, so a release is complete or absent rather than raced or
-# partial. Manual runs build the artifacts without a release.
+# publish job creates the release once under a tag-keyed concurrency group.
+# A failed create may leave a draft: stop and inspect it read-only; never clean
+# it up automatically. Manual runs build the artifacts without a release.
 on:
   push:
     tags:
@@ -88,6 +88,10 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
+      - name: Validate release tag
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then sh scripts/publish-release.sh --validate-tag "$GITHUB_REF_NAME"; fi
+
       - name: Install build dependencies
         run: |
           sudo apt-get update
@@ -170,6 +174,10 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
+      - name: Validate release tag
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then sh scripts/publish-release.sh --validate-tag "$GITHUB_REF_NAME"; fi
+
       - name: Install build dependencies
         run: |
           sudo apt-get update
@@ -202,7 +210,9 @@ jobs:
 
       - name: Package the libretro core
         run: |
-          TWX_VERSION="${{ github.ref_type == 'tag' && github.ref_name || 'v0.0.0-preview' }}" \
+          version=v0.0.0-preview
+          if [ "$GITHUB_REF_TYPE" = tag ]; then version="$GITHUB_REF_NAME"; fi
+          TWX_VERSION="$version" \
           TWX_SOURCE_COMMIT="$GITHUB_SHA" \
           SOURCE_DATE_EPOCH="$(git log -1 --format=%ct "$GITHUB_SHA")" \
           TWX_CORE=build/libretro/hosts/libretro/twx_libretro.so \
@@ -213,6 +223,8 @@ jobs:
 
       - name: Extract the archive and re-run both contracts
         run: |
+          version=v0.0.0-preview
+          if [ "$GITHUB_REF_TYPE" = tag ]; then version="$GITHUB_REF_NAME"; fi
           mkdir -p build/extract
           tar -xzf dist/*.tar.gz -C build/extract
           extracted_core=$(find build/extract -type f -name twx_libretro.so)
@@ -227,7 +239,7 @@ jobs:
             "$extracted_info" \
             --core-name "$extracted_core" \
             --abi build/libretro/hosts/libretro/twx_libretro_dlopen_lifecycle \
-            --display-version "${{ github.ref_type == 'tag' && github.ref_name || 'v0.0.0-preview' }}"
+            --display-version "$version"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -236,7 +248,7 @@ jobs:
 
   publish:
     needs: [release-test, platform-gate, build-host, build-libretro]
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') && github.repository == 'szTheory/twentysixhundo'
     permissions:
       contents: write
       actions: read
@@ -267,26 +279,37 @@ jobs:
           dist/twentysixhundo-libretro-linux-x86_64-${GITHUB_REF_NAME}.tar.gz.sha256"
           status=0
           for asset in $expected; do
-            if [ ! -s "$asset" ]; then
+            if [ ! -f "$asset" ] || [ -L "$asset" ] || [ ! -s "$asset" ]; then
               echo "::error::expected release asset is missing or empty: $asset"
               status=1
             fi
           done
+          actual=$(find dist -mindepth 1 -maxdepth 1 -print | LC_ALL=C sort)
+          expected_sorted=$(printf '%s\n' "$expected" | LC_ALL=C sort)
+          if [ "$actual" != "$expected_sorted" ]; then
+            echo '::error::release asset set is unexpected'
+            status=1
+          fi
           exit "$status"
 
       - name: Verify workflow-built artifact checksums
         run: |
           set -eu
           cd dist
-          for sum in *.sha256; do sha256sum -c "$sum"; done
+          for archive in \
+            "twentysixhundo-sdl3-linux-x86_64-${GITHUB_REF_NAME}.tar.gz" \
+            "twentysixhundo-libretro-linux-x86_64-${GITHUB_REF_NAME}.tar.gz"; do
+            sum="$archive.sha256"
+            awk -v name="$archive" 'NR == 1 && length($1) == 64 && $1 !~ /[^0-9a-f]/ && $0 == $1 "  " name { ok=1; next } { exit 1 } END { if (NR != 1 || !ok) exit 1 }' "$sum"
+            sha256sum -c "$sum"
+          done
 
       - name: Assert the release note exists
-        # The note is a tracked artifact read by both publish branches. Fail
-        # before any release call so a missing note cannot ship a blank release.
+        # The note must be tracked and nonempty before any release call.
         run: |
           set -eu
           note="docs/releases/${GITHUB_REF_NAME}.md"
-          if [ ! -s "$note" ]; then
+          if ! git ls-files --error-unmatch -- "$note" >/dev/null 2>&1 || [ ! -s "$note" ]; then
             echo "::error::the release note is missing or empty: $note"
             exit 1
           fi
@@ -295,16 +318,34 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" dist/*.tar.gz dist/*.sha256 --clobber
-            # A deleted-and-recreated tag leaves the prior release as a draft.
-            # Publishing is idempotent, so clear that state on every re-run.
-            gh release edit "$GITHUB_REF_NAME" --draft=false --prerelease \
-              --notes-file "docs/releases/${GITHUB_REF_NAME}.md"
-          else
-            gh release create "$GITHUB_REF_NAME" dist/*.tar.gz dist/*.sha256 \
-              --title "$GITHUB_REF_NAME" \
-              --notes-file "docs/releases/${GITHUB_REF_NAME}.md" \
-              --verify-tag \
-              --prerelease
+          set -eu
+          if [ "${GITHUB_REPOSITORY:-}" != 'szTheory/twentysixhundo' ]; then
+            echo '::error::unexpected release repository'
+            exit 1
           fi
+          note="docs/releases/${GITHUB_REF_NAME}.md"
+          if ! git ls-files --error-unmatch -- "$note" >/dev/null 2>&1 || [ ! -s "$note" ]; then
+            echo "::error::the release note is missing or empty: $note"
+            exit 1
+          fi
+          for asset in \
+            "dist/twentysixhundo-sdl3-linux-x86_64-${GITHUB_REF_NAME}.tar.gz" \
+            "dist/twentysixhundo-sdl3-linux-x86_64-${GITHUB_REF_NAME}.tar.gz.sha256" \
+            "dist/twentysixhundo-libretro-linux-x86_64-${GITHUB_REF_NAME}.tar.gz" \
+            "dist/twentysixhundo-libretro-linux-x86_64-${GITHUB_REF_NAME}.tar.gz.sha256"; do
+            if [ ! -f "$asset" ] || [ -L "$asset" ] || [ ! -s "$asset" ]; then
+              echo "::error::expected release asset is missing or empty: $asset"
+              exit 1
+            fi
+          done
+          sh scripts/publish-release.sh --assert-main-ci "$GITHUB_SHA"
+          sh scripts/publish-release.sh --assert-release-absent "$GITHUB_REF_NAME"
+          gh release create "$GITHUB_REF_NAME" --repo szTheory/twentysixhundo \
+            "dist/twentysixhundo-sdl3-linux-x86_64-${GITHUB_REF_NAME}.tar.gz" \
+            "dist/twentysixhundo-sdl3-linux-x86_64-${GITHUB_REF_NAME}.tar.gz.sha256" \
+            "dist/twentysixhundo-libretro-linux-x86_64-${GITHUB_REF_NAME}.tar.gz" \
+            "dist/twentysixhundo-libretro-linux-x86_64-${GITHUB_REF_NAME}.tar.gz.sha256" \
+            --title "$GITHUB_REF_NAME" \
+            --notes-file "$note" \
+            --verify-tag \
+            --prerelease

@@ -12,7 +12,73 @@ ignored local `build/qualification-<run-id>/` directory after the check removes
 its marked build and external-consumer roots. It records toolchain identity,
 artifact hashes and the admitted fixture hashes before cleanup.
 
+## Current qualification policy
+
+The regular deadline is 180 seconds and the sanitized deadline is 240 seconds
+per canonical run. The current UNIX inventory is 273 required core lanes,
+103 installed consumer lanes, 39 SDL3 host lanes (142 combined), and 121
+required libretro lanes; non-UNIX uses 267 core and 139 combined installed
+lanes. Current snapshots are 692 bytes, formats 8 and 9. The latest completed
+pair is the Phase 67 observation below; release publication remains a separate gate.
+
+Phase 63 measured the guest expansion and retained all guests after eliminating
+duplicate keyed sweep work. Phase 65 completed sanitized in 172.843 s; Phase 66
+completed regular in 75.3333 s and sanitized in 156.392 s. Two Phase 66 paired
+attempts timed out at 180 s; a separate 186.283 s sanitized diagnostic completed
+outside the pair. That diagnostic is 77.62% of 240 s, leaving 53.717 s of
+headroom. Reassess at 192 s; a run reaching 240 s is incomplete, not an
+automatic reason to increase the bound. Regular remains at 180 s because its
+measured cost does not support a change. Full coverage, stage and per-test
+caps remain intact. See the [current wire contract](snapshot-format-v8.md).
+
+## Phase 67 local qualification (2026-12-24)
+
+The reviewed source base was `640858e5554ab362c5813780e0ea8d1419d8f849`.
+Run token `86dd1f17cfcdf7efceb062e0` identified the pair; both modes matched
+the ordered 362-file manifest and source SHA-256
+`acc68f00c44f6ac3463e22b84157b9f04c2b2a2d38f3583096f2812817a76546`.
+The manifest files matched the reviewed Git blobs and working bytes. The pair
+passed on Darwin arm64 with SDL dummy drivers: each mode passed 273 core and
+142 installed lanes (103 consumer and 39 SDL3 host), with no skips or sanitizer
+findings. Both emitted `FULL_HOST_CHECK_PASSED`, and the driver emitted
+`QUALIFICATION_IDENTITY_PASS` and the combined `QUALIFICATION_PASSED`.
+
+Regular took 73.3329 s against its 180 s limit; ASan+UBSan took 150.621 s
+against 240 s, below the 192 s reassessment threshold. Core and installed
+CTest took 29.56 s and 13.08 s regular, 53.57 s and 42.84 s sanitized. There
+was no CI queue. Core and installed tests dominated; the slowest sanitized
+cases included `sst_manifest_verify` (10.84 s) and `installed_sdl3_events`
+(5.41 s). Distinct manifest, documentation, PAL and host checks remain.
+
+Verified case receipts covered the three SuperChip guests, port, lifecycle and
+snapshot controls, E0 guest, selectors and snapshot, and nine-board host parity.
+The SDL receipts included `SDL3_BOARD_PASS boards=9 cross_restore=10 wrong_size=62`,
+its swapped-ID and changed-state controls, `SDL3_BOARD_CLI_PASS lists=3 new=4`,
+`SDL3_WIRE_DOMAINS_PASS versions=6,7,8,9 directions=2 silent=1` and
+`SDL3_WIRE_RESUME_PASS legacy=1-6 current=8`. Inventory omission and
+documentation controls, `PUBLIC_TREE_PASS` and `PACKAGE_VERSION_PASS` passed.
+
+The independent pinned libretro driver passed 126 release and 109 sanitized
+tests, with 121 required inventory names in each mode and
+`LIBRETRO_LANE_PASS: release=126 sanitized=109`. Its board receipt covered nine
+boards, ten cross-restores, 62 wrong sizes and restart, with swapped-ID and
+changed-state controls. Mapper, snapshot, legacy, refusal, preservation and
+workflow controls passed. The live version was `0.13.0`; the release-only
+packaging receipt reported staged version `v0.13.0-preview.1`. CTest took
+67.43 s release and 89.76 s sanitized; the full driver took 363.295 s.
+The pinned image was `sha256:ca69ab0b67f53a18b43c0bdda3b5a49c23bb1a6a46de8c77b060dec21b6b678d`
+and the DASM archive SHA-256 was
+`7d10b78096ba7de0ca6f7a4efe42f5696cae015a1fee0980bb64dc8b29e819a1`.
+Linux x86_64 ran under emulation on the arm64 host, so these timings are not
+native performance evidence. These local checks establish neither physical
+hardware accuracy nor a compatibility rate; LADDER-03 remains owner-held.
+Fixture provenance and redistribution limits remain in
+[PROVENANCE.md](../tests/fixtures/PROVENANCE.md). No post-record or release
+result is asserted here.
+
 ## Executed target
+
+The following table records the historical v0.12 target and inventory.
 
 | Field | Observed value |
 |---|---|
@@ -28,16 +94,18 @@ artifact hashes and the admitted fixture hashes before cleanup.
 | Core runtime dependencies | None |
 
 The core and installed additions are registered exactly once in the fail-closed inventory:
-the exact 253 core, 103 consumer and 39 SDL3 host entries match the committed
+the exact 273 core, 103 consumer and 39 SDL3 host entries match the committed
 manifest, no required lane is disabled, skipped or `WILL_FAIL`, and every host
 lane is matched to its own numbered marker row. The canonical check rejects a
 missing, extra, duplicated, disabled, skipped or inverted required lane before
 acceptance. The required libretro inventory is 121 lanes, measured in the pinned
-Linux release lane.
+Linux release lane. Non-UNIX platforms require 267 core lanes; the six
+determinism lint lanes are UNIX-only. The non-UNIX installed set is 139
+(103 consumers and 36 host lanes).
 
-The most recent recorded pair under "Current paired
-run" below is the v0.12 qualification on the Phase 61 tree at base
-`4199a88`: 253 required core
+The historical v0.12 pair under "Current paired
+run" below is the Phase 61 qualification at base
+`f9048d7`: 253 required core
 lanes and 142 installed consumer and host lanes, with the canonical check green
 in both modes. The
 Phase 31 measured evidence records the newer libretro video matrix and supersedes
@@ -53,7 +121,7 @@ The 2026-12-08 paired run predates the twenty-three core lanes added in Phases
 installed lanes; its recorded 149/120 counts remain that run's observation. The 2026-12-10 pair predates the Phase 25 owner-launch host lane
 and the Phase 26 diagnostics lanes; its recorded 172/129 counts remain that
 run's observation (102 consumer and 27 SDL3 host lanes). The exact current
-inventory is 253 required core lanes and 142
+inventory is 273 required core lanes and 142
 installed consumer and host lanes: 172 pre-Phase-26 core lanes plus 10 Phase 26
 core lanes plus 4 Phase 30 core lanes plus 4 Phase 38 core lanes
 (`tia_audio_model_freeze`, `tia_audio_model`, `tia_audio_model_controls`,
@@ -62,15 +130,32 @@ lanes plus 4 Phase 42 doc-gate core lanes plus 12 Phase 43 core lanes plus 1
 Phase 45 core lane plus 2 Phase 50 core lanes plus 5 Phase 52 core lanes plus 5
 Phase 54 core lanes plus 7 Phase 56 core lanes plus 5 Phase 57 core lanes plus 6
 Phase 58 core lanes plus 2 Phase 59 core lanes plus 2 Phase 60 core lanes plus 1
-Phase 61 core lane, 103
+Phase 61 core lane plus 2 Phase 62 core lanes plus 3 Phase 63 cartridge lanes plus 6 SuperChip guest/control lanes plus 7 Phase 64 E0 lanes plus 2 Phase 66 host parity lanes, 103
 installed consumer lanes, and 28 pre-Phase-26 SDL3 host lanes plus one
 Phase 26 host lane plus four Phase 42 host lanes plus one Phase 43 host lane plus
 five Phase 58 host lanes.
 The `33ba3bf` pair is the v0.10 historical qualification: it recorded 220/220
 core lanes and 136/136 installed consumer and host lanes for the 220-lane
-inventory that predates the five Phase 52 core lanes. The current tree carries
-the 253-lane inventory, and the v0.12 pair under "Current paired run" is its
-paired regular and ASan+UBSan qualification.
+inventory that predates the five Phase 52 core lanes. The v0.12 pair under "Current paired run" predates
+the two Phase 62 timing lanes.
+
+The `pal_diagnostic_timing` lane measures all 16 width/variant pairs from raw
+guest output and emits `PAL_DIAGNOSTIC_TIMING_PASS pairs=16`.
+`pal_diagnostic_timing_controls` rejects fixed-length and incorrect blank-split
+models and emits `PAL_DIAGNOSTIC_TIMING_CONTROLS_PASS`.
+
+## Region and adapter advisory dispositions
+
+These dispositions address the five v0.12 region and adapter advisories.
+They describe current checks; earlier release measurements remain historical.
+
+| Advisory | Disposition and evidence |
+|---|---|
+| Stop-silence counts | Resolved: the 262-line interval and the two resampling ratios derive the 801-frame NTSC and 808-frame PAL stop batches. The PAL presentation row's nominal 312-line frame is a different interval, with 963 samples. The libretro audio lifecycle lanes exercise both stop batches. |
+| No-sync capacity | Resolved: compile-time checks use the shared region-specific presentation bounds, pin the 979/1087 sample ceilings and the 1,152-frame accumulator, and bound the chunk scratch. The `audio_output_source_guard` compiles temporary copies with each bound changed and requires the relevant assertion to fail. |
+| Stale source comments | Resolved: serialization comments identify both native snapshot formats; audio and video comments describe both regions. The old audit's NTSC-only no-sync and crop comments are in `hosts/libretro/video.c`, rather than the similarly named SDL video module. |
+| Cross-region host refusal | Resolved: `installed_sdl3_first_fault` checks both directions, full before/after snapshots, the next native advance against an independently opened matching machine, and exactly one fixed path-free diagnostic. It emits `SDL3_PAL_TO_NTSC_REFUSAL_PASS` for the reverse direction; duplicate-line and changed-state controls were rejected. |
+| Core-profile and presentation-row mapping | Deferred until the **next profile or presentation row change**. Both hosts currently select a presentation region and use the shared runtime region-to-profile conversion to select the matching core profile; the reciprocal conversion and profile/presentation checks remain in place. A compile-time shared mapping today would couple the independently built core and presentation layers. At reopening, add compile-time coverage that every supported core profile maps to the intended presentation row, including invalid and newly added rows, without weakening either layer's existing checks. |
 
 ## Candidate and unavailable environments
 
@@ -85,7 +170,7 @@ paired regular and ASan+UBSan qualification.
 | SDL versions other than 3.4.22 | Not run | Fresh canonical runs against each named SDL version, including the minimum claimed |
 | Real windows and audio devices | human_observed | A human-observed run on a named desktop with real devices, recorded in the [human observation attestation](human-observation-v0.7.md); the automated lanes use only the dummy drivers |
 | Human perception of picture and sound | human_observed | A recorded human review of the picture and sound of the game on a named host, recorded in the [human observation attestation](human-observation-v0.7.md) |
-| Other boards and titles | Not run | Evidence for any board or title beyond the unbanked 2 KiB and 4 KiB, F8, F6 and F4 images and the two admitted games |
+| Other boards and titles | Not run | Evidence for boards beyond the nine explicitly supported boards and for titles beyond the admitted fixtures |
 | Physical Atari hardware | Not part of this qualification | Separate hardware capture and comparison; model assumptions remain explicitly labeled |
 
 The C17 floor is based on CMake's [3.21 release notes](https://cmake.org/cmake/help/v3.21/release/3.21.html),
@@ -100,11 +185,14 @@ accuracy.
 
 ## Current paired run
 
+This retained heading precedes the historical v0.12 table. The latest observed
+pair is recorded in [Phase 67 local qualification](#phase-67-local-qualification-2026-12-24).
+
 Command, run in the background with the SDL dummy drivers and no window opened:
 
     cmake -DTWX_DASM_ARCHIVE=build/inputs/dasm-v2.20.18.tar.gz -DTWX_ENABLE_SDL3_HOST=ON -P scripts/qualify.cmake
 
-The current pair is the v0.12 qualification at base `f9048d7`, which recorded 253 required core lanes, 142 installed consumer and host lanes (103 installed consumer lanes
+This historical v0.12 pair is the qualification at base `f9048d7`, which recorded 253 required core lanes, 142 installed consumer and host lanes (103 installed consumer lanes
 and 39 SDL3 host lanes), and 121 required libretro lanes, run on the Phase 61
 tree that carries the PAL television profile, the PAL snapshot format 7, the
 fixed reference-extent libretro lanes and the snapshot-safe PAL diagnostic order
@@ -134,6 +222,14 @@ model, limit, inventory or next-fault-group sentence changed.
 | Libretro image and toolchain | `twx-libretro-build:ubuntu24.04`, image ID `sha256:ca69ab0b67f53a18b43c0bdda3b5a49c23bb1a6a46de8c77b060dec21b6b678d`; GCC 13.3.0, CMake/CTest 3.28.3, binutils 2.42, `file` 5.45, glibc 2.39 |
 | Libretro lanes | `LIBRETRO_LANE_MODE_PASS: mode=release tests=126` and `LIBRETRO_LANE_MODE_PASS: mode=sanitized tests=109`, with no sanitizer finding; `LIBRETRO_INVENTORY_PASS: lanes=121` in both modes; combined `LIBRETRO_LANE_PASS: release=126 sanitized=109`. Both modes report zero failing lanes. This Darwin host runs the lane through `docker run --platform linux/amd64` under qemu emulation; the result is a local observation, and the native-CI tag run remains the green authority |
 | Transcripts | `regular.log` and `asan-ubsan.log` under `build/qualification-d04559b8ce547364bb29b34c/` |
+
+### v0.12.0-preview.1 release (2026-12-24)
+
+- The public tag `v0.12.0-preview.1` dereferences to snapshot commit `07011e6d821eb12c276931ec2283eae1b6a5346e`, whose tree equals the qualified HEAD `d0f683b`'s tree.
+- Release workflow run `51506340956` (event `push`, resolved by `headSha`) is green across `release-test`, `build-host`, `build-libretro`, the `platform-gate` call (including `changed`, `macos` and `windows`) and `publish`; the release is a public, non-draft prerelease.
+- SDL3 archive `9d5b661bf9bdcd0c17d066102454a1ff7692cc4acfdffd5394f1357e274357d5` and libretro archive `d12609c75b6679ce5398090f07337e818dcbb7441b42eeab5db3c1a517232c17`; both were downloaded after publication, both verify against their sibling `.sha256`, and both equal the digests the workflow Package steps printed.
+- The libretro archive reaches `RELEASE_ARTIFACT_VERIFIED: archive_sha256=d12609c75b6679ce5398090f07337e818dcbb7441b42eeab5db3c1a517232c17 display_version=v0.12.0-preview.1`.
+- The sanitized canonical check on the runner was green on the first attempt; no unchanged re-run was needed, and no bound or lane was edited.
 
 The `81839d60be91e501ba6ab8d2` pair of 2026-12-24 remains historical. At base
 commit `bca330b` and source tree SHA-256
@@ -298,10 +394,10 @@ totals include setup, compilation, checks and cleanup, and stayed below the
 existing 180-second cap.
 
 The snapshot-specific coverage below is the v0.4 qualification record and used
-format-1 snapshots at 372 bytes. Current saves use format 6 at 562 bytes; the
+format-1 snapshots at 372 bytes. Current saves use formats 8/9 at 692 bytes; the
 historical totals and timings remain tied to the recorded v0.4 binary. The
-2026-12-04 receipt below predates format 3; the current pair above includes the
-current state-file qualification lane.
+2026-12-04 receipt below predates format 3; the historical v0.12 pair above
+included its then-current state-file qualification lane.
 
 The snapshot-specific coverage adds nine core identities and twelve installed
 consumer/host identities over the v0.3 inventory of 131 core and 82
@@ -327,7 +423,7 @@ The existing SDL performance-control lane also ran exact snapshot report
 parser controls; it passed in 0.64 s regular and 1.30 s sanitized. Those
 historical parser assertions required the unique PASS status and an exact
 372-byte extent on one anchored report line, and rejected split-line,
-wrong-size, failure, PASS-prefix and duplicate-status reports. The current lane uses 562 bytes.
+wrong-size, failure, PASS-prefix and duplicate-status reports. The current lane uses 692 bytes.
 They extend an existing lane and are not included among
 the 21 new snapshot-specific test identities.
 
@@ -487,6 +583,144 @@ Historical v0.1 check-script SHA-256: `46e8491f4dac0881a99e79a4b14f92457e1685589
 | regular | 19 + 13 passed | 7.92098 s | `04a10704bce9eaf64e93b1fffec4500f17ce86094833eb15f6021b520aba0494` | `d6ef4dda1e56f77c094617115e14fe81d25adbed9f0d7ccf3b863393934d3768` |
 | asan-ubsan | 19 + 13 passed | 14.4145 s | `b073df62ab2822d658739330b2494484f12d6efcc8868f3cd9d8d3d7de17a25c` | `347090217150a23995cfd2756eecbb324d6a6b8fc1bfe92cdb986fa1c80da59f` |
 
+## Board inventory coverage
+
+The index names the required CTest lane as its evidence reference; host entries
+name their required marker. Linux libretro is a separate inventory, independent
+of whether a particular run enables it. Counts are core, consumer, host,
+combined consumer and host, then libretro.
+
+| Exact identity | Required suite | Expected receipt or diagnostic |
+|---|---|---|
+| `e0_guest` | `core` | `E0_GUEST_PASS board=e0-8k clocks=300 fetches=27 hotspot_data=3` |
+| `e0_control_startup` | `core` | `CTest e0_control_startup` |
+| `e0_control_neighbor` | `core` | `CTest e0_control_neighbor` |
+| `e0_control_fixed` | `core` | `CTest e0_control_fixed` |
+| `superchip_f8sc` | `core` | `SC_GUEST_PASS board=f8sc` |
+| `superchip_f6sc` | `core` | `SC_GUEST_PASS board=f6sc` |
+| `superchip_f4sc` | `core` | `SC_GUEST_PASS board=f4sc` |
+| `superchip_control_window_not_modelled` | `core` | `SC_CONTROL_PASS model=window_not_modelled field=80` |
+| `superchip_control_write_port_reads_rom` | `core` | `SC_CONTROL_PASS model=write_port_reads_rom field=82` |
+| `superchip_control_single_port_mirror` | `core` | `SC_CONTROL_PASS model=single_port_mirror field=81` |
+| `perf_baseline_controls` | `core` | `CTest perf_baseline_controls` |
+| `game2048_content` | `core` | `CTest game2048_content` |
+| `f8game_oracle` | `core` | `CTest f8game_oracle` |
+| `f8game_oracle_wrong_expectation` | `core` | `CTest f8game_oracle_wrong_expectation` |
+| `f8game_oracle_wrong_picture` | `core` | `CTest f8game_oracle_wrong_picture` |
+| `f8game_content` | `core` | `CTest f8game_content` |
+| `f8game_content_controls` | `core` | `CTest f8game_content_controls` |
+| `game2048_content_controls` | `core` | `CTest game2048_content_controls` |
+| `provision_dasm_controls` | `core` | `CTest provision_dasm_controls` |
+| `cartridge_banked_tracer` | `core` | `CTest cartridge_banked_tracer` |
+| `cartridge_banked_e0_tracer` | `core` | `CTest cartridge_banked_e0_tracer` |
+| `cartridge_banked_e0_matrix` | `core` | `CTest cartridge_banked_e0_matrix` |
+| `cartridge_banked_e0_snapshot` | `core` | `CTest cartridge_banked_e0_snapshot` |
+| `cartridge_banked_sc_ports` | `core` | `CTest cartridge_banked_sc_ports` |
+| `cartridge_banked_sc_snapshot` | `core` | `CTest cartridge_banked_sc_snapshot` |
+| `cartridge_banked_sc_lifecycle` | `core` | `CTest cartridge_banked_sc_lifecycle` |
+| `cartridge_banked_info` | `core` | `CTest cartridge_banked_info` |
+| `cartridge_banked_extents` | `core` | `CTest cartridge_banked_extents` |
+| `cartridge_banked_hotspots` | `core` | `CTest cartridge_banked_hotspots` |
+| `cartridge_banked_policy` | `core` | `CTest cartridge_banked_policy` |
+| `cartridge_banked_wrong_hotspot_bound_high` | `core` | `CTest cartridge_banked_wrong_hotspot_bound_high` |
+| `cartridge_banked_wrong_hotspot_bound_low` | `core` | `CTest cartridge_banked_wrong_hotspot_bound_low` |
+| `cartridge_banked_wrong_initial_bank` | `core` | `CTest cartridge_banked_wrong_initial_bank` |
+| `cartridge_banked_cpu_access` | `core` | `CTest cartridge_banked_cpu_access` |
+| `cartridge_banked_inspection` | `core` | `CTest cartridge_banked_inspection` |
+| `cartridge_banked_cycle_value` | `core` | `CTest cartridge_banked_cycle_value` |
+| `cartridge_banked_refusal_bank` | `core` | `CTest cartridge_banked_refusal_bank` |
+| `cartridge_banked_wrong_cpu_expectation` | `core` | `CTest cartridge_banked_wrong_cpu_expectation` |
+| `cartridge_banked_wrong_inspection_switch` | `core` | `CTest cartridge_banked_wrong_inspection_switch` |
+| `cartridge_banked_wrong_cycle_value` | `core` | `CTest cartridge_banked_wrong_cycle_value` |
+| `cartridge_banked_wrong_refusal_bank_reset` | `core` | `CTest cartridge_banked_wrong_refusal_bank_reset` |
+| `cartridge_banked_wrong_size_inference` | `core` | `CTest cartridge_banked_wrong_size_inference` |
+| `cartridge_banked_wrong_no_tail_zero` | `core` | `CTest cartridge_banked_wrong_no_tail_zero` |
+| `cartridge_banked_wrong_commit_before_validate` | `core` | `CTest cartridge_banked_wrong_commit_before_validate` |
+| `fseries_fixture_layout` | `core` | `CTest fseries_fixture_layout` |
+| `fseries_fixture_layout_wrong_expectation` | `core` | `CTest fseries_fixture_layout_wrong_expectation` |
+| `snapshot_identity` | `core` | `CTest snapshot_identity` |
+| `snapshot_contract` | `core` | `CTest snapshot_contract` |
+| `snapshot_save_refusal` | `core` | `CTest snapshot_save_refusal` |
+| `snapshot_restore_refusal` | `core` | `CTest snapshot_restore_refusal` |
+| `snapshot_restore_preservation_control` | `core` | `CTest snapshot_restore_preservation_control` |
+| `snapshot_allocation` | `core` | `CTest snapshot_allocation` |
+| `snapshot_wire` | `core` | `CTest snapshot_wire` |
+| `snapshot_domains` | `core` | `CTest snapshot_domains` |
+| `contract_documentation` | `core` | `CTest contract_documentation` |
+| `required_inventory` | `core` | `CTest required_inventory` |
+| `installed_snapshot_continue_diag_2k` | `consumer` | `CTest installed_snapshot_continue_diag_2k` |
+| `installed_snapshot_continue_diag_4k` | `consumer` | `CTest installed_snapshot_continue_diag_4k` |
+| `installed_snapshot_continue_diag_f8` | `consumer` | `CTest installed_snapshot_continue_diag_f8` |
+| `installed_snapshot_continue_diag_f6` | `consumer` | `CTest installed_snapshot_continue_diag_f6` |
+| `installed_snapshot_continue_diag_f4` | `consumer` | `CTest installed_snapshot_continue_diag_f4` |
+| `installed_snapshot_continue_color_2k` | `consumer` | `CTest installed_snapshot_continue_color_2k` |
+| `installed_snapshot_continue_color_4k` | `consumer` | `CTest installed_snapshot_continue_color_4k` |
+| `installed_snapshot_continue_color_f8` | `consumer` | `CTest installed_snapshot_continue_color_f8` |
+| `installed_snapshot_continue_color_f6` | `consumer` | `CTest installed_snapshot_continue_color_f6` |
+| `installed_snapshot_continue_color_f4` | `consumer` | `CTest installed_snapshot_continue_color_f4` |
+| `installed_snapshot_continue_skip_restore` | `consumer` | `CTest installed_snapshot_continue_skip_restore` |
+| `installed_fseries_f8_reset_any` | `consumer` | `CTest installed_fseries_f8_reset_any` |
+| `installed_fseries_f8_reset_any_wrong_expectation` | `consumer` | `CTest installed_fseries_f8_reset_any_wrong_expectation` |
+| `installed_fseries_f8_main` | `consumer` | `CTest installed_fseries_f8_main` |
+| `installed_fseries_f8_main_wrong_expectation` | `consumer` | `CTest installed_fseries_f8_main_wrong_expectation` |
+| `installed_fseries_f8_main_no_progress` | `consumer` | `CTest installed_fseries_f8_main_no_progress` |
+| `installed_fseries_f8_main_unsupported_stop` | `consumer` | `CTest installed_fseries_f8_main_unsupported_stop` |
+| `installed_fseries_f8_main_wrong_board` | `consumer` | `CTest installed_fseries_f8_main_wrong_board` |
+| `installed_fseries_f8_main_bank0_vector` | `consumer` | `CTest installed_fseries_f8_main_bank0_vector` |
+| `installed_fseries_f6_reset_any` | `consumer` | `CTest installed_fseries_f6_reset_any` |
+| `installed_fseries_f6_reset_any_wrong_expectation` | `consumer` | `CTest installed_fseries_f6_reset_any_wrong_expectation` |
+| `installed_fseries_f6_main` | `consumer` | `CTest installed_fseries_f6_main` |
+| `installed_fseries_f6_main_wrong_expectation` | `consumer` | `CTest installed_fseries_f6_main_wrong_expectation` |
+| `installed_fseries_f6_main_no_progress` | `consumer` | `CTest installed_fseries_f6_main_no_progress` |
+| `installed_fseries_f6_main_unsupported_stop` | `consumer` | `CTest installed_fseries_f6_main_unsupported_stop` |
+| `installed_fseries_f6_main_wrong_board` | `consumer` | `CTest installed_fseries_f6_main_wrong_board` |
+| `installed_fseries_f6_main_bank0_vector` | `consumer` | `CTest installed_fseries_f6_main_bank0_vector` |
+| `installed_fseries_f4_reset_any` | `consumer` | `CTest installed_fseries_f4_reset_any` |
+| `installed_fseries_f4_reset_any_wrong_expectation` | `consumer` | `CTest installed_fseries_f4_reset_any_wrong_expectation` |
+| `installed_fseries_f4_main` | `consumer` | `CTest installed_fseries_f4_main` |
+| `installed_fseries_f4_main_wrong_expectation` | `consumer` | `CTest installed_fseries_f4_main_wrong_expectation` |
+| `installed_fseries_f4_main_no_progress` | `consumer` | `CTest installed_fseries_f4_main_no_progress` |
+| `installed_fseries_f4_main_unsupported_stop` | `consumer` | `CTest installed_fseries_f4_main_unsupported_stop` |
+| `installed_fseries_f4_main_wrong_board` | `consumer` | `CTest installed_fseries_f4_main_wrong_board` |
+| `installed_fseries_f4_main_bank0_vector` | `consumer` | `CTest installed_fseries_f4_main_bank0_vector` |
+| `installed_fseries_replace` | `consumer` | `CTest installed_fseries_replace` |
+| `installed_fseries_replace_wrong_expectation` | `consumer` | `CTest installed_fseries_replace_wrong_expectation` |
+| `installed_f8game_boot` | `consumer` | `CTest installed_f8game_boot` |
+| `installed_f8game_boot_no_switch` | `consumer` | `CTest installed_f8game_boot_no_switch` |
+| `installed_f8game_frames` | `consumer` | `CTest installed_f8game_frames` |
+| `installed_f8game_frames_wrong_expectation` | `consumer` | `CTest installed_f8game_frames_wrong_expectation` |
+| `installed_f8game_replay` | `consumer` | `CTest installed_f8game_replay` |
+| `installed_f8game_replay_wrong_expectation` | `consumer` | `CTest installed_f8game_replay_wrong_expectation` |
+| `installed_f8game_replay_no_progress` | `consumer` | `CTest installed_f8game_replay_no_progress` |
+| `installed_f8game_replay_unsupported_stop` | `consumer` | `CTest installed_f8game_replay_unsupported_stop` |
+| `installed_f8game_replay_no_switch` | `consumer` | `CTest installed_f8game_replay_no_switch` |
+| `installed_f8game_replay_missing_output` | `consumer` | `CTest installed_f8game_replay_missing_output` |
+| `installed_f8game_replay_wrong_pixel` | `consumer` | `CTest installed_f8game_replay_wrong_pixel` |
+| `installed_f8game_replay_wrong_audio` | `consumer` | `CTest installed_f8game_replay_wrong_audio` |
+| `profile_board_orthogonality` | `core` | `CTest profile_board_orthogonality` |
+| `host_board_parity` | `core` | `CTest host_board_parity` |
+| `host_board_parity_controls` | `core` | `CTest host_board_parity_controls` |
+| `installed_sdl3_files` | `host` | `SDL3_FILES_PASS` |
+| `installed_sdl3_events` | `host` | `SDL3_EVENTS_PASS` |
+| `installed_sdl3_perf_controls` | `host` | `PERF_CONTROLS_PASS` |
+| `installed_sdl3_f8game` | `host` | `SDL3_F8GAME_PASS` |
+| `libretro_mapper_options` | `libretro` | `CTest libretro_mapper_options` |
+| `libretro_mapper_options_auto_present` | `libretro` | `CTest libretro_mapper_options_auto_present` |
+| `libretro_mapper_options_accepted_wrong_size` | `libretro` | `CTest libretro_mapper_options_accepted_wrong_size` |
+| `libretro_mapper_options_applied_live_change` | `libretro` | `CTest libretro_mapper_options_applied_live_change` |
+| `libretro_savestate` | `libretro` | `CTest libretro_savestate` |
+| `libretro_savestate_refusal` | `libretro` | `CTest libretro_savestate_refusal` |
+| `libretro_savestate_legacy_extents` | `libretro` | `CTest libretro_savestate_legacy_extents` |
+| `libretro_savestate_legacy_refusal` | `libretro` | `CTest libretro_savestate_legacy_refusal` |
+| `libretro_savestate_context` | `libretro` | `CTest libretro_savestate_context` |
+| `libretro_savestate_preservation` | `libretro` | `CTest libretro_savestate_preservation` |
+| `libretro_savestate_pcm_control` | `libretro` | `CTest libretro_savestate_pcm_control` |
+
+| Platform | Required totals |
+|---|---|
+| `UNIX` | `273/103/39/142/121` |
+| `non-UNIX` | `267/103/36/139/121` |
+
 ## Control matrix for banked cartridges, the F8 game and host selection
 
 Each claim below is defended by a registered lane that is expected to fail for
@@ -498,9 +732,29 @@ gate in `scripts/check.cmake` fails with `INVENTORY_MATRIX_MISSING` naming any
 lane that is absent from this section or from that inventory. The cartridge
 case names (`hotspots`, `extents`, `policy`, `inspection`, `cpu_access`,
 `cycle_value`, `refusal_bank`) are those of the in-tree banked cartridge test.
+Each SuperChip control runs against F8SC, F6SC and F4SC and must reject its
+named alternative for every board. The positive guests are `superchip_f8sc`,
+`superchip_f6sc` and `superchip_f4sc`. Each control reports the rejection per
+board and emits its required `SC_CONTROL_PASS` marker only after all three pass;
+an explicit guest or control failure also fails the CTest lane.
 
 | Claim | Inventoried lane or lanes | Required diagnostic |
 |---|---|---|
+| Current snapshot reset model | `snapshot_wire` | `SNAPSHOT65_GOLDEN_PASS boards=9 profiles=3 cases=27` |
+| Historical snapshot domain and defaults | `snapshot_domains` | `SNAPSHOT_LEGACY_PASS rows=7 boards=5 profiles=3 accepted=90` |
+| Five-board current-to-historical projection | `cartridge_banked_tracer` | `SNAPSHOT65_PARITY_PASS projected=15 current=692` |
+| Snapshot refusal and preservation | `cartridge_banked_sc_snapshot` | `SNAPSHOT65_REFUSAL_PASS legacy=7 impossible=4 cross_board=both` |
+| New-board guest continuation | `cartridge_banked_sc_snapshot` | `SNAPSHOT65_CONTINUE_PASS boards=4 profiles=3 fixed=12` |
+| E0 startup and reset | `cartridge_banked_e0_tracer` | `E0_TRACER_PASS startup=456 fixed=7 reset=456` |
+| E0 selectors, aliases and read/write | `cartridge_banked_e0_matrix` | `E0_MATRIX_PASS aliases=8 banks=8 selectors=3 directions=2` |
+| E0 snapshot refusal and continuation | `cartridge_banked_e0_snapshot` | `E0_SNAPSHOT_PASS profiles=3 legacy=1-7 continuation=96` |
+| E0 fixed-bank guest | `e0_guest` | `E0_GUEST_PASS board=e0-8k clocks=300 fetches=27 hotspot_data=3` |
+| E0 alternate startup rejected | `e0_control_startup` | `E0_CONTROL_REJECTED model=startup field=80` |
+| E0 expanded neighbor rejected | `e0_control_neighbor` | `E0_CONTROL_REJECTED model=neighbor field=8A` |
+| E0 moved fixed bank rejected | `e0_control_fixed` | `E0_CONTROL_REJECTED model=fixed field=8B` |
+| SuperChip missing window | `superchip_control_window_not_modelled` | `SC_CONTROL_PASS model=window_not_modelled field=80` |
+| SuperChip write-port read returns ROM | `superchip_control_write_port_reads_rom` | `SC_CONTROL_PASS model=write_port_reads_rom field=82` |
+| SuperChip mirrored write ports | `superchip_control_single_port_mirror` | `SC_CONTROL_PASS model=single_port_mirror field=81` |
 | Bound removal: the hotspot range bound | `cartridge_banked_wrong_hotspot_bound_high`, `cartridge_banked_wrong_hotspot_bound_low` | `ORACLE_MISMATCH: hotspots field=neighbor_above`; `ORACLE_MISMATCH: hotspots field=neighbor_below` |
 | Bound removal: the host file read cap | `installed_sdl3_files` (host) | the lane requires a read total of extent plus one, no write past the 32769-byte buffer, and an extent error for an oversized file; the pass line is `SDL3_FILES_PASS:` |
 | Commit before validate | `cartridge_banked_wrong_commit_before_validate` | `ORACLE_MISMATCH: extents field=image` |
@@ -1295,7 +1549,7 @@ evidence.
 
 Phase 39 moves the output stage into the core as a 64-phase/16-tap Q23
 band-limited resampler with a Q30 DC blocker, then makes both hosts consume the
-same int16 accessor. The current inventory is 201 required core lanes and 131
+same int16 accessor. At that point the inventory was 201 required core lanes and 131
 installed consumer and host lanes (102 consumer and 29 SDL3 host) plus 101
 required libretro lanes. The Phase 39 additions are eight core lanes and two
 libretro lanes, and no existing lane changed meaning; Phase 40 later raised the
@@ -1318,8 +1572,8 @@ list from 198 to 201.
 The arithmetic is eight Phase 39 core lanes (the six 39-01 stage lanes,
 including the source guard, plus the two 39-06 spectral lanes) and two libretro
 lanes. They raise the core inventory from 190 to 198 and the libretro inventory
-from 81 to 83; the installed consumer and host inventory stays at 131. The live
-fail-closed lists are therefore 201/201 core, 131/131 installed consumer and
+from 81 to 83; the installed consumer and host inventory stays at 131. The then-current
+fail-closed lists were 201/201 core, 131/131 installed consumer and
 host, and 101/101 libretro; at the Phase 39 close the libretro list was 83/83, and
 that count remains the Phase 39 observation. Every Phase 39 lane is registered
 exactly once in the fail-closed inventory, and the canonical check rejects a
@@ -1353,13 +1607,17 @@ text.
 
 ## Phase 40 libretro savestate, run-ahead and latency matrix
 
+The matrix below preserves its historical 562-byte assertions and measured
+receipts. Current lanes use 692-byte formats 8/9; current execution coverage
+and measured results are recorded separately from the historical run.
+
 Phase 40 replaces the v0.8 stub savestates with the real 561-byte native
 format-5 snapshot and proves run-ahead determinism, the four broken-host
-controls and same-call latency. The current inventory is 201 required core
+controls and same-call latency. At that point the inventory was 201 required core
 lanes, 131 installed consumer and host lanes and 101 required libretro lanes.
 Phase 40 adds 16 libretro lanes: four savestate, two core-info controls, three
-latency, three run-ahead depths and four run-ahead controls. The live
-fail-closed lists are therefore 201/201 core, 131/131 installed consumer and
+latency, three run-ahead depths and four run-ahead controls. The then-current
+fail-closed lists were 201/201 core, 131/131 installed consumer and
 host, and 101/101 libretro. Phase 41 later raised the core list from 198 to 201
 and the libretro list from 99 to 101. The savestate PCM-vacuity control and
 the Phase 42 and Phase 43 lanes are later required lanes,
@@ -1401,7 +1659,7 @@ Phase 41 adds the bounded title-replay machinery: an opt-in PC ring trace, a
 silent-loop classifier over the retained ring tail, a bounded path-free replay
 manifest reader, the libretro-path control-12 proof, and the triage record's
 cartridge-byte control. The first three are core lanes; the last two are
-Linux-only libretro lanes. The current inventory is 201 required core lanes,
+Linux-only libretro lanes. At that point the inventory was 201 required core lanes,
 131 installed consumer and host lanes and 101 required libretro lanes.
 
 | Lane | Kind | Registration and named control |
@@ -1435,7 +1693,7 @@ Phase 42 replaces the hand-authored presentation palette with the documented
 before host conversion, declares the exact video rationals and exposes a
 presentation-only Palette core option. The Phase 42 additions are four core
 doc-gate lanes, four host lanes and three libretro lanes. The current inventory
-is 253 required core lanes, 142 installed consumer and host lanes (103
+is 273 required core lanes, 142 installed consumer and host lanes (103
 installed consumer lanes and 39 SDL3 host lanes) and
 121 required libretro lanes. Each lane below is registered exactly once in the
 fail-closed inventory.
@@ -1470,7 +1728,7 @@ Phase 43 adds twelve core lanes, one host lane and three libretro lanes. They
 raise the required core inventory from 205 to 217, the installed consumer and
 host inventory from 135 to 136 (102 consumer and 34 SDL3 host) and the required
 libretro inventory from 105 to 108. The current inventory is
-253 required core lanes, 142 installed consumer and host lanes and
+273 required core lanes, 142 installed consumer and host lanes and
 121 required libretro lanes. Each lane below is registered exactly once in the
 fail-closed inventory.
 
@@ -1511,7 +1769,7 @@ independent data with a static row-count assertion. The source reading is the
 authority and no row is copied from a run's self-report: the Plan 03 observe
 run was only a cross-check that flagged one authored value (latency-probe) for
 correction from the source before the first strict run. The current inventory
-is 253 required core lanes,
+is 273 required core lanes,
 142 installed consumer and host lanes and 121 required libretro lanes. The
 Phase 45 lane is registered exactly once in the fail-closed inventory.
 
@@ -1522,7 +1780,7 @@ Phase 45 lane is registered exactly once in the fail-closed inventory.
 
 The sweep stage is check evidence, not a CTest lane, so it does not change the
 225/136/112 inventory arithmetic as it stood then (the current inventory is
-253/142/121). Its dedicated build keeps the harness out of
+273/142/121). Its dedicated build keeps the harness out of
 the SDL-free core build, and the core compile metadata is asserted harness-free.
 
 The arithmetic is one Phase 45 core lane, which raises the required core
@@ -1791,6 +2049,207 @@ PLATFORM_RUN_PASS: phase=52 sha=0c9a6b04bb4e02d3d011eff00a424860fb1b9c6e run=508
 
 PLATFORM_RUN_PASS: phase=53 sha=666b5373beba16a0202fd37f2d09b7f45868481e run=50863547477 conclusion=success
 
+## Phase 63 SuperChip baseline
+
+Before SuperChip implementation or fixture authoring, the paired full-host
+qualification completed on 2026-12-24 at source commit `fd1872dccfd44cc5656ebf30ca55ce25964e9d95`,
+with identical `SOURCE_TREE_SHA256` values of
+`eb635716a1c12caaeb04c4a06dd3035195c7b4ad353e17b2991f644454cbb1f5`.
+The pinned DASM archive SHA-256 was
+`7d10b78096ba7de0ca6f7a4efe42f5696cae015a1fee0980bb64dc8b29e819a1`.
+The driver reported success for both modes and exited successfully; each mode
+reported `FULL_HOST_CHECK_PASSED` with 255 core and 142 installed-host tests
+passing. The build used Darwin arm64, AppleClang 21, CMake 4.4.3, Unix
+Makefiles, Release configuration, and the full SDL3 host.
+
+| Measurement | Regular | ASan+UBSan |
+|---|---:|---:|
+| Whole mode, 180 s bound | 59.7829 s | 132.203 s |
+| Core CTest | 16.78 s | 44.38 s |
+| Installed-host CTest | 13.36 s | 36.87 s |
+| Authored sweep | 6.0815 s | 22.7364 s |
+| Sweep controls | 2.01747 s | 4.35497 s |
+| External consumer build | 1.45845 s | 1.74695 s |
+
+The measured sanitized baseline B is **132.203 s**, below the 144 s
+planning threshold. This is a baseline, not a projection of the added guest
+lanes. Two earlier attempts on the prior tree timed out at the sanitized
+180-second limit after the core suite; neither is a completed baseline.
+The subsequent scripts-only optimization avoids repeating the 14 authored
+guest runs for the keyed round trip while retaining receipt validation,
+the other controls, and the original mode bound. Historical runs elsewhere
+in this document are separate observations.
+
+### Representative F8SC measurement and expansion decision
+
+The paired full-host driver completed on 2026-12-24 at source commit
+`6e3ca48d246c71b2c33b37da41f8702cc7bb7424`; both modes recorded source-tree
+SHA-256 `3701982b1d4ab673ff2270f3c53d5d5528e1c6e43cfc763e1d3a31a1151451bd`.
+Both reported `FULL_HOST_CHECK_PASSED` and `QUALIFICATION_PASSED`, with all
+262 core and 142 installed-host lanes passing. The same Darwin arm64 host,
+AppleClang 21, CMake 4.4.3, Release configuration, pinned DASM archive and
+SDL3 dummy drivers were used as for baseline B. Each mode retained the 180 s
+bound. The representative fixture revision is
+`1afc1fb20523b1e5d3475c06d74ebc41d1298959`.
+
+| Measurement | Regular | ASan+UBSan |
+|---|---:|---:|
+| Whole mode | 55.5774 s | 123.533 s |
+| Core CTest | 15.724 s | 40.9753 s |
+| Installed-host CTest | 12.8448 s | 34.0714 s |
+| Authored sweep | 5.57021 s | 21.2082 s |
+| Sweep controls | 1.93291 s | 4.11139 s |
+| External consumer build | 1.27439 s | 1.8204 s |
+| F8SC guest | 0.00 s | 0.06 s |
+| Window, write-port and mirrored-port controls | 0.00 / 0.00 / 0.00 s | 0.05 / 0.05 / 0.06 s |
+| SuperChip port, snapshot and lifecycle lanes | 0.00 / 0.01 / 0.01 s | 0.06 / 0.06 / 0.06 s |
+
+The sanitized baseline B was 132.203 s and the representative run R was
+123.533 s, so R minus B is **-8.670 s**. Whole-run variation makes that
+difference unsuitable as an isolated cost attribution. The sanitized verbose
+CTest record gives the F8SC lane L as **0.06 s** at its printed precision.
+R already includes the three controls and the three core SuperChip lanes.
+Only the two pending positive guest lanes are added to the projection: scaling
+L by the 2x and 4x image sizes gives 0.12 s for F6SC and 0.24 s for F4SC.
+This deliberately scales each full process and setup cost with image size and
+assumes two, four and eight banks respectively; timing noise, scheduling,
+future code changes and the rounded lane timing make it an estimate, not a
+guarantee. Existing control lanes remain included in R.
+
+The projected sanitized whole mode is **123.893 s**, or **68.83%** of the
+180 s bound, and **20.107 s below** the 144 s planning threshold. Keep the
+SuperChip guests in the canonical paired set; no separate opt-in set is
+indicated by this measurement. Phase 67 must revisit the decision if the final
+observed or projected cost exceeds 144 s, while preserving mandatory paired
+coverage and the 180 s bound.
+
+After that projection, the three existing control lanes were expanded to run
+on all three boards. Their additional work was not included in the estimate;
+the final paired measurement must account for it before confirming the decision.
+
+## Phase 63 final SuperChip qualification
+
+The paired full-host run on source commit `ac05bf1f10968a837daabbb7ce15f1a698e96427`
+completed both modes with source tree SHA-256
+`8706ed84d23a842072d737cf3d3b8ff7474ded88641165a38b6605f0e03bd341`.
+Each mode passed all 264 core and 142 installed consumer and host lanes, with no
+skips. The 180-second limit per mode was unchanged.
+
+| Stage | Regular | ASan+UBSan |
+| --- | ---: | ---: |
+| Whole mode | 52.7535 s | 119.418 s |
+| Core CTest | 15.1017 s | 40.7778 s |
+| Installed consumer and host CTest | 12.2048 s | 33.2526 s |
+| Authored sweep | 5.37625 s | 20.092 s |
+| Sweep controls | 1.87432 s | 3.92605 s |
+| F8SC / F6SC / F4SC guest | 0.00 / 0.00 / 0.00 s | 0.05 / 0.05 / 0.05 s |
+| Missing-window / ROM-read / mirrored-port controls | 0.00 / 0.00 / 0.00 s | 0.05 / 0.05 / 0.05 s |
+| Port / snapshot / lifecycle lanes | 0.00 / 0.01 / 0.01 s | 0.06 / 0.07 / 0.06 s |
+
+The sanitized whole mode is 12.785 s below baseline B (132.203 s), 4.115 s
+below representative R (123.533 s), and 4.475 s below the pre-expansion
+projection (123.893 s). It is 24.582 s below the 144 s planning threshold and
+60.582 s below the 180 s limit. This observed run includes the two added
+guests and all three controls running on all three boards. The rounded lane
+times and whole-run variation do not isolate their incremental cost; a lower
+total does not prove that expansion reduced runtime. The largest measured
+stages were core and installed-host CTest and the authored sweep. Their totals
+include different coverage, so this measurement alone does not justify removing
+or narrowing any of them. Keep the guests and controls in the mandatory paired
+set; Phase 67 should reassess if its projected or observed cost exceeds 144 s.
+These observations qualify the documented emulator policy, not physical
+hardware fidelity.
+
+### Phase 63 review rerun
+
+The reviewed runner reports control success only after all three boards pass.
+Separate injected failures on F6SC and F4SC failed their CTest lanes without
+an aggregate success marker. The paired rerun at
+`a1ef52caf8e8367af56f83e99e9933f73cd94a55` passed 264 core and 142 installed
+consumer and host lanes in each mode on source tree SHA-256
+`0e6aa579954a553de2451dd42acad9ebd94b9e7988bfb407c546838923a1132a`.
+Regular took 58.4617 s and ASan+UBSan took 122.449 s, 21.551 s below the
+planning threshold. All nine SuperChip lanes remain required.
+
+## Phase 64 E0 paired qualification
+
+On 2026-12-24 the full-host paired driver passed on committed source revision
+`954096831545a067c54b8958a8d3d87e1c26e84d`. Both modes reported the same
+`SOURCE_TREE_SHA256` of
+`ca2269dbed2cafb476b333737d74d720722c9875629d5c587525c38c0e26d566`;
+their complete 357-file source inventories matched each other and the final
+source inputs. Each mode passed all 271 required core and 142 installed
+consumer and host lanes exactly once, including the seven E0 receipts above,
+legacy parity and SuperChip controls. There were no skips or sanitizer
+findings. The 121 libretro lanes are a separate Linux inventory, not part of
+this local full-host count. Both `FULL_HOST_CHECK_PASSED` markers, the two
+`QUALIFICATION_PASSED` mode markers and the paired marker were present.
+The verified local DASM archive was used with SDL3 dummy drivers; no physical
+hardware or real audio/video device is covered by this run.
+
+| Measurement | Regular | ASan+UBSan |
+|---|---:|---:|
+| Whole mode | 76.5653 s | 122.648 s |
+| Core CTest | 25.35 s | 41.78 s |
+| Installed consumer and host CTest | 14.20 s | 33.75 s |
+| Core build | 2.137 s | 2.377 s |
+| External consumer build | 1.376 s | 2.063 s |
+| Authored compatibility sweep | 5.909 s | 20.597 s |
+| Sweep controls | 1.989 s | 3.979 s |
+
+The individual E0 guest and startup/neighbor controls each took 0.00 s regular
+and 0.06 s sanitized; the fixed control took 0.01/0.06 s. The tracer, matrix
+and snapshot cases took 0.01/0.06, 0.01/0.07 and 0.00/0.06 s respectively
+(CTest's displayed precision). The 122.648 s sanitized result is 0.199 s above
+the Phase 63 review rerun's 122.449 s and 21.352 s below the 144 s planning
+threshold; ordinary run-to-run variation prevents attributing that delta to
+E0. Both modes remain below the unchanged 180 s limit. The two CTest stages
+and authored sweep dominate the measured cost. Build and fixture setup are
+separate for each mode to preserve sanitizer and installed-consumer coverage;
+no removal is justified by these measurements. There is no CI queue time in
+this local run. Phase 67 should reassess if projected or observed sanitized
+cost exceeds 144 s, without dropping required coverage.
+
+The pair describes the exact source identity above. A later review change to
+any hashed input requires a new paired run and replacement of this observation;
+a documentation-only follow-up must pass the documentation gate and preserve
+the recorded source hashes. E0 startup, endpoint and switching-read behavior
+are model policy rather than physical cartridge measurements.
+
+## Phase 66 host selection matrix
+
+These are required evidence lanes, not a claim that a new qualification run has
+already passed. Native metadata, real host selection and independent mutations
+jointly cover all nine boards and explicit same-size selection.
+
+| Exact identity | Required suite | Expected receipt or diagnostic |
+|---|---|---|
+| `cartridge_banked_info` | core | `ok 1 - info` |
+| `installed_sdl3_files` | SDL3 host | `SDL3_FILES_PASS` |
+| `installed_sdl3_events` | SDL3 host | `SDL3_EVENTS_PASS` |
+| `libretro_mapper_options` | libretro | `LIBRETRO_MAPPER_OPTIONS_PASS` |
+| `libretro_mapper_options_auto_present` | libretro | `LIBRETRO_MAPPER_CONTROL_AUTO_PRESENT_PASS` |
+| `libretro_mapper_options_accepted_wrong_size` | libretro | `LIBRETRO_MAPPER_CONTROL_ACCEPTED_WRONG_SIZE_PASS` |
+| `libretro_mapper_options_applied_live_change` | libretro | `LIBRETRO_MAPPER_CONTROL_APPLIED_LIVE_CHANGE_PASS` |
+| `host_board_parity` | core | `HOST_BOARD_PARITY_PASS boards=9 surfaces=19` |
+| `host_board_parity_controls` | core | `HOST_BOARD_PARITY_CONTROLS_PASS surfaces=19` |
+
+## Phase 65 snapshot qualification
+
+On 2026-12-24 the reviewed source at commit `a836bdb6965f6453cb94979d22c3f5c6a2a08dd6` passed the paired full-host driver on Darwin arm64 with SDL3 dummy drivers. Both modes reported source identity `31e2316a8e209d2fbbad6001ddb812704a157f4fadf09a31f20be7740fcf18df`; all 358 recorded source-file digests were checked against the reviewed tree. Each mode passed 271 core and 142 installed consumer and host tests, including the SDL3 current and legacy wire-resume and real-event receipts. The driver reported both full-host markers and its final paired marker. No tests were skipped and no sanitizer finding was reported.
+
+| Measurement | Regular | ASan+UBSan |
+|---|---:|---:|
+| Whole mode | 64.2702 s | 172.843 s |
+| Core CTest | 18.36 s | 65.72 s |
+| Installed consumer and host CTest | 13.36 s | 43.23 s |
+
+Both modes remained below the then-current 180-second limit. The sanitized result exceeded the 144-second reassessment threshold by 28.843 seconds and had 7.157 seconds of headroom. The current policy above records the subsequent mode-aware assessment. Core and installed CTest accounted for 108.95 seconds of the sanitized mode; this local run had no CI queue. The measurement does not establish which individual change caused the increase, and it does not justify removing checks.
+
+The pinned Linux x86_64 libretro driver passed its release and sanitized modes in 300.881 seconds wall time. CTest passed 126 release tests in 43.45 seconds and 109 sanitized tests in 91.55 seconds; each applicable inventory verified 121 required names. These included the 692-byte savestate, preservation and refusal cases, legacy extents and PAL legacy wire receipt, lifecycle, region, palette, info and run-ahead controls. The image identity was `sha256:ca69ab0b67f53a18b43c0bdda3b5a49c23bb1a6a46de8c77b060dec21b6b678d`; the DASM archive digest was `7d10b78096ba7de0ca6f7a4efe42f5696cae015a1fee0980bb64dc8b29e819a1`. Linux x86_64 under emulation is build and qualification evidence, not performance evidence.
+
+An earlier libretro attempt exposed a stale literal F8-row triage check. The corrected check and its controls passed before the final paired and libretro runs; the earlier paired result is historical because the correction changed a hashed input. These results do not cover physical hardware, real audio or video devices, remote CI, Windows MSVC, or the CMake 3.21 minimum-version lane. The local results qualify the tested tree, not a release.
+
 ## Documentation freeze
 
 The documentation freeze was declared on 2026-12-21 (UTC) before the final
@@ -1809,4 +2268,57 @@ identical to the paired qualification's source identity. Documentation is
 outside that identity, so the freeze moved no qualified source byte; this
 paragraph's own commit changes documentation only. The check is retained at
 `build/55-04-final.log`.
+
+## Phase 66 host parity qualification
+
+On 2026-12-24, the independently reviewed integration at commit
+`0a808378238aaebeae642334a810dd49f1296a68` passed the paired full-host
+qualification on Darwin arm64 with SDL3 dummy drivers. Both modes reported
+`SOURCE_TREE_SHA256: cc3d2020c52ff449ee4e732842f78753174a86f59cf3ff8964ebc49d451f9595`;
+their ordered 360-file manifests matched, and every listed file was checked
+against the reviewed tree. Documentation is outside this source identity.
+The run used `cmake -DTWX_DASM_ARCHIVE=build/inputs/dasm-v2.20.18.tar.gz
+-DTWX_ENABLE_SDL3_HOST=ON -P scripts/qualify.cmake`. Each mode passed 273 core
+and 142 installed consumer and host tests without skips or sanitizer findings.
+The parity and mutation controls covered nine boards across 19 surfaces; SDL3
+reported ten cross-board restore and 62 wrong-size refusals, CLI lists and
+legacy/current wire resume. Independent review corrections added unsupported
+choice and duplicate mapper controls, isolated control scratch directories, and
+corrected the current SDL3 snapshot-size statement.
+
+The regular and ASan+UBSan modes took 75.3333 and 156.392 seconds respectively,
+within the unchanged 180-second per-mode bound. Sanitized time exceeded the
+144-second reassessment threshold by 12.392 seconds, leaving 23.608 seconds of
+headroom. This historical run retained the then-current bound and lane set;
+the current policy above records the subsequent assessment. Regular and sanitized core CTest took 21.89 and 53.42 seconds;
+installed CTest took 13.87 and 40.21 seconds; the authored sweep took 7.52 and
+28.29 seconds, and core builds took 3.37 and 4.36 seconds. The slowest
+sanitized individual lanes were `sst_manifest_verify` (9.50 seconds) and
+`installed_sdl3_events` (5.66 seconds). These are local timings without a CI
+queue, and do not establish an individual change as the cause.
+
+Two earlier paired attempts timed out at the 180-second sanitizer limit: the
+first stopped during core tests, the second after 273 core passes during
+installed tests. Neither is a completed pair. A separate full sanitized
+diagnostic passed in 186.283 seconds on the same manifest, outside the paired
+driver and its deadline; it is timing evidence, not paired qualification.
+The high host load observed during the timeouts is consistent with contention,
+but does not isolate the cause. A 240-second mode-specific ceiling was noted
+as an option at the time; the current policy above records its adoption.
+
+The unfiltered pinned libretro driver (`sh scripts/check-libretro.sh
+--dasm-archive build/inputs/dasm-v2.20.18.tar.gz`) passed 126 release and 109
+sanitized tests; both modes verified 121 required inventory names. The sanitized
+selection excludes release-only artifact and packaging checks. Both modes
+reported the nine-board, ten cross-restore, 62 wrong-size and restart receipts,
+their negative controls, and adapter version `0.13.0`. The pinned image was
+`sha256:ca69ab0b67f53a18b43c0bdda3b5a49c23bb1a6a46de8c77b060dec21b6b678d`,
+and the DASM archive was
+`7d10b78096ba7de0ca6f7a4efe42f5696cae015a1fee0980bb64dc8b29e819a1`.
+CTest took 73.18 seconds release and 170.39 seconds sanitized; inventory was the
+slowest selected lane at 15.61 and 19.94 seconds. The combined driver took
+approximately 531 seconds by file timestamps. Linux x86_64 ran under emulation
+on this Darwin host: this is build and qualification evidence, not native Linux
+performance or physical Atari hardware evidence. Release qualification remains
+for Phase 67.
 

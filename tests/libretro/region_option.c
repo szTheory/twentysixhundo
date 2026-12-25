@@ -47,9 +47,9 @@
 #define TWX_REGION_NTSC_HEIGHT 192u
 #define TWX_REGION_PAL_HEIGHT 228u
 
-/* The frozen format-6 wire extent. The harness cannot call the hidden native
+/* The frozen format-8/9 wire extent. The harness cannot call the hidden native
  * API, so it states the documented size the adapter must serialize. */
-#define TWX_REGION_SNAPSHOT_SIZE 562u
+#define TWX_REGION_SNAPSHOT_SIZE 692u
 #define TWX_REGION_SNAPSHOT_CAPACITY 1024u
 
 /* The authored frame-probe guest is a 4 KiB unbanked image. */
@@ -486,6 +486,10 @@ static void load_case(twx_harness_lib *api, const struct retro_game_info *game,
 static void run_region_tests(twx_harness_lib *api)
 {
     uint8_t image[TWX_REGION_ROM_SIZE];
+    uint8_t ntsc[TWX_REGION_SNAPSHOT_SIZE];
+    uint8_t pal[TWX_REGION_SNAPSHOT_SIZE];
+    uint8_t legacy[TWX_REGION_SNAPSHOT_SIZE];
+    uint8_t after[TWX_REGION_SNAPSHOT_SIZE];
     struct retro_game_info game;
 
     twx_harness_require(
@@ -512,6 +516,9 @@ static void run_region_tests(twx_harness_lib *api)
     twx_harness_require(twx_harness_rec.video_width == TWX_HARNESS_FRAME_WIDTH &&
                         twx_harness_rec.video_height == TWX_HARNESS_FRAME_HEIGHT,
         "the ntsc load did not publish a 160x192 frame");
+    twx_harness_require(api->serialize_size() == sizeof ntsc &&
+                        api->serialize(ntsc, sizeof ntsc) && ntsc[8] == 8u,
+        "the NTSC save is not a 692-byte format-8 record");
     twx_harness_phase = TWX_PHASE_INIT;
     api->unload_game();
 
@@ -529,6 +536,29 @@ static void run_region_tests(twx_harness_lib *api)
         "the pal load did not publish a 160x228 frame");
     twx_harness_require(any_nonblank_pal_pixel(),
         "the pal frame carried no drawn picture rows");
+    twx_harness_require(api->serialize_size() == sizeof pal &&
+                        api->serialize(pal, sizeof pal) &&
+                        pal[8] == 9u && pal[9] == 0u && pal[16] == 2u &&
+                        pal[28] == 0x74u && pal[29] == 0x02u &&
+                        pal[30] == 0u && pal[31] == 0u,
+        "the PAL save is not a 692-byte format-9 record");
+    twx_harness_require(!api->unserialize(ntsc, sizeof ntsc) &&
+                        api->serialize(after, sizeof after) &&
+                        memcmp(after, pal, sizeof pal) == 0,
+        "a wrong-region restore was accepted or changed the PAL machine");
+
+    /* Format 7 has the same 562-byte prefix, with its own header. This
+     * unbanked machine's newly added state is zero, so restoring the historical
+     * record must reproduce the complete current record byte-for-byte. */
+    memcpy(legacy, pal, sizeof legacy);
+    legacy[8] = 7u;
+    legacy[28] = 0xf2u;
+    legacy[29] = 0x01u;
+    twx_harness_require(api->unserialize(legacy, 562u) &&
+                        api->serialize(after, sizeof after) &&
+                        memcmp(after, pal, sizeof pal) == 0 && after[8] == 9u,
+        "the legacy PAL record did not re-save identically as format 9");
+    (void)printf("LEGACY_PAL_WIRE_PASS\n");
     twx_harness_phase = TWX_PHASE_INIT;
     api->unload_game();
 
@@ -537,6 +567,11 @@ static void run_region_tests(twx_harness_lib *api)
     load_case(api, &game, NULL);
     twx_harness_require(api->get_region() == RETRO_REGION_NTSC,
         "an unset region did not fall back to NTSC");
+    twx_harness_require(api->serialize(ntsc, sizeof ntsc) &&
+                        !api->unserialize(pal, sizeof pal) &&
+                        api->serialize(after, sizeof after) &&
+                        memcmp(after, ntsc, sizeof ntsc) == 0,
+        "a wrong-region restore was accepted or changed the NTSC machine");
     twx_harness_require(
         count_messages_containing(TWX_REGION_FALLBACK_LOG) == 1u,
         "the unset region value did not emit exactly one bounded fallback message");
@@ -627,7 +662,7 @@ static size_t capture_snapshot(twx_harness_lib *api, uint8_t *buffer)
     const size_t size = api->serialize_size();
 
     twx_harness_require(size == TWX_REGION_SNAPSHOT_SIZE,
-        "the native snapshot is not the frozen 562-byte extent");
+        "the native snapshot is not the frozen 692-byte extent");
     twx_harness_require(api->serialize(buffer, size),
         "the native snapshot save failed");
     return size;
@@ -637,7 +672,7 @@ static size_t capture_snapshot(twx_harness_lib *api, uint8_t *buffer)
  * applied: the update flag is read once, all three options are observed in the
  * same call (so a simultaneous region and mapper change reports both, rather
  * than dropping the lower-precedence notice after the frontend clears the
- * flag), retro_get_region stays on the loaded region and the 562-byte snapshot
+ * flag), retro_get_region stays on the loaded region and the 692-byte snapshot
  * stays byte-identical. */
 static void run_post_load_change_tests(twx_harness_lib *api)
 {
@@ -668,7 +703,7 @@ static void run_post_load_change_tests(twx_harness_lib *api)
     /* A zero-ROM guest never asserts VSYNC: the first call runs to the
      * presentation bound and enters the stopped state. The following update
      * call therefore exercises the option check without advancing the machine,
-     * so the 562-byte snapshot must stay byte-identical. */
+     * so the 692-byte snapshot must stay byte-identical. */
     twx_harness_begin_call();
     api->run();
     clear_messages();
@@ -702,7 +737,7 @@ static void run_post_load_change_tests(twx_harness_lib *api)
         "the post-load region change was applied to the loaded machine");
     twx_harness_require(capture_snapshot(api, after) == size &&
                         memcmp(before, after, size) == 0,
-        "the region update changed the 562-byte snapshot");
+        "the region update changed the 692-byte snapshot");
 
     /* The frontend can raise the flag again; the same requested values must not
      * produce duplicate messages. */

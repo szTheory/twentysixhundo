@@ -64,12 +64,15 @@ enum {
     TWX_SNAPSHOT_V6_PAYLOAD_SIZE = 498,
     TWX_SNAPSHOT_V6_SIZE =
         TWX_SNAPSHOT_V6_HEADER_SIZE + TWX_SNAPSHOT_V6_PAYLOAD_SIZE,
-    /* Current-wire aliases derived from format 6. The V1-V5 names above keep
+    TWX_SNAPSHOT_V8_HEADER_SIZE = 64,
+    TWX_SNAPSHOT_V8_PAYLOAD_SIZE = 628,
+    TWX_SNAPSHOT_V8_SIZE = TWX_SNAPSHOT_V8_HEADER_SIZE + TWX_SNAPSHOT_V8_PAYLOAD_SIZE,
+    /* Current-wire aliases derived from format 8. The legacy names above keep
      * their format-specific meaning; these aliases name the record this build
      * writes and sizes every caller buffer. */
-    TWX_SNAPSHOT_HEADER_SIZE = TWX_SNAPSHOT_V6_HEADER_SIZE,
-    TWX_SNAPSHOT_PAYLOAD_SIZE = TWX_SNAPSHOT_V6_PAYLOAD_SIZE,
-    TWX_SNAPSHOT_SIZE = TWX_SNAPSHOT_V6_SIZE
+    TWX_SNAPSHOT_HEADER_SIZE = TWX_SNAPSHOT_V8_HEADER_SIZE,
+    TWX_SNAPSHOT_PAYLOAD_SIZE = TWX_SNAPSHOT_V8_PAYLOAD_SIZE,
+    TWX_SNAPSHOT_SIZE = TWX_SNAPSHOT_V8_SIZE
 };
 _Static_assert(TWX_SNAPSHOT_V1_SIZE == 372,
                "snapshot format 1 extent is fixed at 372 bytes");
@@ -83,8 +86,8 @@ _Static_assert(TWX_SNAPSHOT_V5_SIZE == 561,
                "snapshot format 5 extent is fixed at 561 bytes");
 _Static_assert(TWX_SNAPSHOT_V6_SIZE == 562,
                "snapshot format 6 extent is fixed at 562 bytes");
-_Static_assert(TWX_SNAPSHOT_SIZE == TWX_SNAPSHOT_V6_SIZE,
-               "current snapshot extent must be the format-6 extent");
+_Static_assert(TWX_SNAPSHOT_V8_SIZE == 692, "snapshot format 8 extent is fixed at 692 bytes");
+_Static_assert(TWX_SNAPSHOT_SIZE == TWX_SNAPSHOT_V8_SIZE, "current snapshot extent");
 
 /* Phase 57 profile identity. The capability flags name the behaviour class
  * each former profile-equality site asks about: the full object/colour path
@@ -297,6 +300,8 @@ typedef struct twx_snapshot_candidate {
     bool unsupported_execution;
     twx_input input_snapshot;
     uint8_t active_bank;
+    uint8_t cart_ram[128];
+    uint8_t selectors[2];
     /* Format 6 appends the shared bus latch as a single byte at absolute wire
      * offset 561, after the unchanged format-5 prefix. Formats 1-5 carry no
      * latch, so apply_candidate seeds the documented 0xFF reset value; there
@@ -312,26 +317,37 @@ typedef enum twx_snapshot_result {
     TWX_SNAPSHOT_RESULT_MISMATCH
 } twx_snapshot_result;
 
-/* Dynamic cartridge state: fixed-width and pointer-free. The board id of
- * record stays in twx_machine.cartridge_board; together they are the whole
- * dynamic cartridge state. */
+/* Fixed-width, pointer-free cartridge selector state. Cartridge RAM is held
+ * separately in the machine and survives selector restarts. */
 typedef struct twx_cart_state {
     uint8_t bank;
     uint8_t bank_count;
-    uint8_t power_on_bank;
+    uint8_t bank_shift;
     uint8_t hotspot_count;
+    uint8_t selectors[2];
     uint16_t hotspot_first;
     uint16_t bank_offset;
 } twx_cart_state;
-_Static_assert(sizeof(twx_cart_state) == 8u, "twx_cart_state is eight bytes");
+_Static_assert(sizeof(twx_cart_state) == 10u, "twx_cart_state is ten bytes");
+
+typedef struct twx_cartridge_register {
+    uint16_t first;
+    uint16_t last;
+    uint8_t startup;
+} twx_cartridge_register;
 
 typedef struct twx_cartridge_board {
     twx_cartridge_id id;
     const char *name;
     size_t image_size;
     uint8_t bank_count;
-    uint8_t power_on_bank;
-    uint16_t first_hotspot;
+    uint16_t ram_bytes;
+    bool load_enabled;
+    uint8_t bank_shift;
+    uint8_t register_count;
+    twx_cartridge_register registers[3];
+    uint8_t fixed_final_bank;
+    uint16_t mirror_mask;
 } twx_cartridge_board;
 
 /* One profile row: the public record, the snapshot wire value, the capability
@@ -385,6 +401,7 @@ struct twx_machine {
      * wire; Phase 53 adds it as continuation state. */
     uint8_t bus_latch;
     uint8_t cartridge[TWX_MAX_CARTRIDGE_ROM];
+    uint8_t cart_ram[128];
     bool cartridge_loaded;
     twx_profile_id profile_id;
     twx_cartridge_id cartridge_board;

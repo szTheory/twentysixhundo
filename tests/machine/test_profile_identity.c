@@ -16,6 +16,7 @@
 
 #include "internal/twx_internal.h"
 #include "diagnostic_recipe_internal.h"
+#include "../fixtures/snapshot_wire_expectations.h"
 
 #include <inttypes.h>
 #include <stdint.h>
@@ -113,6 +114,7 @@ static int run_frame_probe(identity_values *values)
     uint8_t codes[IDENTITY_LINE_CLOCKS];
     int16_t pcm[TWX_AUDIO_PCM_CAPACITY];
     uint8_t snapshot[TWX_SNAPSHOT_SIZE];
+    uint8_t historical[562];
     twx_machine *machine = NULL;
     twx_input input;
     uint64_t frame_hash = FNV_OFFSET;
@@ -154,7 +156,7 @@ static int run_frame_probe(identity_values *values)
                                   &written) != TWX_OK) {
         goto done;
     }
-    if (written != TWX_SNAPSHOT_SIZE) {
+    if (written != 692u || !snapshot65_project(historical, snapshot, 1u)) {
         goto done;
     }
     {
@@ -167,7 +169,7 @@ static int run_frame_probe(identity_values *values)
     values->frame_hash = frame_hash;
     values->native_hash = native_hash;
     values->pcm_hash = pcm_hash;
-    values->snapshot_hash = fnv1a_update(FNV_OFFSET, snapshot, written);
+    values->snapshot_hash = fnv1a_update(FNV_OFFSET, historical, sizeof historical);
     ok = 1;
 done:
     twx_machine_destroy(machine);
@@ -280,10 +282,8 @@ done:
     return ok;
 }
 
-/* Phase 59: the PAL snapshot wire is version 7 with profile wire 2 at the
- * unchanged 562-byte extent. Phase 57's interim version-6 + PAL-wire-2 shape
- * was never in a released artifact, so refusing it strands nothing; the pin
- * now asserts the version-7 shape and the refusal of the dead interim. */
+/* Check the current PAL version 9 record, a valid historical version 7
+ * projection, and refusal of both NTSC versions paired with PAL wire 2. */
 #define SNAP_VERSION_OFFSET 8u
 #define SNAP_PROFILE_OFFSET 16u
 
@@ -302,7 +302,8 @@ static int check_pal_snapshot_version7(void)
 {
     uint8_t image[TWX_FIXTURE_ROM_SIZE];
     uint8_t snapshot[TWX_SNAPSHOT_SIZE];
-    uint8_t interim[TWX_SNAPSHOT_SIZE];
+    uint8_t interim[562];
+    uint8_t current_interim[TWX_SNAPSHOT_SIZE];
     twx_machine *machine = NULL;
     size_t written = 0u;
 
@@ -321,23 +322,27 @@ static int check_pal_snapshot_version7(void)
         twx_machine_destroy(machine);
         return 1;
     }
-    if (read_u16_le(snapshot + SNAP_VERSION_OFFSET) !=
-            TWX_SNAPSHOT_FORMAT_VERSION_PAL ||
-        read_u32_le(snapshot + SNAP_PROFILE_OFFSET) != 2u) {
+    if (written != 692u || read_u16_le(snapshot + SNAP_VERSION_OFFSET) != 9u ||
+        read_u32_le(snapshot + SNAP_PROFILE_OFFSET) != 2u ||
+        !snapshot65_project(interim, snapshot, 2u) ||
+        read_u16_le(interim + SNAP_VERSION_OFFSET) != 7u ||
+        twx_snapshot_decode(machine, interim, sizeof interim) !=
+            TWX_SNAPSHOT_RESULT_OK) {
         twx_machine_destroy(machine);
-        return report_failure("profile_identity",
-                              "PAL snapshot version-7 shape moved");
+        return report_failure("profile_identity", "PAL current or historic snapshot shape moved");
     }
-    /* The Phase 57 interim version-6 + PAL-wire-2 shape is a timing-domain
-     * disagreement and is refused as invalid. */
-    memcpy(interim, snapshot, sizeof interim);
-    interim[SNAP_VERSION_OFFSET] = (uint8_t)TWX_SNAPSHOT_FORMAT_VERSION;
-    interim[SNAP_VERSION_OFFSET + 1u] = 0u;
+    interim[SNAP_VERSION_OFFSET] = 6u;
     if (twx_snapshot_decode(machine, interim, sizeof interim) !=
             TWX_SNAPSHOT_RESULT_INVALID) {
         twx_machine_destroy(machine);
-        return report_failure("profile_identity",
-                              "PAL version-6 interim was not refused");
+        return report_failure("profile_identity", "PAL version-6 interim was not refused");
+    }
+    memcpy(current_interim, snapshot, sizeof current_interim);
+    current_interim[SNAP_VERSION_OFFSET] = 8u;
+    if (twx_snapshot_decode(machine, current_interim, sizeof current_interim) !=
+            TWX_SNAPSHOT_RESULT_INVALID) {
+        twx_machine_destroy(machine);
+        return report_failure("profile_identity", "PAL version-8 pairing was not refused");
     }
     twx_machine_destroy(machine);
     return 0;

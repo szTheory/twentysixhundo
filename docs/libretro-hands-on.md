@@ -49,8 +49,11 @@ flatpak run org.libretro.RetroArch -L ~/.var/app/org.libretro.RetroArch/config/r
 ## Mapper
 
 Open RetroArch Quick Menu -> Core Options -> `twx_mapper`. The board is always
-explicit and is never inferred from the image size. The five values are
-`unbanked-2k`, `unbanked-4k` (the default), `f8-8k`, `f6-16k` and `f4-32k`.
+explicit and is never inferred from the image size. The nine explicit values are
+`unbanked-4k` (the default), `unbanked-2k`, `f8-8k`, `f6-16k`, `f4-32k`,
+`f8sc-8k`, `f6sc-16k`, `f4sc-32k` and `e0-8k`. F8, F8SC and E0 all accept
+8192 bytes: an equal-sized image loads as the selected board, even if authored
+for another, and the choice can change execution.
 A load whose size does not match the selected board is refused before any
 machine state exists, with a bounded, path-free message naming the board and
 both sizes.
@@ -66,12 +69,12 @@ both sizes.
 
 ## Savestates and run-ahead
 
-The core saves and restores the native 562-byte format-6 snapshot; the payload
-is the frozen native wire, not a libretro-specific header, version or audio
-blob. `retro_serialize_size` reports 0 before content loads and exactly 562
-after. The adapter accepts every extent the native decoder accepts, so a
-format-1 through format-5 savestate restores and re-saves as format 6. The
-shipped `.info` advertises `savestate = "true"` and
+The core saves and restores the native 692-byte snapshot (format 8 for NTSC,
+format 9 for PAL); the payload is the frozen native wire, not a libretro-specific header, version or audio
+blob. `retro_serialize_size` reports 0 before content loads and exactly 692
+after. Formats 1–5 restore on either timing domain with matching profile and
+cartridge identity. Format 6 requires NTSC and format 7 requires PAL. A new
+save uses the loaded region's current format. The shipped `.info` advertises `savestate = "true"` and
 `savestate_features = "deterministic"`, so RetroArch may use the state for
 run-ahead and rewind where the frontend enables them. A short buffer, a
 wrong-size payload, a malformed payload or an unsupported savestate context is
@@ -83,7 +86,7 @@ chunk, so the presentation phase is invariant at each call boundary and the
 machine-only snapshot is sufficient: the frontend saves, runs the configured
 number of speculative frames, restores and runs the real frame. The Linux
 x86_64 lanes prove that the real call's published frame, submitted audio batch
-and 562-byte state equal an uninterrupted call at depths 1-3, and that an
+and 692-byte state equal an uninterrupted call at depths 1-3, and that an
 omitted restore, a stale restore, a one-frame-late input and leaked speculative
 audio each fail closed. The leaked-audio control builds the leaked batch (the
 anchor call's PCM prepended to the real batch) and requires the lane's own
@@ -94,8 +97,9 @@ performance evidence, and this route makes no hardware claim.
 
 ## Palette option
 
-The core registers one core option, `twx_palette`, with exactly one value,
-`ntsc`. The option is presentation-only: it selects the project-authored
+The core registers three core options: `twx_mapper`, `twx_region`, and
+`twx_palette`. The palette option has `region` (the default), `ntsc`, and
+`pal` values. The option is presentation-only: it selects the project-authored
 palette that turns the raw color plane into host RGB, and it changes no machine
 state, frame boundary or native-index plane. A change takes effect at load, so
 reload the content after changing it.

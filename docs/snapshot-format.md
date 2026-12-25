@@ -1,8 +1,63 @@
-# Native snapshot format 1 (legacy)
+# Native snapshot wire contract
 
-This page specifies the original format-1 wire record. The current API writes
-format 6 and still reads valid format-1 through format-5 records; see the
-[format-6 specification](snapshot-format-v6.md) for current saves.
+## Current formats and historical records
+
+The detailed current reference is [formats 8 and 9](snapshot-format-v8.md).
+
+The core writes format 8 for NTSC Diagnostic and NTSC Color and format 9 for
+PAL Color, for every one of the nine [cartridge boards](cartridge-board-design.md).
+Each of the 27 board/profile combinations produces exactly 692 bytes: a
+64-byte header and a 628-byte payload. Integers are little-endian. The magic is
+`TWXSTATE`; header fields at offsets 8, 10, 12, 16, 20, 24, 28 and 32 are
+respectively version (u16), header extent (u16), zero reserved (u32), profile
+wire (u32), board wire (u32), exact image extent (u32), payload extent (u32),
+and SHA-256 of the loaded image (32 bytes). The profile, board, extent and
+digest identify the target, not authenticate the record.
+
+| Version and extent | Payload | Accepted profile wires | Accepted board wires |
+|---|---:|---|---|
+| (1,372) | 308 | 0, 1, 2 | 0–4 |
+| (2,374) | 310 | 0, 1, 2 | 0–4 |
+| (3,386) | 322 | 0, 1, 2 | 0–4 |
+| (4,393) | 329 | 0, 1, 2 | 0–4 |
+| (5,561) | 497 | 0, 1, 2 | 0–4 |
+| (6,562) | 498 | 0, 1 | 0–4 |
+| (7,562) | 498 | 2 | 0–4 |
+| (8,692) | 628 | 0, 1 | 0–8 |
+| (9,692) | 628 | 2 | 0–8 |
+
+Profile wires 0, 1 and 2 are NTSC Diagnostic, NTSC Color and PAL Color.
+Board wires 0–8 are 4K, 2K, F8, F6, F4, F8SC, F6SC, F4SC and E0;
+the [board table](native-api.md#cartridge-boards) gives their exact image
+extents. Formats 1–7 cannot represent the four newer board identities.
+
+Formats 8/9 retain the field layout through offset 561, with the header's
+version and length updated. At offset 371 the byte is selector 0: the active
+bank for 4K, 2K, F8/F6/F4 and SuperChip boards, or E0's first 1 KiB window.
+Offsets 562–689 contain 128 cartridge RAM bytes, zero for every non-RAM board;
+offsets 690–691 hold E0 selectors 1 and 2 and must be zero for other boards.
+All selectors must be below the board's bank count. E0's fourth window remains
+fixed at bank 7. No padding or trailing bytes are accepted.
+
+The decoder first checks caller extent and magic, then version (an unknown
+version at an accepted extent is `TWX_UNSUPPORTED_SNAPSHOT_VERSION`), matching
+version/extent and framing. It validates profile and board wires, rejects new
+board wires on legacy formats, checks the version/profile domain and board
+availability, then compares the loaded identity. Only then does it decode and
+validate all candidate fields before applying the complete state atomically.
+Malformed representation is `TWX_INVALID_SNAPSHOT`; a valid identity for a
+different loaded target is `TWX_SNAPSHOT_MISMATCH`. Refusal preserves live
+state and caller bytes. Public argument and missing-content checks apply before
+the decoder.
+
+The historical field tables below document format 1. Additional fields and
+legacy seeding are documented in [format 2](snapshot-format-v2.md),
+[format 3](snapshot-format-v3.md), [format 4](snapshot-format-v4.md),
+[format 5](snapshot-format-v5.md), [format 6](snapshot-format-v6.md), and
+[format 7](snapshot-format-v7.md). Their historical statements describe those
+formats at introduction, not the current writer.
+
+## Format 1 (historical)
 
 Format 1 is a fixed-width, little-endian encoding of the mutable state of one
 loaded `twentysixhundo` machine. Its extent is exactly **372 bytes**: a 64-byte
@@ -161,14 +216,10 @@ The CPU stage wire values are `RESET=0`, `FETCH=1`, `EXECUTE=2`, and
 ## Validation rules
 
 Validation applies to the complete candidate before any live state changes.
-The current decoder requires exactly one of the version/extent pairs
-`(1,372)`, `(2,374)`, `(3,386)`, `(4,393)`, `(5,561)`, `(6,562)` or `(7,562)`,
-then checks framing, known IDs,
-the loaded identity tuple, canonical booleans, field domains, and source-backed
-cross-field relationships. The version number and the profile byte together
-select the timing domain: version 6 accepts the NTSC profile wires and version 7
-accepts the PAL profile wire, and a disagreement is `TWX_INVALID_SNAPSHOT` before
-any field is read. Any refusal leaves the target machine unchanged.
+The current decoder applies the framing and identity order above before field
+validation. The rules below document the original format-1 domains; later
+format-specific additions and timing domains are described in their linked
+references. Any refusal leaves the target machine unchanged.
 
 ### RIOT timer
 
@@ -251,8 +302,7 @@ does not read or write a file; the caller owns the versioned record buffer and
 any file workflow remains outside the core.
 
 Snapshots describe volatile emulator state. They are not durable cartridge RAM
-or battery-backed storage. The currently supported boards have no cartridge
-RAM, and format 1 does not add cartridge-RAM persistence, authentication,
+or battery-backed storage. Format 1 carries no cartridge RAM and does not add durable persistence, authentication,
 rewind, rollback, or content migration.
 
 The native API's ownership, refusal, and installed-consumer contracts are in

@@ -2,7 +2,7 @@
 # Package the Linux x86_64 SDL3 host release artifact.
 #
 # Usage:
-#   TWX_VERSION=v0.7.0-preview.1 \
+#   TWX_VERSION=v0.13.0-preview.1 \
 #   TWX_HOST_BINARY=build/host/twx_sdl3_host \
 #   TWX_SDL3_LIB=/usr/lib/x86_64-linux-gnu/libSDL3.so.0 \
 #   TWX_LICENSE=LICENSE TWX_NOTICE=NOTICE \
@@ -39,8 +39,8 @@ cp "$TWX_NOTICE" "$stage/NOTICE"
 cat > "$stage/run.sh" <<'RUN'
 #!/bin/sh
 # Launch the emulator: run.sh ROM [BOARD]
-# BOARD defaults to unbanked-4k; use unbanked-2k, f8-8k, f6-16k or f4-32k
-# for other cartridge schemes.
+# BOARD defaults to unbanked-4k; other choices are unbanked-2k, f8-8k,
+# f6-16k, f4-32k, f8sc-8k, f6sc-16k, f4sc-32k and e0-8k.
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 exec "$here/bin/twx_sdl3_host" --rom "$1" --board "${2:-unbanked-4k}"
 RUN
@@ -61,17 +61,25 @@ or directly:
 
   ./bin/twx_sdl3_host --rom /path/to/game.bin --board unbanked-4k
 
-Board values and common cartridge sizes:
+Board values and required cartridge sizes:
 
-  unbanked-2k   2 KiB
   unbanked-4k   4 KiB
+  unbanked-2k   2 KiB
   f8-8k         8 KiB
   f6-16k       16 KiB
   f4-32k       32 KiB
+  f8sc-8k       8 KiB
+  f6sc-16k     16 KiB
+  f4sc-32k     32 KiB
+  e0-8k         8 KiB
 
-The board is explicit; the emulator does not infer a scheme from file size.
-A wrong board is refused or produces wrong behavior, so pick the scheme that
-matches the cartridge.
+The board is explicit; the emulator does not infer a scheme or extent from
+the image. An image with the wrong size for the selected board is refused.
+Equal-sized images load as selected: F8, F8SC and E0 all accept 8 KiB, but a
+different choice can change execution. Pick the scheme matching the cartridge.
+Current saves use 692-byte format 8 on NTSC and format 9 on PAL. Restore
+requires matching profile, board and cartridge identity; a refusal preserves
+the live session. Formats 1-7 cannot represent SuperChip or E0 boards.
 
 ES-DE
 -----
@@ -98,13 +106,11 @@ X11/Wayland, PipeWire) come from the host system.
 
 Evidence and limits
 -------------------
-Built from the tagged source on Ubuntu 24.04 x86_64 with GCC and SDL3 3.2.8.
-The exact product binary passed the project's launch probe under SDL dummy
-drivers (ready line, SIGINT and SIGTERM, clean exit 0). The macOS canonical
-check (253 core and 142 installed consumer and host lanes) passed on the same source. This
-build has not yet been validated on physical Steam Deck hardware; that smoke
-test is the user's. No game content is included. Performance and behavior on
-other hosts are unmeasured.
+Release checks cover the launch probe under SDL dummy drivers and the canonical
+test inventories. See the project's qualification record for observed results
+and their source identities. This archive makes no physical Steam Deck or
+hardware accuracy claim. No game content is included. Performance and behavior
+on other hosts are unmeasured.
 
 License: Apache-2.0 (see LICENSE and NOTICE). No ROMs, BIOS files or other
 third-party game content are distributed with this artifact.

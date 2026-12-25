@@ -33,8 +33,9 @@ bool twx_video_open_geometry(twx_video *v,bool hidden,const twx_video_ops *ops,
     memset(v,0,sizeof *v);
     v->failure="window";
     v->ops=ops?*ops:twx_video_defaults();
-    /* Refuse a zero or oversized crop before creating any surface. The plane
-     * is sized for the largest row (TWX_PRESENTATION_MAX_HEIGHT), so a taller
+    /* Refuse a zero or oversized crop before creating any surface. NTSC uses
+     * 160x192 and PAL uses 160x228; the plane is sized for the largest row
+     * (TWX_PRESENTATION_MAX_HEIGHT), so a taller
      * texture would let a later update read past it. */
     if(!width || !height || width>TWX_HOST_WIDTH || height>TWX_PRESENTATION_MAX_HEIGHT) return false;
     if(!v->ops.create || !v->ops.update || !v->ops.render || !v->ops.present ||

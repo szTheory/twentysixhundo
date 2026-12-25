@@ -1,5 +1,9 @@
 # Native snapshot format 7
 
+**Historical specification.** The descriptions below record the contract when
+this format was current. For the current writer and all accepted version rows,
+see the [current snapshot contract](snapshot-format.md#current-formats-and-historical-records).
+
 Format 7 is the fixed-width, little-endian encoding of one loaded
 `twentysixhundo` machine in the PAL timing domain. New saves are exactly **562 bytes**: a 64-byte header and a 498-byte payload. The record contains no C
 object representation, padding, host pointers, presentation buffers, or

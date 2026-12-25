@@ -370,10 +370,11 @@ static bool resume_route(twx_host *h,twx_app *app,const char *image,const char *
 static bool legacy_snapshot_resume_route(twx_host *h,twx_app *app,
                                          const uint8_t current[TWX_HOST_STATE_SIZE_CURRENT])
 {
-    static const uint8_t versions[]={1u,2u,3u,4u,5u};
+    static const uint8_t versions[]={1u,2u,3u,4u,5u,6u};
     static const size_t extents[]={TWX_HOST_STATE_SIZE_V1,TWX_HOST_STATE_SIZE_V2,
-        TWX_HOST_STATE_SIZE_V3,TWX_HOST_STATE_SIZE_V4,TWX_HOST_STATE_SIZE_V5};
-    static const uint32_t payloads[]={308u,310u,322u,329u,497u};
+        TWX_HOST_STATE_SIZE_V3,TWX_HOST_STATE_SIZE_V4,TWX_HOST_STATE_SIZE_V5,
+        TWX_HOST_STATE_SIZE_V6};
+    static const uint32_t payloads[]={308u,310u,322u,329u,497u,498u};
     uint8_t bytes[TWX_HOST_STATE_SIZE_CURRENT];
     uint8_t after[TWX_HOST_STATE_SIZE_CURRENT];
 
@@ -392,7 +393,7 @@ static bool legacy_snapshot_resume_route(twx_host *h,twx_app *app,
                   "twentysixhundo — State resumed") ||
            !push(SDL_EVENT_KEY_UP,SDL_SCANCODE_F7,false) ||
            !twx_sdl_events(h,app,NULL) || !snapshot(h,after) ||
-           after[8]!=6u || after[9]!=0u) {
+           after[8]!=8u || after[9]!=0u) {
             return false;
         }
     }
@@ -514,7 +515,7 @@ int main(int argc,char **argv)
     }
     REQUIRE(resume_route(&h,&app,argv[1],argv[2],saved_for_resume),"production F7 route and output recovery");
     REQUIRE(legacy_snapshot_resume_route(&h,&app,saved_for_resume),
-        "bounded F7 import of legacy format-1 and format-2 saves");
+        "bounded F7 import of legacy format-1 through format-6 saves");
     for(unsigned i=0;i<65;++i) REQUIRE(push(SDL_EVENT_USER,0,false),"queue flood push");
     unsigned count=0;
     REQUIRE(twx_sdl_events(&h,&app,&count)&&count==64,"event turn bounded at 64");
@@ -544,6 +545,7 @@ int main(int argc,char **argv)
     puts("SDL3_SAVE_ROUTE_PASS: F6 exact snapshot, replacement, status and lifecycle");
     puts("SDL3_RESUME_ROUTE_PASS: F7 refusal, restore, input and output recovery");
     puts("SDL3_LEGACY_SNAPSHOT_RESUME_PASS: format 1 and 2 imports");
+    puts("SDL3_WIRE_RESUME_PASS legacy=1-6 current=8");
     puts("SDL3_EVENTS_PASS: dummy hidden software real events fixed copy bounded drain partial cleanup");
     return 0;
 }

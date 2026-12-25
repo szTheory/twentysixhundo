@@ -173,7 +173,7 @@ twx_status twx_cartridge_get_info(twx_cartridge_id id, twx_cartridge_info *info)
     info->name = board->name;
     info->image_size = board->image_size;
     info->bank_count = (uint32_t)board->bank_count;
-    info->ram_bytes = 0u;
+    info->ram_bytes = (uint32_t)board->ram_bytes;
     return TWX_OK;
 }
 

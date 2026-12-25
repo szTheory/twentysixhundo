@@ -111,7 +111,10 @@ enum {
 
     /* Format 6 appends exactly one byte after the unchanged format-5 prefix:
      * the shared bus latch. There is no reserved or padding byte. */
-    SNAP_OFF_V6_BUS_LATCH = 561
+    SNAP_OFF_V6_BUS_LATCH = 561,
+    SNAP_OFF_V8_CART_RAM = 562,
+    SNAP_OFF_V8_SELECTOR_1 = 690,
+    SNAP_OFF_V8_SELECTOR_2 = 691
 };
 
 static const uint8_t snapshot_magic[8] = {
@@ -139,9 +142,7 @@ _Static_assert(SNAP_OFF_UNSUPPORTED_EXECUTION + 1 == SNAP_OFF_INPUT_UP,
                "scheduler snapshot group must end at input state");
 
 /* Single-sourced version -> wire extents table. The decoder derives its extent
- * gate, version lookup and framing checks from these rows; the current row is
- * built from TWX_SNAPSHOT_FORMAT_VERSION so a future bump cannot alias format
- * 6. Rows are searched in ascending version order and the first match wins. */
+ * gate, version lookup and framing checks from these explicit historical rows. */
 typedef struct snapshot_wire_row {
     uint16_t version;
     uint16_t size;
@@ -152,34 +153,38 @@ typedef struct snapshot_wire_row {
     bool format4_state;
     bool format5_state;
     bool format6_state;
+    bool format8_state;
 } snapshot_wire_row;
 
 static const snapshot_wire_row snapshot_wire_rows[] = {
     {1u, TWX_SNAPSHOT_V1_SIZE, TWX_SNAPSHOT_V1_PAYLOAD_SIZE,
-     TWX_SNAPSHOT_V1_HEADER_SIZE, false, false, false, false, false},
+     TWX_SNAPSHOT_V1_HEADER_SIZE, false, false, false, false, false, false},
     {2u, TWX_SNAPSHOT_V2_SIZE, TWX_SNAPSHOT_V2_PAYLOAD_SIZE,
-     TWX_SNAPSHOT_V2_HEADER_SIZE, true, false, false, false, false},
+     TWX_SNAPSHOT_V2_HEADER_SIZE, true, false, false, false, false, false},
     {3u, TWX_SNAPSHOT_V3_SIZE, TWX_SNAPSHOT_V3_PAYLOAD_SIZE,
-     TWX_SNAPSHOT_V3_HEADER_SIZE, true, true, false, false, false},
+     TWX_SNAPSHOT_V3_HEADER_SIZE, true, true, false, false, false, false},
     {4u, TWX_SNAPSHOT_V4_SIZE, TWX_SNAPSHOT_V4_PAYLOAD_SIZE,
-     TWX_SNAPSHOT_V4_HEADER_SIZE, true, true, true, false, false},
+     TWX_SNAPSHOT_V4_HEADER_SIZE, true, true, true, false, false, false},
     {5u, TWX_SNAPSHOT_V5_SIZE, TWX_SNAPSHOT_V5_PAYLOAD_SIZE,
-     TWX_SNAPSHOT_V5_HEADER_SIZE, true, true, true, true, false},
-    {TWX_SNAPSHOT_FORMAT_VERSION, TWX_SNAPSHOT_V6_SIZE,
+     TWX_SNAPSHOT_V5_HEADER_SIZE, true, true, true, true, false, false},
+    {6u, TWX_SNAPSHOT_V6_SIZE,
      TWX_SNAPSHOT_V6_PAYLOAD_SIZE, TWX_SNAPSHOT_V6_HEADER_SIZE,
-     true, true, true, true, true},
+     true, true, true, true, true, false},
     /* Version 7 is the PAL timing domain. It reuses the format-6 layout
      * unchanged (same extent, header and payload) and sets format6_state so
      * every appended read is gated exactly as for version 6. */
-    {TWX_SNAPSHOT_FORMAT_VERSION_PAL, TWX_SNAPSHOT_V6_SIZE,
+    {7u, TWX_SNAPSHOT_V6_SIZE,
      TWX_SNAPSHOT_V6_PAYLOAD_SIZE, TWX_SNAPSHOT_V6_HEADER_SIZE,
-     true, true, true, true, true}
+     true, true, true, true, true, false},
+    {8u, TWX_SNAPSHOT_V8_SIZE, TWX_SNAPSHOT_V8_PAYLOAD_SIZE,
+     TWX_SNAPSHOT_V8_HEADER_SIZE, true, true, true, true, true, true},
+    {9u, TWX_SNAPSHOT_V8_SIZE, TWX_SNAPSHOT_V8_PAYLOAD_SIZE,
+     TWX_SNAPSHOT_V8_HEADER_SIZE, true, true, true, true, true, true}
 };
 
-_Static_assert(TWX_SNAPSHOT_FORMAT_VERSION == 6u,
-               "the current NTSC wire row must describe snapshot format 6");
-_Static_assert(TWX_SNAPSHOT_FORMAT_VERSION_PAL == 7u,
-               "the PAL wire row must describe snapshot format 7");
+_Static_assert(TWX_SNAPSHOT_FORMAT_VERSION == 8u, "current NTSC format");
+_Static_assert(TWX_SNAPSHOT_FORMAT_VERSION_PAL == 9u, "current PAL format");
+_Static_assert(SNAP_OFF_V8_SELECTOR_2 + 1 == TWX_SNAPSHOT_V8_SIZE, "v8 tail extent");
 
 static const snapshot_wire_row *snapshot_row_for_version(uint16_t version)
 {
@@ -220,13 +225,16 @@ static bool snapshot_version_profile_accepted(uint16_t version,
         uint16_t version;
         uint32_t wire;
     } domains[] = {
+        {6u, TWX_PROFILE_WIRE_NTSC_DIAGNOSTIC},
+        {6u, TWX_PROFILE_WIRE_NTSC_COLOR},
+        {7u, TWX_PROFILE_WIRE_PAL_COLOR},
         {TWX_SNAPSHOT_FORMAT_VERSION, TWX_PROFILE_WIRE_NTSC_DIAGNOSTIC},
         {TWX_SNAPSHOT_FORMAT_VERSION, TWX_PROFILE_WIRE_NTSC_COLOR},
         {TWX_SNAPSHOT_FORMAT_VERSION_PAL, TWX_PROFILE_WIRE_PAL_COLOR}
     };
     size_t i;
 
-    if (version != TWX_SNAPSHOT_FORMAT_VERSION &&
+    if (version != 6u && version != 7u && version != TWX_SNAPSHOT_FORMAT_VERSION &&
         version != TWX_SNAPSHOT_FORMAT_VERSION_PAL) {
         return true;
     }
@@ -313,6 +321,10 @@ static bool board_to_wire(twx_cartridge_id board, uint32_t *wire)
     case TWX_CART_BANKED_F8_8K: *wire = 2u; return true;
     case TWX_CART_BANKED_F6_16K: *wire = 3u; return true;
     case TWX_CART_BANKED_F4_32K: *wire = 4u; return true;
+    case TWX_CART_BANKED_F8SC_8K: *wire = 5u; return true;
+    case TWX_CART_BANKED_F6SC_16K: *wire = 6u; return true;
+    case TWX_CART_BANKED_F4SC_32K: *wire = 7u; return true;
+    case TWX_CART_BANKED_E0_8K: *wire = 8u; return true;
     default: return false;
     }
 }
@@ -325,6 +337,10 @@ static bool board_from_wire(uint32_t wire, twx_cartridge_id *board)
     case 2u: *board = TWX_CART_BANKED_F8_8K; return true;
     case 3u: *board = TWX_CART_BANKED_F6_16K; return true;
     case 4u: *board = TWX_CART_BANKED_F4_32K; return true;
+    case 5u: *board = TWX_CART_BANKED_F8SC_8K; return true;
+    case 6u: *board = TWX_CART_BANKED_F6SC_16K; return true;
+    case 7u: *board = TWX_CART_BANKED_F4SC_32K; return true;
+    case 8u: *board = TWX_CART_BANKED_E0_8K; return true;
     default: return false;
     }
 }
@@ -461,17 +477,17 @@ bool twx_snapshot_encode(const twx_machine *machine,
     memcpy(out + SNAP_OFF_MAGIC, snapshot_magic, sizeof(snapshot_magic));
     /* The version number names the record's timing domain. It is selected from
      * the already-resolved profile wire (a published domain token), never from
-     * a profile-enumerator comparison: NTSC keeps writing version 6 and PAL
-     * writes version 7 at the same extent. */
+     * a profile-enumerator comparison: NTSC writes version 8 and PAL
+     * writes version 9 at the same extent. */
     put_u16(out + SNAP_OFF_VERSION,
             profile_wire == TWX_PROFILE_WIRE_PAL_COLOR
                 ? (uint16_t)TWX_SNAPSHOT_FORMAT_VERSION_PAL
                 : (uint16_t)TWX_SNAPSHOT_FORMAT_VERSION);
-    put_u16(out + SNAP_OFF_HEADER_SIZE, TWX_SNAPSHOT_V6_HEADER_SIZE);
+    put_u16(out + SNAP_OFF_HEADER_SIZE, TWX_SNAPSHOT_V8_HEADER_SIZE);
     put_u32(out + SNAP_OFF_PROFILE, profile_wire);
     put_u32(out + SNAP_OFF_BOARD, board_wire);
     put_u32(out + SNAP_OFF_IMAGE_SIZE, (uint32_t)machine->cartridge_size);
-    put_u32(out + SNAP_OFF_PAYLOAD_SIZE, TWX_SNAPSHOT_V6_PAYLOAD_SIZE);
+    put_u32(out + SNAP_OFF_PAYLOAD_SIZE, TWX_SNAPSHOT_V8_PAYLOAD_SIZE);
     memcpy(out + SNAP_OFF_DIGEST, machine->cartridge_digest, 32u);
 
     memcpy(out + SNAP_OFF_RIOT_RAM, machine->riot_ram,
@@ -575,6 +591,9 @@ bool twx_snapshot_encode(const twx_machine *machine,
      * format-5 prefix. Every 0-255 value is encoder-reachable, so there is no
      * domain rule. */
     out[SNAP_OFF_V6_BUS_LATCH] = machine->bus_latch;
+    memcpy(out + SNAP_OFF_V8_CART_RAM, machine->cart_ram, sizeof(machine->cart_ram));
+    out[SNAP_OFF_V8_SELECTOR_1] = machine->cart_state.selectors[0];
+    out[SNAP_OFF_V8_SELECTOR_2] = machine->cart_state.selectors[1];
 
     return true;
 }
@@ -707,6 +726,7 @@ static bool decode_candidate(const uint8_t *bytes,
                              bool has_format4_state,
                              bool has_format5_state,
                              bool has_format6_state,
+                             bool has_format8_state,
                              twx_snapshot_candidate *candidate)
 {
     if (!canonical_boolean_fields(bytes, has_object_state)) {
@@ -865,13 +885,17 @@ static bool decode_candidate(const uint8_t *bytes,
         bytes[SNAP_OFF_INPUT_CONSOLE_SELECT] == 1u;
     candidate->active_bank = bytes[SNAP_OFF_ACTIVE_BANK];
 
-    /* Format 6 is the only record that carries the shared bus latch. The read
-     * is gated on has_format6_state, which the decoder sets only for the
-     * matched (6,562) row; a legacy record is shorter than 562 bytes, so an
+    /* Formats 6-9 carry the shared bus latch. The read is gated on
+     * has_format6_state; a legacy record can be shorter than 562 bytes, so an
      * ungated read would run past the caller's span (T-53-01). */
     candidate->has_format6_state = has_format6_state;
     if (has_format6_state) {
         candidate->bus_latch = bytes[SNAP_OFF_V6_BUS_LATCH];
+    }
+    if (has_format8_state) {
+        memcpy(candidate->cart_ram, bytes + SNAP_OFF_V8_CART_RAM, sizeof(candidate->cart_ram));
+        candidate->selectors[0] = bytes[SNAP_OFF_V8_SELECTOR_1];
+        candidate->selectors[1] = bytes[SNAP_OFF_V8_SELECTOR_2];
     }
 
     return true;
@@ -1128,10 +1152,18 @@ static bool candidate_state_valid(const twx_machine *machine,
                                   const twx_snapshot_candidate *candidate)
 {
     const size_t window_size =
-        board->image_size < TWX_ROM_SIZE ? board->image_size : TWX_ROM_SIZE;
-    const size_t bank_offset = (size_t)candidate->active_bank * TWX_ROM_SIZE;
+        (size_t)1u << board->bank_shift;
+    const size_t bank_offset = (size_t)candidate->active_bank << board->bank_shift;
     size_t i;
 
+    for (i = 0; i < 2; ++i) {
+        if (board->register_count == 3u ? candidate->selectors[i] >= board->bank_count
+                                        : candidate->selectors[i] != 0u) return false;
+    }
+    if (board->ram_bytes == 0u) {
+        for (i = 0; i < sizeof(candidate->cart_ram); ++i)
+            if (candidate->cart_ram[i] != 0u) return false;
+    }
     if (!timer_state_valid(candidate) ||
         candidate->horizontal_clock >= TWX_COLOR_CLOCKS_PER_LINE ||
         (candidate->tia_collisions & (uint16_t)~0x7fffu) != 0u ||
@@ -1264,8 +1296,10 @@ static void apply_candidate(twx_machine *machine,
     machine->input_snapshot = candidate->input_snapshot;
 
     machine->cart_state.bank = candidate->active_bank;
+    memcpy(machine->cart_ram, candidate->cart_ram, sizeof(machine->cart_ram));
+    memcpy(machine->cart_state.selectors, candidate->selectors, sizeof(candidate->selectors));
     machine->cart_state.bank_offset =
-        (uint16_t)((size_t)candidate->active_bank * TWX_ROM_SIZE);
+        (uint16_t)((size_t)candidate->active_bank << machine->cart_state.bank_shift);
 
     /* Format 6 carries the shared bus latch at byte 561. Formats 1-5 carry no
      * latch, so a legacy restore seeds the deterministic reset value; without
@@ -1320,7 +1354,8 @@ twx_snapshot_result twx_snapshot_decode(twx_machine *machine,
     wire_profile = get_u32(bytes + SNAP_OFF_PROFILE);
     wire_board = get_u32(bytes + SNAP_OFF_BOARD);
     if (!twx_profile_from_wire(wire_profile, &snapshot_profile) ||
-        !board_from_wire(wire_board, &snapshot_board)) {
+        !board_from_wire(wire_board, &snapshot_board) ||
+        (!row->format8_state && wire_board > 4u)) {
         return TWX_SNAPSHOT_RESULT_INVALID;
     }
     /* The record's version and profile wire must name the same timing domain.
@@ -1331,7 +1366,7 @@ twx_snapshot_result twx_snapshot_decode(twx_machine *machine,
         return TWX_SNAPSHOT_RESULT_INVALID;
     }
     board = twx_cartridge_board_find(snapshot_board);
-    if (board == NULL) {
+    if (board == NULL || !board->load_enabled) {
         return TWX_SNAPSHOT_RESULT_INVALID;
     }
     if (!machine->cartridge_loaded ||
@@ -1344,7 +1379,7 @@ twx_snapshot_result twx_snapshot_decode(twx_machine *machine,
     if (board->image_size != machine->cartridge_size ||
         !decode_candidate(bytes, snapshot_profile, row->graphics_latches,
                           row->object_state, row->format4_state,
-                          row->format5_state, row->format6_state,
+                          row->format5_state, row->format6_state, row->format8_state,
                           &candidate)) {
         return TWX_SNAPSHOT_RESULT_INVALID;
     }

@@ -11,8 +11,8 @@
  * before it must publish or discard them. The presentation's own no-sync
  * refusal bounds a non-publishing span per domain: NTSC at 228 * 320 = 72,960
  * color clocks (979 samples at 528000/39375000), PAL at 228 * 352 = 80,256
- * color clocks (1,087 samples at 528000/39015834). The larger PAL bound needs
- * at least 1,152, so the capacity is the hard ceiling that turns an unexpected
+ * color clocks (1,087 samples at 528000/39015834). Both fit within 1,152,
+ * the hard ceiling that turns an unexpected
  * span into a bounded adapter stop rather than a buffer write. */
 #define TWX_LIBRETRO_AUDIO_CAPACITY 1152u
 
@@ -27,8 +27,14 @@
  * count is 801; PAL's floor at 228 * 262 color clocks is 808 samples. The
  * profile is selected at load, so the batch length follows the loaded region.
  * Later stopped calls submit nothing. */
-#define TWX_LIBRETRO_STOP_SILENCE_FRAMES 801u
-#define TWX_LIBRETRO_STOP_SILENCE_FRAMES_PAL 808u
+#define TWX_LIBRETRO_NTSC_RESAMPLE_STEP 528000u
+#define TWX_LIBRETRO_NTSC_RESAMPLE_DENOMINATOR 39375000u
+#define TWX_LIBRETRO_STOP_SILENCE_FRAMES \
+    ((uint64_t)TWX_NTSC_FRAME_RATE_DEN * TWX_LIBRETRO_NTSC_RESAMPLE_STEP / \
+     TWX_LIBRETRO_NTSC_RESAMPLE_DENOMINATOR)
+#define TWX_LIBRETRO_STOP_SILENCE_FRAMES_PAL \
+    ((uint64_t)TWX_NTSC_FRAME_RATE_DEN * TWX_AUDIO_RESAMPLE_STEP_PAL / \
+     TWX_AUDIO_RESAMPLE_DENOMINATOR_PAL)
 
 /* Select the per-profile stop-silence count. The profile is known at load, so
  * the count is chosen before any stop transition; both values are below the
@@ -57,8 +63,8 @@ bool twx_libretro_audio_accumulate(const int16_t *pcm, size_t count);
  * accumulator and submits nothing. */
 void twx_libretro_audio_submit_frame(void);
 
-/* Submit exactly one 801-frame all-zero batch on the stop transition, then
- * never again for this content session. Clears the accumulator. When no batch
+/* Submit exactly one all-zero batch (801 NTSC or 808 PAL frames) on the stop
+ * transition, then never again for this content session. Clears the accumulator. When no batch
  * callback is registered it records the one-shot state and submits nothing. */
 void twx_libretro_audio_submit_stop_silence(void);
 
