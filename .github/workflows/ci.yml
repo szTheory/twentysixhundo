@@ -20,29 +20,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  permission-diagnostic:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'szTheory/twentysixhundo'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 3
-    permissions:
-      contents: write
-      actions: read
-    steps:
-      - name: Inspect repository access without mutations
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          fields='def flag: {type:type, value:(if type == "boolean" then . else null end)};
-            def repo: {expected_name:(.full_name == "szTheory/twentysixhundo"), private:(.private|flag),
-              permissions_type:(.permissions|type), push_present:(.permissions|if type == "object" then has("push") else false end),
-              push:(.permissions.push|flag), pull:(.permissions.pull|flag),
-              merge:(.allow_merge_commit|flag), squash:(.allow_squash_merge|flag), rebase:(.allow_rebase_merge|flag)};'
-          gh api repos/szTheory/twentysixhundo | jq -cs "$fields {kind:\"repository\", count:length, evidence:map(repo)}"
-          gh api --paginate --slurp 'installation/repositories?per_page=100' | jq -c "$fields {kind:\"installation\", pages:length, total:map(.total_count), evidence:[.[].repositories[]|repo]}"
-          gh api --paginate --slurp 'repos/szTheory/twentysixhundo/releases?per_page=100' | jq -c '{kind:"inventory", pages:length, count:([.[][]]|length), drafts:([.[][]|select(.draft == true)]|length), target:([.[][]|select(.tag_name == "v0.13.0-preview.2")]|length)}'
-
   ci-linux:
     name: ci-linux
     runs-on: ubuntu-24.04
