@@ -27,6 +27,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Check read-only release access
+        if: github.event_name == 'push' && github.repository == 'szTheory/twentysixhundo'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: sh scripts/publish-release.sh --assert-read-only-workflow
+
       # A pull request must not shrink the required test inventory. The
       # depth-1 checkout does not contain the base commit, so fetch just that
       # SHA and compare the required lane names as a set. A push to main has no

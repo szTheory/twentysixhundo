@@ -1467,7 +1467,7 @@ if(BUILD_TESTING)
   # module necessarily needs libasan and libubsan, so the sanitized lane
   # excludes this family.
   # Exercise the same preview identifier in the positive and control cases.
-  set(TWX_PACKAGING_VERSION v0.13.0-preview.1)
+  set(TWX_PACKAGING_VERSION v0.13.0-preview.2)
   add_test(NAME libretro_packaging_contract
     COMMAND sh "${PROJECT_SOURCE_DIR}/tests/libretro/packaging_contract.sh"
             --packager "${PROJECT_SOURCE_DIR}/scripts/package-libretro.sh"

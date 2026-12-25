@@ -139,7 +139,33 @@ and requires hidden/software output. Wrong requested automation backends fail
 without desktop/audio fallback. Processes run in the background on the shared
 computer. Queue bytes describe stream input, never device latency.
 
+## Preview.2 paired qualification (2026-12-24)
+
+Reviewed base `fd6e6d2dc8de84562d56dedc1728bf47077246de`, token
+`64e8ac25b35b552a369e1ead` and ordered 362-file manifest SHA-256
+`bd84a0e923d6472b2945273ac393926f7fb57d499a8b8777589c8b42d4717027`
+identify both passing modes. Darwin arm64 dummy-driver runs passed 273 core and
+142 installed lanes per mode, including 39 SDL3 host lanes, with full-host and
+paired identity markers and no skips or sanitizer findings. Regular took
+110.873 s of 180 s; sanitized took 211.911 s of 240 s. The latter exceeded the
+192 s reassessment threshold. Core and installed CTest took 37.73 and 19.73 s
+regular, 74.07 and 56.69 s sanitized. Shared-host contention is plausible but
+unproven. Keep the limits and distinct coverage; use a quieter window next time.
+
+Both modes verified nine-board selection, ten cross-restores, 62 wrong-size
+cases, swapped-ID and changed-state controls, CLI and wire-domain/resume
+receipts, inventory and documentation controls. The independent pinned
+libretro driver passed 126 release and 109 sanitized tests, with 121 inventory
+names per mode; CTest took 71.07 and 111.57 s and the driver 476.677 s. Linux
+x86_64 ran under emulation on arm64, not as native performance evidence. See
+[the core record](qualification.md#preview2-local-qualification-2026-12-24)
+for receipts, reassessment, rights and limits. No preview.2 post-record check or
+publication is asserted.
+
 ## Phase 67 paired qualification (2026-12-24)
+
+This preview.1 observation is historical; its publication attempt failed at a
+workflow access check, and preview.2 is a separate recovery candidate.
 
 The reviewed base `640858e5554ab362c5813780e0ea8d1419d8f849`, run token
 `86dd1f17cfcdf7efceb062e0`, and ordered 362-file manifest SHA-256
@@ -168,7 +194,7 @@ LADDER-03 result, post-record check or release publication is inferred.
 ## Current paired qualification
 
 This retained heading precedes historical observations. The latest pair is
-recorded in [Phase 67 paired qualification](#phase-67-paired-qualification-2026-12-24).
+recorded in [preview.2 paired qualification](#preview2-paired-qualification-2026-12-24).
 
 The current required inventory is 273 required core lanes, 142 installed
 consumer and host lanes (103 installed consumer lanes and 39 SDL3 host lanes)

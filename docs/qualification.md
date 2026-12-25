@@ -31,7 +31,54 @@ automatic reason to increase the bound. Regular remains at 180 s because its
 measured cost does not support a change. Full coverage, stage and per-test
 caps remain intact. See the [current wire contract](snapshot-format-v8.md).
 
+## Preview.2 local qualification (2026-12-24)
+
+Reviewed base `fd6e6d2dc8de84562d56dedc1728bf47077246de`, token
+`64e8ac25b35b552a369e1ead` and ordered 362-file manifest SHA-256
+`bd84a0e923d6472b2945273ac393926f7fb57d499a8b8777589c8b42d4717027`
+identify both passing modes. Manifest bytes matched the reviewed Git blobs and
+working tree. Darwin arm64 with SDL dummy drivers passed 273 core and 142
+installed lanes (103 consumer and 39 SDL3 host) per mode, with full-host,
+paired identity and combined qualification markers, no skips or sanitizer
+findings. The non-UNIX inventory is 267 core and 139 installed lanes.
+
+Regular took 110.873 s of its 180 s bound and ASan+UBSan took 211.911 s of
+240 s, exceeding the 192 s reassessment threshold by 19.911 s and leaving
+28.089 s. Core and installed CTest took 37.73 and 19.73 s regular, 74.07 and
+56.69 s sanitized. The previous sanitized run took 150.621 s, including 53.57
+and 42.84 s CTest; regular rose from 73.3329 s. The shared 18-CPU workstation
+reported load 27.87 during regular. Contention is plausible but unproven.
+Sanitized `sst_manifest_verify` (14.07 s) and `installed_game2048_lifecycle`
+(9.28 s) cover distinct behavior. Retain coverage, limits and reassessment; use
+a quieter window for the next pair. There was no CI queue.
+
+Verified receipts include SuperChip guests and controls, E0, snapshot and
+nine-board parity; `SDL3_BOARD_PASS boards=9 cross_restore=10 wrong_size=62`,
+swapped-ID and changed-state controls, `SDL3_BOARD_CLI_PASS lists=3 new=4`,
+`SDL3_WIRE_DOMAINS_PASS versions=6,7,8,9 directions=2 silent=1`,
+`SDL3_WIRE_RESUME_PASS legacy=1-6 current=8`, inventory and documentation
+controls, `PUBLIC_TREE_PASS` and `PACKAGE_VERSION_PASS`.
+
+The independent pinned libretro driver passed 126 release and 109 sanitized
+tests with 121 inventory names per mode, including nine-board, cross-restore,
+wrong-size, restart, mapper, snapshot, legacy, refusal, preservation and
+workflow controls. Live version was `0.13.0`; the release-only packaging receipt
+staged `v0.13.0-preview.2`. CTest took 71.07 s release and 111.57 s sanitized;
+the driver took 476.677 s. The image ID was
+`sha256:ca69ab0b67f53a18b43c0bdda3b5a49c23bb1a6a46de8c77b060dec21b6b678d`;
+the DASM archive SHA-256 was
+`7d10b78096ba7de0ca6f7a4efe42f5696cae015a1fee0980bb64dc8b29e819a1`.
+Linux x86_64 ran under emulation on arm64, not as native performance evidence.
+Physical-console accuracy and compatibility rates are not established;
+LADDER-03 remains owner-held. [Fixture provenance](../tests/fixtures/PROVENANCE.md)
+describes rights and redistribution limits. No preview.2 post-record or
+publication result is asserted here.
+
 ## Phase 67 local qualification (2026-12-24)
+
+This preview.1 observation is historical. Its publication attempt failed at a
+workflow access check; the existing tag was preserved and preview.2 is the
+separate recovery candidate.
 
 The reviewed source base was `640858e5554ab362c5813780e0ea8d1419d8f849`.
 Run token `86dd1f17cfcdf7efceb062e0` identified the pair; both modes matched
@@ -186,7 +233,7 @@ accuracy.
 ## Current paired run
 
 This retained heading precedes the historical v0.12 table. The latest observed
-pair is recorded in [Phase 67 local qualification](#phase-67-local-qualification-2026-12-24).
+pair is recorded in [preview.2 local qualification](#preview2-local-qualification-2026-12-24).
 
 Command, run in the background with the SDL dummy drivers and no window opened:
 

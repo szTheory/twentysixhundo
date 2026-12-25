@@ -92,6 +92,12 @@ jobs:
         run: |
           if [ "$GITHUB_REF_TYPE" = tag ]; then sh scripts/publish-release.sh --validate-tag "$GITHUB_REF_NAME"; fi
 
+      - name: Probe release token access
+        if: github.event_name == 'push' && github.ref_type == 'tag' && github.repository == 'szTheory/twentysixhundo'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: sh scripts/publish-release.sh --assert-read-only-workflow
+
       - name: Install build dependencies
         run: |
           sudo apt-get update
@@ -323,6 +329,7 @@ jobs:
             echo '::error::unexpected release repository'
             exit 1
           fi
+          sh scripts/publish-release.sh --assert-workflow-access
           note="docs/releases/${GITHUB_REF_NAME}.md"
           if ! git ls-files --error-unmatch -- "$note" >/dev/null 2>&1 || [ ! -s "$note" ]; then
             echo "::error::the release note is missing or empty: $note"

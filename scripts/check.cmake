@@ -440,7 +440,7 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
         "reset preserves" "`$1FE0–$1FE7`" "`$1FE8–$1FEF`" "`$1FF0–$1FF7`"
         "`$1FF8`" "4/5/6" "physical hardware behavior")
     elseif(KIND STREQUAL "release")
-      set(FIELDS "v0.13.0-preview.1" "F8SC" "F6SC" "F4SC" "E0" "692 bytes"
+      set(FIELDS "v0.13.0-preview.2" "F8SC" "F6SC" "F4SC" "E0" "692 bytes"
         "format 8" "format 9" "/docs/snapshot-format-v8.md)" "LADDER-03"
         "physical-console" "compatibility rate" "SECAM" "PAL-M" "0.13.0"
         "colour loss is unmodelled" "`$1FF7`" "4/5/6" "352-line")
@@ -479,7 +479,7 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
   twx_current_section("docs/snapshot-format-v8.md" "## Validation and refusal" "" WIRE_REFUSAL)
   twx_current_section("hosts/sdl3/README.md" "Board identity and image size" "in the [native snapshot format]" SDL_CURRENT)
   twx_current_section("docs/hardware-timing.md" "### SuperChip RAM" "\n## Documented NMOS" HARDWARE_CURRENT)
-  twx_current_section("docs/releases/v0.13.0-preview.1.md" "# twentysixhundo v0.13.0-preview.1" "" RELEASE_CURRENT)
+  twx_current_section("docs/releases/v0.13.0-preview.2.md" "# twentysixhundo v0.13.0-preview.2" "" RELEASE_CURRENT)
   twx_current_section("docs/snapshot-format.md" "## Current formats and historical records" "\n## Format 1" OVERVIEW_CURRENT)
   twx_current_section("docs/native-api.md" "## Machine snapshots" "" NATIVE_CURRENT)
   twx_current_section("hosts/libretro/README.md" "## Savestates" "\n## " LIBRETRO_CURRENT)

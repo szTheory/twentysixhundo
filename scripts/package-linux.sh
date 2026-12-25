@@ -2,7 +2,7 @@
 # Package the Linux x86_64 SDL3 host release artifact.
 #
 # Usage:
-#   TWX_VERSION=v0.13.0-preview.1 \
+#   TWX_VERSION=v0.13.0-preview.2 \
 #   TWX_HOST_BINARY=build/host/twx_sdl3_host \
 #   TWX_SDL3_LIB=/usr/lib/x86_64-linux-gnu/libSDL3.so.0 \
 #   TWX_LICENSE=LICENSE TWX_NOTICE=NOTICE \

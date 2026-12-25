@@ -9,15 +9,36 @@ valid_tag() {
     printf '%s\n' "$1" | LC_ALL=C grep -Eq '^v[0-9]+(\.[0-9]+)+(-[A-Za-z0-9]+([.-][A-Za-z0-9]+)*)?$' || fail 'invalid release tag'
     git check-ref-format "refs/tags/$1" || fail 'invalid release ref'
 }
-assert_release_absent() {
-    valid_tag "$1"
+assert_repository_access() {
     command -v gh >/dev/null 2>&1 || fail 'gh is required'
     command -v jq >/dev/null 2>&1 || fail 'jq is required'
     repository=$(gh api 'repos/szTheory/twentysixhundo') || fail 'repository access query failed'
-    printf '%s\n' "$repository" | jq -se '
+    if printf '%s\n' "$repository" | jq -se '
       length == 1 and (.[0] | type == "object" and
         .full_name == "szTheory/twentysixhundo" and .private == false and
-        (.permissions | type == "object" and .push == true))' >/dev/null || fail 'repository access evidence is malformed or insufficient'
+        (.permissions | type == "object" and .push == true))' >/dev/null; then echo 'repository access: push permission confirmed' >&2; return; fi
+    [ "${1:-operator}" = workflow ] && [ "${GITHUB_ACTIONS:-}" = true ] && [ -n "${GH_TOKEN:-}" ] &&
+      [ "${GITHUB_REPOSITORY:-}" = szTheory/twentysixhundo ] &&
+      [ "${GITHUB_EVENT_NAME:-}" = push ] && [ "${GITHUB_REF_TYPE:-}" = tag ] || fail 'repository access evidence is insufficient'
+    [ "${GITHUB_JOB:-}" = publish ] || fail 'workflow access context is invalid'
+    valid_tag "${GITHUB_REF_NAME:-}"
+    [ "${GITHUB_REF:-}" = "refs/tags/$GITHUB_REF_NAME" ] || fail 'workflow ref is invalid'
+    printf '%s\n' "$repository" | jq -se '
+      length == 1 and (.[0] | type == "object" and .full_name == "szTheory/twentysixhundo" and .private == false and
+        ((has("permissions") | not) or ((.permissions | type) == "object" and (.permissions | has("push") | not))))' >/dev/null || fail 'repository access evidence is malformed or insufficient'
+    installation=$(gh api --paginate --slurp 'installation/repositories?per_page=100') || fail 'installation repository query failed'
+    printf '%s\n' "$installation" | jq -se '
+      length == 1 and (.[0] | type == "array" and length == 1 and
+        (.[0] | type == "object" and .total_count == 1 and (.repositories | type == "array" and length == 1) and
+        (.repositories[0] | .full_name == "szTheory/twentysixhundo" and .private == false and
+          ((has("permissions") | not) or ((.permissions | type) == "object" and ((.permissions | has("push") | not) or .permissions.push == true))))))' >/dev/null || fail 'installation repository evidence is malformed or insufficient'
+    if printf '%s\n' "$installation" | jq -se '.[0][0].repositories[0].permissions.push == true' >/dev/null; then echo 'repository access: installation push permission confirmed' >&2; return; fi
+    printf '%s\n' "$repository" | jq -se '.[0] | (.allow_merge_commit | type == "boolean") and (.allow_squash_merge | type == "boolean") and (.allow_rebase_merge | type == "boolean")' >/dev/null || fail 'workflow write access evidence is insufficient'
+    echo 'repository access: installation identity and merge settings confirmed' >&2
+}
+assert_release_absent() {
+    valid_tag "$1"
+    assert_repository_access "${2:-operator}"
     inventory=$(gh api --paginate --slurp 'repos/szTheory/twentysixhundo/releases?per_page=100') || fail 'release inventory query failed'
     printf '%s\n' "$inventory" | jq -se --arg tag "$1" '
       length == 1 and (.[0] | type == "array" and length > 0 and
@@ -35,7 +56,25 @@ assert_release_absent() {
 [ "$#" -gt 0 ] || usage
 mode=$1; shift
 case "$mode" in
-  --assert-release-absent) [ "$#" -eq 1 ] || usage; assert_release_absent "$1"; exit 0 ;;
+  --assert-release-absent) [ "$#" -eq 1 ] || usage; assert_release_absent "$1" workflow; exit 0 ;;
+  --assert-workflow-access) [ "$#" -eq 0 ] || usage
+    [ "${GITHUB_ACTIONS:-}" = true ] && [ -n "${GH_TOKEN:-}" ] && [ "${GITHUB_REPOSITORY:-}" = szTheory/twentysixhundo ] && [ "${GITHUB_EVENT_NAME:-}" = push ] && [ "${GITHUB_REF_TYPE:-}" = tag ] || fail 'workflow access context is invalid'
+    [ "${GITHUB_JOB:-}" = publish ] || fail 'workflow access context is invalid'
+    valid_tag "${GITHUB_REF_NAME:-}"
+    [ "${GITHUB_REF:-}" = "refs/tags/$GITHUB_REF_NAME" ] || fail 'workflow ref is invalid'
+    assert_repository_access workflow; exit 0 ;;
+  --assert-read-only-workflow) [ "$#" -eq 0 ] || usage
+    [ "${GITHUB_ACTIONS:-}" = true ] && [ -n "${GH_TOKEN:-}" ] && [ "${GITHUB_REPOSITORY:-}" = szTheory/twentysixhundo ] && [ "${GITHUB_EVENT_NAME:-}" = push ] || fail 'workflow access context is invalid'
+    case "${GITHUB_JOB:-}:${GITHUB_REF_TYPE:-}:${GITHUB_REF:-}" in
+      build-host:tag:refs/tags/*) valid_tag "${GITHUB_REF_NAME:-}"; [ "$GITHUB_REF" = "refs/tags/$GITHUB_REF_NAME" ] || fail 'workflow ref is invalid' ;;
+      ci-linux:branch:refs/heads/main) [ "${GITHUB_REF_NAME:-}" = main ] || fail 'workflow ref is invalid' ;;
+      *) fail 'workflow access context is invalid' ;;
+    esac
+    read_repo=$(gh api 'repos/szTheory/twentysixhundo') || fail 'repository access query failed'
+    printf '%s\n' "$read_repo" | jq -se 'length == 1 and (.[0] | .full_name == "szTheory/twentysixhundo" and .private == false and ((has("permissions") | not) or ((.permissions | type) == "object" and ((.permissions | has("push") | not) or .permissions.push == false))) and (has("allow_merge_commit") | not) and (has("allow_squash_merge") | not) and (has("allow_rebase_merge") | not))' >/dev/null || fail 'read-only repository evidence is malformed or grants write access'
+    read_install=$(gh api --paginate --slurp 'installation/repositories?per_page=100') || fail 'installation repository query failed'
+    printf '%s\n' "$read_install" | jq -se 'length == 1 and (.[0] | type == "array" and length == 1 and (.[0] | .total_count == 1 and (.repositories | type == "array" and length == 1) and (.repositories[0] | .full_name == "szTheory/twentysixhundo" and .private == false and ((has("permissions") | not) or ((.permissions | type) == "object" and ((.permissions | has("push") | not) or .permissions.push == false))))))' >/dev/null || fail 'read-only installation evidence is malformed or grants write access'
+    echo 'WORKFLOW_READ_ONLY_PROOF_PASS'; exit 0 ;;
   --validate-tag) [ "$#" -eq 1 ] || usage; valid_tag "$1"; exit 0 ;;
   --assert-main-ci) [ "$#" -eq 1 ] || usage; snapshot=$1 ;;
   --release-snapshot) [ "$#" -eq 2 ] || usage; tag=$1; qualified=$2; valid_tag "$tag" ;;

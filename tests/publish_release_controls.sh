@@ -19,7 +19,7 @@ group = sys.argv.pop()
 root = pathlib.Path(sys.argv.pop())
 git = shutil.which('git')
 url = 'https://github.com/szTheory/twentysixhundo.git'
-tag = 'v0.13.0-preview.1'
+tag = 'v0.13.0-preview.2'
 
 class SnapshotControls(unittest.TestCase):
     def setUp(self):
@@ -137,6 +137,8 @@ class SnapshotControls(unittest.TestCase):
                                  ('{"full_name":"szTheory/twentysixhundo","private":false}', '0')]:
             self.env.update(GH_REPO_RESPONSE=response, GH_REPO_STATUS=status)
             self.refusal('--release-snapshot', tag, self.head)
+        self.env.update(GITHUB_ACTIONS='true', GH_TOKEN='fixture', GITHUB_REPOSITORY='szTheory/twentysixhundo', GITHUB_EVENT_NAME='push', GITHUB_REF_TYPE='tag', GITHUB_JOB='publish', GITHUB_REF_NAME=tag, GITHUB_REF='refs/tags/' + tag)
+        self.refusal('--release-snapshot', tag, self.head)
 
     def test_dirty_wrong_head_and_ambiguous_inputs_refuse(self):
         self.refusal('--release-snapshot', tag, 'HEAD')
@@ -259,7 +261,7 @@ class WorkflowControls(unittest.TestCase):
         self.env.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=str(self.dir / 'config'),
                         GIT_ALLOW_PROTOCOL='file', GIT_TERMINAL_PROMPT='0',
                         PATH=str(self.dir / 'bin') + os.pathsep + os.environ['PATH'],
-                        GITHUB_REF_NAME=tag, GITHUB_SHA='a' * 40, GITHUB_REPOSITORY='szTheory/twentysixhundo', GH_RESPONSE='[[]]', GH_STATUS='0', CREATE_STATUS='0', GH_REPO_STATUS='0',
+                        GITHUB_REF_NAME=tag, GITHUB_REF='refs/tags/' + tag, GITHUB_SHA='a' * 40, GITHUB_REPOSITORY='szTheory/twentysixhundo', GITHUB_ACTIONS='true', GITHUB_EVENT_NAME='push', GITHUB_REF_TYPE='tag', GITHUB_JOB='publish', GH_TOKEN='fixture-token', GH_RESPONSE='[[]]', GH_STATUS='0', CREATE_STATUS='0', GH_REPO_STATUS='0',
                         GH_REPO_RESPONSE='{"full_name":"szTheory/twentysixhundo","private":false,"permissions":{"push":true}}',
                         CREATE_LOG=str(self.dir / 'create.log'))
         subprocess.run([git, 'init', '-q', str(self.dir)], env=self.env, check=True, capture_output=True)
@@ -277,7 +279,8 @@ class WorkflowControls(unittest.TestCase):
         self.env['GH_MAIN_RESPONSE'] = json.dumps(dict(ref='refs/heads/main', object=dict(type='commit', sha=sha)))
         self.env['GH_RUNS_RESPONSE'] = json.dumps([dict(total_count=1, workflow_runs=[run])])
         self.env['GH_JOBS_RESPONSE'] = json.dumps([dict(total_count=1, jobs=[dict(id=1, name='ci-linux', head_sha=sha, run_attempt=1, status='completed', conclusion='success', steps=steps)])])
-        gh.write_text('#!/bin/sh\ncase "$*" in "api repos/szTheory/twentysixhundo") printf "%s\\n" "$GH_REPO_RESPONSE"; exit "$GH_REPO_STATUS" ;; *"/git/ref/heads/main"*) printf "%s\\n" "$GH_MAIN_RESPONSE"; exit "$GH_STATUS" ;; *"/workflows/ci.yml/runs?"*) printf "%s\\n" "$GH_RUNS_RESPONSE"; exit "$GH_STATUS" ;; *"/jobs?per_page=100"*) printf "%s\\n" "$GH_JOBS_RESPONSE"; exit "$GH_STATUS" ;; *"/actions/runs/12345"*) printf "%s\\n" "$GH_RUN_RESPONSE"; exit "$GH_STATUS" ;; esac\ncase "$1" in api) printf "%s\\n" "$GH_RESPONSE"; exit "$GH_STATUS" ;; release) printf "%s\\n" "$@" >> "$CREATE_LOG"; exit "$CREATE_STATUS" ;; *) exit 99 ;; esac\n')
+        self.env['GH_INSTALL_RESPONSE'] = json.dumps([dict(total_count=1, repositories=[dict(full_name='szTheory/twentysixhundo', private=False, permissions=dict(push=True))])])
+        gh.write_text('#!/bin/sh\ncase "$*" in "api repos/szTheory/twentysixhundo") printf "%s\\n" "$GH_REPO_RESPONSE"; exit "$GH_REPO_STATUS" ;; *"installation/repositories?per_page=100"*) printf "%s\\n" "$GH_INSTALL_RESPONSE"; exit "${GH_INSTALL_STATUS:-0}" ;; *"/git/ref/heads/main"*) printf "%s\\n" "$GH_MAIN_RESPONSE"; exit "$GH_STATUS" ;; *"/workflows/ci.yml/runs?"*) printf "%s\\n" "$GH_RUNS_RESPONSE"; exit "$GH_STATUS" ;; *"/jobs?per_page=100"*) printf "%s\\n" "$GH_JOBS_RESPONSE"; exit "$GH_STATUS" ;; *"/actions/runs/12345"*) printf "%s\\n" "$GH_RUN_RESPONSE"; exit "$GH_STATUS" ;; esac\ncase "$1" in api) printf "%s\\n" "$GH_RESPONSE"; exit "$GH_STATUS" ;; release) printf "%s\\n" "$@" >> "$CREATE_LOG"; exit "$CREATE_STATUS" ;; *) exit 99 ;; esac\n')
         gh.chmod(0o755)
         workflow = (root / '.github/workflows/release-linux.yml').read_text()
         self.blocks = []
@@ -326,6 +329,48 @@ class WorkflowControls(unittest.TestCase):
             self.env.update(GH_REPO_RESPONSE=response, GH_REPO_STATUS=status)
             self.assertNotEqual(self.execute().returncode, 0)
         self.assertFalse((self.dir / 'create.log').exists())
+
+    def test_scoped_workflow_access_and_read_only_proof(self):
+        def probe(mode):
+            return subprocess.run(['sh', 'scripts/publish-release.sh', mode], cwd=self.dir, env=self.env, capture_output=True, text=True)
+        repo = dict(full_name='szTheory/twentysixhundo', private=False)
+        self.env['GH_REPO_RESPONSE'] = json.dumps(repo)
+        self.assertEqual(probe('--assert-workflow-access').returncode, 0)
+        install = dict(total_count=1, repositories=[dict(full_name='szTheory/twentysixhundo', private=False)])
+        self.env['GH_INSTALL_RESPONSE'] = json.dumps([install])
+        self.assertNotEqual(probe('--assert-workflow-access').returncode, 0)
+        repo.update(allow_merge_commit=True, allow_squash_merge=False, allow_rebase_merge=False)
+        self.env['GH_REPO_RESPONSE'] = json.dumps(repo)
+        self.assertEqual(probe('--assert-workflow-access').returncode, 0)
+        for bad in (dict(repo, permissions=dict(push=False)), dict(repo, permissions=dict(push='true')), dict(repo, allow_rebase_merge=None)):
+            self.env['GH_REPO_RESPONSE'] = json.dumps(bad)
+            self.assertNotEqual(probe('--assert-workflow-access').returncode, 0)
+        self.env['GH_REPO_RESPONSE'] = json.dumps(repo)
+        for invalid in ('[]', '[{}]', json.dumps([dict(total_count=2, repositories=[])])):
+            self.env['GH_INSTALL_RESPONSE'] = invalid
+            self.assertNotEqual(probe('--assert-workflow-access').returncode, 0)
+        self.env['GH_INSTALL_STATUS'] = '1'
+        self.assertNotEqual(probe('--assert-workflow-access').returncode, 0)
+        self.env['GH_INSTALL_STATUS'] = '0'; self.env['GH_INSTALL_RESPONSE'] = json.dumps([install])
+        self.env['GITHUB_JOB'] = 'other'
+        self.assertNotEqual(probe('--assert-workflow-access').returncode, 0)
+        self.env['GITHUB_JOB'] = 'build-host'
+        self.env['GH_REPO_RESPONSE'] = json.dumps(dict(full_name='szTheory/twentysixhundo', private=False))
+        self.assertEqual(probe('--assert-read-only-workflow').returncode, 0)
+        self.assertNotEqual(probe('--assert-workflow-access').returncode, 0)
+        self.env.update(GITHUB_JOB='ci-linux', GITHUB_REF_TYPE='branch', GITHUB_REF='refs/heads/main', GITHUB_REF_NAME='main')
+        self.assertEqual(probe('--assert-read-only-workflow').returncode, 0)
+        self.env['GITHUB_REF'] = 'refs/heads/other'
+        self.assertNotEqual(probe('--assert-read-only-workflow').returncode, 0)
+        self.env.update(GITHUB_JOB='build-host', GITHUB_REF_TYPE='tag', GITHUB_REF='refs/tags/' + tag, GITHUB_REF_NAME=tag)
+        self.env['GH_INSTALL_STATUS'] = '1'
+        self.assertNotEqual(probe('--assert-read-only-workflow').returncode, 0)
+
+    def test_publish_with_scoped_installation_evidence(self):
+        self.env['GH_REPO_RESPONSE'] = json.dumps(dict(full_name='szTheory/twentysixhundo', private=False, allow_merge_commit=True, allow_squash_merge=False, allow_rebase_merge=False))
+        self.env['GH_INSTALL_RESPONSE'] = json.dumps([dict(total_count=1, repositories=[dict(full_name='szTheory/twentysixhundo', private=False)])])
+        result = self.execute()
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
 
     def test_missing_ambiguous_wrong_and_failed_ci_never_create(self):
         valid = json.loads(self.env['GH_RUNS_RESPONSE'])

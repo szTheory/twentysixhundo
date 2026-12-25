@@ -2,7 +2,7 @@
 # Package the Linux x86_64 libretro core release artifact.
 #
 # Usage:
-#   TWX_VERSION=v0.13.0-preview.1 \
+#   TWX_VERSION=v0.13.0-preview.2 \
 #   TWX_SOURCE_COMMIT=<40 lowercase hex> \
 #   SOURCE_DATE_EPOCH=<commit timestamp, integer> \
 #   TWX_CORE=build/hosts/libretro/twx_libretro.so \
