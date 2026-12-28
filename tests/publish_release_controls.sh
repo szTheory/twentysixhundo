@@ -19,7 +19,7 @@ group = sys.argv.pop()
 root = pathlib.Path(sys.argv.pop())
 git = shutil.which('git')
 url = 'https://github.com/szTheory/twentysixhundo.git'
-tag = 'v0.13.0-preview.2'
+tag = 'v0.13.0-preview.3'
 
 class SnapshotControls(unittest.TestCase):
     def setUp(self):
@@ -51,7 +51,7 @@ class SnapshotControls(unittest.TestCase):
         self.tree = self.run_git('rev-parse', 'HEAD^{tree}').stdout.strip()
         self.run_git('remote', 'add', 'public', url)
         self.run_git('push', 'public', 'HEAD:refs/heads/main')
-        (self.bin / 'gh').write_text('#!/bin/sh\nif [ "$*" = "api repos/szTheory/twentysixhundo" ]; then printf "%s\\n" "$GH_REPO_RESPONSE"; exit "$GH_REPO_STATUS"; fi\nprintf "%s\\n" "$GH_RESPONSE"\nexit "$GH_STATUS"\n')
+        (self.bin / 'gh').write_text('#!/bin/sh\nif [ "$*" = "api repos/szTheory/twentysixhundo" ]; then printf "%s\\n" "$GH_REPO_RESPONSE"; exit "$GH_REPO_STATUS"; fi\ncase "$*" in *installation/repositories*) printf "%s\\n" "${GH_INSTALL_RESPONSE:-}"; exit 0 ;; esac\nprintf "%s\\n" "$GH_RESPONSE"\nexit "$GH_STATUS"\n')
         (self.bin / 'git').write_text('#!/bin/sh\nif [ "$1" = push ]; then printf "%s\\n" "$*" >> "$PUSH_LOG"; if [ "${RACE_TAG:-0}" = 1 ]; then ' + git + ' --git-dir "$RACE_REMOTE" update-ref "$RACE_REF" "$RACE_TARGET" || exit 1; fi; fi\nif [ "$1" = ls-remote ] && [ "${FAIL_LS_REMOTE:-0}" = 1 ]; then exit 42; fi\nif [ "$1" = status ] && [ "${FAIL_STATUS:-0}" = 1 ]; then exit 42; fi\nexec ' + git + ' "$@"\n')
         (self.bin / 'gh').chmod(0o755); (self.bin / 'git').chmod(0o755)
 
@@ -138,6 +138,12 @@ class SnapshotControls(unittest.TestCase):
             self.env.update(GH_REPO_RESPONSE=response, GH_REPO_STATUS=status)
             self.refusal('--release-snapshot', tag, self.head)
         self.env.update(GITHUB_ACTIONS='true', GH_TOKEN='fixture', GITHUB_REPOSITORY='szTheory/twentysixhundo', GITHUB_EVENT_NAME='push', GITHUB_REF_TYPE='tag', GITHUB_JOB='publish', GITHUB_REF_NAME=tag, GITHUB_REF='refs/tags/' + tag)
+        self.refusal('--release-snapshot', tag, self.head)
+        # Operator mode never takes the workflow fallback, even with evidence that would satisfy it.
+        repo = dict(full_name='szTheory/twentysixhundo', private=False, permissions=dict(push=False),
+                    allow_merge_commit=True, allow_squash_merge=True, allow_rebase_merge=True)
+        install = dict(total_count=1, repositories=[dict(full_name='szTheory/twentysixhundo', private=False, permissions=dict(push=False))])
+        self.env.update(GH_REPO_RESPONSE=json.dumps(repo), GH_REPO_STATUS='0', GH_INSTALL_RESPONSE=json.dumps([install]))
         self.refusal('--release-snapshot', tag, self.head)
 
     def test_dirty_wrong_head_and_ambiguous_inputs_refuse(self):
@@ -342,12 +348,24 @@ class WorkflowControls(unittest.TestCase):
         repo.update(allow_merge_commit=True, allow_squash_merge=False, allow_rebase_merge=False)
         self.env['GH_REPO_RESPONSE'] = json.dumps(repo)
         self.assertEqual(probe('--assert-workflow-access').returncode, 0)
-        for bad in (dict(repo, permissions=dict(push=False)), dict(repo, permissions=dict(push='true')), dict(repo, allow_rebase_merge=None)):
+        bare = dict(full_name='szTheory/twentysixhundo', private=False)
+        for bad in (dict(bare, permissions=dict(push=False)), dict(repo, permissions=dict(push='true')), dict(repo, permissions=dict(push=None)), dict(repo, permissions=None), dict(repo, allow_rebase_merge=None)):
             self.env['GH_REPO_RESPONSE'] = json.dumps(bad)
             self.assertNotEqual(probe('--assert-workflow-access').returncode, 0)
+        for key in ('allow_merge_commit', 'allow_squash_merge'):
+            self.env['GH_REPO_RESPONSE'] = json.dumps(dict(repo, **{key: None}))
+            self.assertNotEqual(probe('--assert-workflow-access').returncode, 0)
+        # A false repository push still needs merge settings when the installation reports true.
+        self.env['GH_INSTALL_RESPONSE'] = json.dumps([dict(total_count=1, repositories=[dict(install['repositories'][0], permissions=dict(push=True))])])
+        self.env['GH_REPO_RESPONSE'] = json.dumps(dict(bare, permissions=dict(push=False)))
+        self.assertNotEqual(probe('--assert-workflow-access').returncode, 0)
+        self.env['GH_INSTALL_RESPONSE'] = json.dumps([install])
         self.env['GH_REPO_RESPONSE'] = json.dumps(repo)
         for invalid in ('[]', '[{}]', json.dumps([dict(total_count=2, repositories=[])])):
             self.env['GH_INSTALL_RESPONSE'] = invalid
+            self.assertNotEqual(probe('--assert-workflow-access').returncode, 0)
+        for push in ('true', None):
+            self.env['GH_INSTALL_RESPONSE'] = json.dumps([dict(total_count=1, repositories=[dict(install['repositories'][0], permissions=dict(push=push))])])
             self.assertNotEqual(probe('--assert-workflow-access').returncode, 0)
         self.env['GH_INSTALL_STATUS'] = '1'
         self.assertNotEqual(probe('--assert-workflow-access').returncode, 0)
@@ -371,6 +389,20 @@ class WorkflowControls(unittest.TestCase):
         self.env['GH_INSTALL_RESPONSE'] = json.dumps([dict(total_count=1, repositories=[dict(full_name='szTheory/twentysixhundo', private=False)])])
         result = self.execute()
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+
+    def test_observed_scoped_token_response(self):
+        # Shape observed for the publish token: explicit false push and pull on both endpoints.
+        denied = dict(admin=False, maintain=False, push=False, triage=False, pull=False)
+        repo = dict(full_name='szTheory/twentysixhundo', private=False, permissions=denied)
+        merge = dict(allow_merge_commit=True, allow_squash_merge=True, allow_rebase_merge=True)
+        self.env['GH_INSTALL_RESPONSE'] = json.dumps([dict(total_count=1, repositories=[repo])])
+        self.env['GH_REPO_RESPONSE'] = json.dumps(repo)
+        self.assertNotEqual(self.execute().returncode, 0)
+        self.assertFalse((self.dir / 'create.log').exists())
+        self.env['GH_REPO_RESPONSE'] = json.dumps(dict(repo, **merge))
+        result = self.execute()
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertEqual((self.dir / 'create.log').read_text().splitlines().count('create'), 1)
 
     def test_missing_ambiguous_wrong_and_failed_ci_never_create(self):
         valid = json.loads(self.env['GH_RUNS_RESPONSE'])

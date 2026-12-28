@@ -31,6 +31,53 @@ automatic reason to increase the bound. Regular remains at 180 s because its
 measured cost does not support a change. Full coverage, stage and per-test
 caps remain intact. See the [current wire contract](snapshot-format-v8.md).
 
+## Preview.3 local qualification (2026-12-28)
+
+Reviewed base `c7f5803b9cd97520b14cb02f3cbca0a20bc30610`, token
+`4ddc8e68bc3a1fa082fe5c7a` and ordered 362-file manifest SHA-256
+`020b7acdab9b85bf84a46291a82768e459105fd3dfa59e87d27353e0be950d37`
+identify both passing modes. Manifest bytes matched the reviewed Git blobs and
+working tree. Darwin arm64 with SDL dummy drivers passed 273 core and 142
+installed lanes (103 consumer and 39 SDL3 host) per mode, with full-host,
+paired identity and combined qualification markers, no skips or sanitizer
+findings.
+
+The first attempt on the same base stopped when the regular mode exceeded its
+180 s bound, after all 273 core lanes had passed (70.04 s of core CTest). Other
+work on the shared 18-CPU host had raised its load average above 50. The bounds
+were not changed; the retry began after the load had stayed below 16.
+
+In the passing run regular took 83.875 s of 180 s and ASan+UBSan took 195.150 s
+of 240 s, exceeding the 192 s reassessment threshold by 3.150 s. Core and
+installed CTest took 21.26 and 15.69 s regular, 70.56 and 49.06 s sanitized.
+The preview.2 pair took 211.911 s sanitized and the Phase 67 pair 150.621 s on
+the same source selection, so host load dominates the spread; no single cause
+is isolated. Sanitized `sst_manifest_verify` (11.33 s) and
+`installed_game2048_lifecycle` (5.63 s) cover distinct behavior. Coverage,
+bounds and the reassessment threshold are retained.
+
+The pinned libretro driver passed 126 release and 109 sanitized tests with 121
+inventory names per mode. CTest took 64.10 s release and 158.42 s sanitized.
+Live version was `0.13.0`; the release-only packaging receipt staged
+`v0.13.0-preview.3`. The image and DASM digests match the preview.2 record
+below. Linux x86_64 ran under emulation on arm64, not as native performance
+evidence. Physical-console accuracy and compatibility rates are not
+established; LADDER-03 remains owner-held. No post-record or publication result
+is asserted here.
+
+### Publish-token access and draft releases
+
+The preview.2 publish job stopped because its token reported `push: false`
+despite `contents: write`. The guard now accepts that explicit value only in the
+tag publish job and only when the repository response carries the merge
+settings that a read-only token does not receive. Operator access still requires
+`push: true`.
+
+Whether that workflow token can list draft releases is unproven. The operator
+check before tagging does list drafts. A draft created after tagging could be
+missed, so before re-running any publish job an operator runs
+`sh scripts/publish-release.sh --assert-release-absent TAG`.
+
 ## Preview.2 local qualification (2026-12-24)
 
 Reviewed base `fd6e6d2dc8de84562d56dedc1728bf47077246de`, token
@@ -233,7 +280,7 @@ accuracy.
 ## Current paired run
 
 This retained heading precedes the historical v0.12 table. The latest observed
-pair is recorded in [preview.2 local qualification](#preview2-local-qualification-2026-12-24).
+pair is recorded in [preview.3 local qualification](#preview3-local-qualification-2026-12-28).
 
 Command, run in the background with the SDL dummy drivers and no window opened:
 

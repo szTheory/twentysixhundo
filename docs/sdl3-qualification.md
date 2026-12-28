@@ -139,6 +139,21 @@ and requires hidden/software output. Wrong requested automation backends fail
 without desktop/audio fallback. Processes run in the background on the shared
 computer. Queue bytes describe stream input, never device latency.
 
+## Preview.3 paired qualification (2026-12-28)
+
+Reviewed base `c7f5803b9cd97520b14cb02f3cbca0a20bc30610`, token
+`4ddc8e68bc3a1fa082fe5c7a` and ordered 362-file manifest SHA-256
+`020b7acdab9b85bf84a46291a82768e459105fd3dfa59e87d27353e0be950d37`
+identify both passing modes. Darwin arm64 dummy-driver runs passed 273 core and
+142 installed lanes per mode, including 39 SDL3 host lanes, with full-host and
+paired identity markers and no skips or sanitizer findings. Regular took
+83.875 s of 180 s; sanitized took 195.150 s of 240 s, above the 192 s
+reassessment threshold. A first attempt timed out in regular mode under heavy
+unrelated host load. See
+[the core record](qualification.md#preview3-local-qualification-2026-12-28)
+for the reassessment and limits. No post-record check or publication is
+asserted.
+
 ## Preview.2 paired qualification (2026-12-24)
 
 Reviewed base `fd6e6d2dc8de84562d56dedc1728bf47077246de`, token
@@ -194,7 +209,7 @@ LADDER-03 result, post-record check or release publication is inferred.
 ## Current paired qualification
 
 This retained heading precedes historical observations. The latest pair is
-recorded in [preview.2 paired qualification](#preview2-paired-qualification-2026-12-24).
+recorded in [preview.3 paired qualification](#preview3-paired-qualification-2026-12-28).
 
 The current required inventory is 273 required core lanes, 142 installed
 consumer and host lanes (103 installed consumer lanes and 39 SDL3 host lanes)

@@ -25,14 +25,17 @@ assert_repository_access() {
     [ "${GITHUB_REF:-}" = "refs/tags/$GITHUB_REF_NAME" ] || fail 'workflow ref is invalid'
     printf '%s\n' "$repository" | jq -se '
       length == 1 and (.[0] | type == "object" and .full_name == "szTheory/twentysixhundo" and .private == false and
-        ((has("permissions") | not) or ((.permissions | type) == "object" and (.permissions | has("push") | not))))' >/dev/null || fail 'repository access evidence is malformed or insufficient'
+        ((has("permissions") | not) or ((.permissions | type) == "object" and ((.permissions | has("push") | not) or (.permissions.push | type) == "boolean"))))' >/dev/null || fail 'repository access evidence is malformed or insufficient'
     installation=$(gh api --paginate --slurp 'installation/repositories?per_page=100') || fail 'installation repository query failed'
     printf '%s\n' "$installation" | jq -se '
       length == 1 and (.[0] | type == "array" and length == 1 and
         (.[0] | type == "object" and .total_count == 1 and (.repositories | type == "array" and length == 1) and
         (.repositories[0] | .full_name == "szTheory/twentysixhundo" and .private == false and
-          ((has("permissions") | not) or ((.permissions | type) == "object" and ((.permissions | has("push") | not) or .permissions.push == true))))))' >/dev/null || fail 'installation repository evidence is malformed or insufficient'
-    if printf '%s\n' "$installation" | jq -se '.[0][0].repositories[0].permissions.push == true' >/dev/null; then echo 'repository access: installation push permission confirmed' >&2; return; fi
+          ((has("permissions") | not) or ((.permissions | type) == "object" and ((.permissions | has("push") | not) or (.permissions.push | type) == "boolean"))))))' >/dev/null || fail 'installation repository evidence is malformed or insufficient'
+    # The Actions token can report push false despite Contents write. An explicit false is
+    # never enough by itself: it needs the merge settings below, which a read token does not see.
+    if printf '%s\n' "$repository" | jq -se '.[0].permissions.push != false' >/dev/null &&
+      printf '%s\n' "$installation" | jq -se '.[0][0].repositories[0].permissions.push == true' >/dev/null; then echo 'repository access: installation push permission confirmed' >&2; return; fi
     printf '%s\n' "$repository" | jq -se '.[0] | (.allow_merge_commit | type == "boolean") and (.allow_squash_merge | type == "boolean") and (.allow_rebase_merge | type == "boolean")' >/dev/null || fail 'workflow write access evidence is insufficient'
     echo 'repository access: installation identity and merge settings confirmed' >&2
 }
