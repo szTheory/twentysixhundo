@@ -16,6 +16,7 @@
 
 #include "instance.h"
 #include "audio.h"
+#include "video.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -51,12 +52,12 @@ static unsigned stop_silence_frames = TWX_LIBRETRO_STOP_SILENCE_FRAMES;
 #define TWX_LIBRETRO_NTSC_NO_SYNC_CEILING 979u
 #define TWX_LIBRETRO_PAL_NO_SYNC_CEILING 1087u
 
-/* The presentation's own no-sync refusal bounds a non-publishing span per
- * domain. NTSC fires at 228 * 320 = 72,960 color clocks; at 528,000 units per
+/* The presentation's running no-sync refusal bounds a span without a frame
+ * boundary per domain. NTSC fires past 228 * 320 = 72,960 color clocks; at 528,000 units per
  * color clock and 39,375,000 units per output sample that is ceil() = 979.
- * PAL fires at 228 * 352 = 80,256 color clocks; at the public PAL pair
- * 528000/39015834 that is ceil() = 1,087. Both are strictly below the raised
- * capacity, so the worst bounded no-publish span always fits. */
+ * PAL fires past 228 * 352 = 80,256 color clocks; at the public PAL pair
+ * 528000/39015834 that is ceil() = 1,087. Both are strictly below the
+ * capacity. */
 _Static_assert(TWX_LIBRETRO_CEIL_DIV(TWX_NTSC_NO_SYNC_BOUND_CLOCKS,
                                      TWX_LIBRETRO_NTSC_RESAMPLE_STEP,
                                      TWX_LIBRETRO_NTSC_RESAMPLE_DENOMINATOR) ==
@@ -70,6 +71,22 @@ _Static_assert(TWX_LIBRETRO_CEIL_DIV(TWX_PAL_NO_SYNC_BOUND_CLOCKS, TWX_AUDIO_RES
                    TWX_LIBRETRO_PAL_NO_SYNC_CEILING <
                        TWX_LIBRETRO_AUDIO_CAPACITY,
                "the PAL no-sync bound (1087) must fit the audio accumulator");
+
+/* The startup bound is longer than one call, so there the chunk cap is what
+ * ends a call that publishes nothing, and the cap's span must fit too. */
+#define TWX_LIBRETRO_CALL_CLOCKS (TWX_LIBRETRO_MAX_CHUNKS * TWX_LIBRETRO_CHUNK)
+_Static_assert(TWX_LIBRETRO_CEIL_DIV(TWX_LIBRETRO_CALL_CLOCKS,
+                                     TWX_LIBRETRO_NTSC_RESAMPLE_STEP,
+                                     TWX_LIBRETRO_NTSC_RESAMPLE_DENOMINATOR) ==
+                       1080u &&
+                   1080u < TWX_LIBRETRO_AUDIO_CAPACITY,
+               "the NTSC per-call chunk cap (1080) must fit the audio accumulator");
+_Static_assert(TWX_LIBRETRO_CEIL_DIV(TWX_LIBRETRO_CALL_CLOCKS,
+                                     TWX_AUDIO_RESAMPLE_STEP_PAL,
+                                     TWX_AUDIO_RESAMPLE_DENOMINATOR_PAL) ==
+                       1090u &&
+                   1090u < TWX_LIBRETRO_AUDIO_CAPACITY,
+               "the PAL per-call chunk cap (1090) must fit the audio accumulator");
 
 /* The stop silence is memset into the interleaved scratch, which holds
  * TWX_LIBRETRO_AUDIO_CAPACITY stereo frames. Pin the bound so a future change

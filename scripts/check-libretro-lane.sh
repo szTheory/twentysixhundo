@@ -188,6 +188,8 @@ release)
         twx_libretro_audio_lifecycle \
         twx_libretro_savestate \
         twx_libretro_runahead \
+        twx_libretro_restore_continuity \
+        twx_libretro_board_state \
         twx_libretro_input_contract \
         twx_libretro_input_reset \
         twx_libretro_latency \
@@ -228,6 +230,8 @@ sanitized)
         twx_libretro_audio_lifecycle \
         twx_libretro_savestate \
         twx_libretro_runahead \
+        twx_libretro_restore_continuity \
+        twx_libretro_board_state \
         twx_libretro_input_contract \
         twx_libretro_input_reset \
         twx_libretro_latency \

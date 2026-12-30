@@ -237,8 +237,14 @@ check_positive() {
     done
     require_text "$publish" 'release asset set is unexpected' \
         'publish job does not require the exact asset set'
-    require_text "$publish" 'sh scripts/publish-release.sh --assert-main-ci "$GITHUB_SHA"' \
-        'publish job lacks exact-main CI verification'
+    # The exact-main CI check must be a whole uncommented line immediately before
+    # the absence check: commented out, suffixed with "|| true" or moved after
+    # the create it no longer gates publication.
+    printf '%s\n' "$publish" | awk '
+        /^[[:space:]]*sh scripts\/publish-release\.sh --assert-main-ci "\$GITHUB_SHA"[[:space:]]*$/ { ci=NR }
+        /^[[:space:]]*sh scripts\/publish-release\.sh --assert-release-absent / { absent=NR }
+        END { exit !(ci && absent == ci + 1) }
+    ' || fail 'publish job lacks exact-main CI verification'
     require_text "$publish" 'length($1) == 64' \
         'publish job lacks checksum row validation'
     require_text "$publish" '$0 == $1 "  " name' \

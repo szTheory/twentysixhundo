@@ -137,6 +137,25 @@ static bool feed(twx_presentation *p, unsigned begin, unsigned end, unsigned bas
     return true;
 }
 
+/* Feeds samples without VSYNC until the presentation has counted `limit`
+ * clocks, then one more, which must be refused. `clock` is the next wire clock,
+ * so that HBLANK stays in phase with the line position. */
+static bool accepts_exactly(twx_presentation *p, unsigned clock, uint64_t limit)
+{
+    for (;;) {
+        const bool last = p->clocks_since_sync >= limit;
+        twx_av_sample s = {
+            7,
+            (uint8_t)(clock % CLOCKS_PER_LINE < HBLANK_CLOCKS ? TWX_VIDEO_HBLANK : 0u),
+            0, 0
+        };
+        const bool accepted = twx_presentation_consume(p, &s, 1);
+        if (last) return !accepted;
+        if (!accepted) return false;
+        ++clock;
+    }
+}
+
 static uint64_t fnv1a64(const void *data, size_t size)
 {
     const uint8_t *bytes = (const uint8_t *)data;
@@ -353,15 +372,16 @@ int main(int argc, char **argv)
         }
     }
 
-    /* The PAL no-sync bound accepts exactly 80,256 clocks and refuses 80,257. */
+    /* The PAL startup bound accepts exactly 144,096 clocks (632 lines) and
+     * refuses 144,097. */
     {
         twx_presentation p;
         twx_av_sample samples[PAL_CHUNK];
         twx_av_sample one = {7, TWX_VIDEO_HBLANK, 0, 0};
         memset(&p, 0, sizeof p);
         twx_presentation_select_region(&p, TWX_PRESENTATION_PAL);
-        for (unsigned c = 0; c < 80256u; c += PAL_CHUNK) {
-            unsigned n = 80256u - c;
+        for (unsigned c = 0; c < 144096u; c += PAL_CHUNK) {
+            unsigned n = 144096u - c;
             if (n > PAL_CHUNK) n = PAL_CHUNK;
             for (unsigned i = 0; i < n; ++i)
                 samples[i] = (twx_av_sample){
@@ -371,11 +391,31 @@ int main(int argc, char **argv)
                     0, 0
                 };
             REQUIRE(twx_presentation_consume(&p, samples, n),
-                    "exact PAL no-sync bound was refused");
+                    "exact PAL startup bound was refused");
         }
-        REQUIRE(p.clocks_since_sync == 80256u, "PAL bound did not count 80,256 clocks");
+        REQUIRE(p.clocks_since_sync == 144096u, "PAL bound did not count 144,096 clocks");
         REQUIRE(!twx_presentation_consume(&p, &one, 1),
-                "one clock past the PAL no-sync bound was accepted");
+                "one clock past the PAL startup bound was accepted");
+    }
+
+    /* After a boundary the PAL bound is 352 lines, counted from the start of
+     * the boundary's line, and a restore mark brings the startup bound back. */
+    {
+        twx_presentation p;
+        const unsigned anchored = PAL_ANCHOR_LINE * CLOCKS_PER_LINE + 13u;
+        memset(&p, 0, sizeof p);
+        twx_presentation_select_region(&p, TWX_PRESENTATION_PAL);
+        REQUIRE(feed(&p, 100u, anchored, 0u, signal_312, PAL_CHUNK) && p.boundaries == 1u,
+                "PAL anchor was not reached");
+        REQUIRE(accepts_exactly(&p, anchored, 80256u),
+                "PAL running bound is not exactly 352 lines");
+        memset(&p, 0, sizeof p);
+        twx_presentation_select_region(&p, TWX_PRESENTATION_PAL);
+        REQUIRE(feed(&p, 100u, anchored, 0u, signal_312, PAL_CHUNK) && p.boundaries == 1u,
+                "PAL anchor was not reached before the restore mark");
+        twx_presentation_mark_restored(&p);
+        REQUIRE(accepts_exactly(&p, anchored, 144096u),
+                "PAL restore mark did not bring back the startup bound");
     }
 
     /* The published native-index plane of the 160x228 card, tied to the pinned

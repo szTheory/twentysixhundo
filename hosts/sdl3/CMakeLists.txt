@@ -305,6 +305,28 @@ if(BUILD_TESTING AND UNIX)
   add_test(NAME installed_sdl3_state_files COMMAND twx_sdl3_state_files)
   set_tests_properties(installed_sdl3_state_files PROPERTIES TIMEOUT 15
     PASS_REGULAR_EXPRESSION "SDL3_STATE_FILE_REPLACEMENT_PASS:")
+
+  # Changed SuperChip RAM and E0 selectors through F6 save and F7 resume.
+  add_executable(twx_sdl3_board_state ../../tests/host/board_state.c host.c rom.c state_file.c presentation.c)
+  set_target_properties(twx_sdl3_board_state PROPERTIES
+    C_STANDARD 17 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
+  target_include_directories(twx_sdl3_board_state PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../fixtures"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/fixtures")
+  target_link_libraries(twx_sdl3_board_state PRIVATE twentysixhundo::core SDL3::SDL3)
+  if(TWX_ENABLE_SANITIZERS)
+    target_compile_options(twx_sdl3_board_state PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(twx_sdl3_board_state PRIVATE -fsanitize=address,undefined)
+  endif()
+  add_test(NAME installed_sdl3_board_state COMMAND twx_sdl3_board_state)
+  set_tests_properties(installed_sdl3_board_state PROPERTIES TIMEOUT 30
+    PASS_REGULAR_EXPRESSION "SDL3_BOARD_STATE_PASS:"
+    FAIL_REGULAR_EXPRESSION "SDL3_BOARD_STATE_MISMATCH")
+  add_test(NAME installed_sdl3_board_state_skipped_restore
+    COMMAND twx_sdl3_board_state --control skip-restore)
+  set_tests_properties(installed_sdl3_board_state_skipped_restore PROPERTIES TIMEOUT 30
+    PASS_REGULAR_EXPRESSION "SDL3_BOARD_STATE_SKIPPED_RESTORE_PASS:"
+    FAIL_REGULAR_EXPRESSION "SDL3_BOARD_STATE_MISMATCH")
 endif()
 if(BUILD_TESTING AND DEFINED TWX_GAME2048_IMAGE AND DEFINED TWX_GAME2048_NO_MOVES_IMAGE)
   add_test(NAME installed_sdl3_events COMMAND "${CMAKE_COMMAND}"

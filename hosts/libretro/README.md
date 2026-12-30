@@ -122,20 +122,52 @@ Audio samples are accumulated across the call and submitted as described in the
 audio section below.
 
 The adapter and the presentation path contain no sleep, host-clock read or
-self-pacing call; the frontend owns timing. A guest that never asserts VSYNC is
-stopped by the presentation's own region-selected no-sync refusal: an NTSC load
-refuses at 72,960 color clocks (`TWX_NTSC_NO_SYNC_BOUND_CLOCKS`) on the 321st
-chunk, well before the 353-chunk cap, while a PAL load refuses at 80,256 color
-clocks (`TWX_PAL_NO_SYNC_BOUND_CLOCKS`) on the 353rd chunk, the outer cap
-itself (`hosts/libretro/video.h`, `hosts/sdl3/presentation.h`). The stop emits exactly one bounded, path-free diagnostic carrying the
-numeric `native_boundaries=` and `published_frames=` counters, and later
-`retro_run` calls return immediately while still polling input once. The
-`native_boundaries - published_frames <= 1` invariant is enforced after every
-chunk, including for a guest that qualifies VSYNC falls without ever completing
-a frame. Both counters are reset-relative: `native_boundaries` is cleared on
-every reset, and `published_frames=` reports complete frames published since
-the same reset (the presentation's preserved lifetime generation minus the
-baseline captured at reset), so a content reload cannot weaken the bound.
+self-pacing call; the frontend owns timing. The presentation refuses a stream
+that runs too long without a frame boundary, with a region-selected limit
+(`hosts/sdl3/presentation.h`):
+
+| Region | After the first boundary | Before it, and after a restore |
+| --- | --- | --- |
+| NTSC | 72,960 color clocks, 320 lines | 136,800 color clocks, 600 lines |
+| PAL | 80,256 color clocks, 352 lines | 144,096 color clocks, 632 lines |
+
+Some software waits on a timer before its first VSYNC, so the startup limit is
+longer. One `retro_run` consumes at most 353 chunks of 228 color clocks
+(`hosts/libretro/video.h`), so such a wait can span two calls: the first
+publishes nothing and submits no audio (its video callback gets NULL right
+after a load). A guest that never asserts VSYNC is stopped on its second call.
+The stop emits exactly one bounded, path-free diagnostic carrying the numeric
+`native_boundaries=` and `published_frames=` counters, and later `retro_run`
+calls return immediately while still polling input once.
+
+After every chunk the adapter checks that the machine's boundary count and the
+presentation's differ by at most one. It also stops (`reason=6`) after more than
+two boundaries in a row that publish nothing. The first boundary after a reset
+only anchors the picture, and the first one after a restore can end a frame
+assembled only in part, so neither is counted. A guest that qualifies VSYNC
+falls without ever completing a frame therefore stops on its fourth call, while
+one or two short frames do not stop a guest. That count is of boundaries the
+presentation has seen, and it restarts at every publication, reset and restore.
+The diagnostic's counters are relative to the last reset or restore, so a
+content reload cannot weaken the bound.
+
+A successful restore keeps the presentation and the published front, restarts
+the no-sync count with the startup limit, and restarts the counters from the
+presentation. The restored machine can be at another line phase than the kept
+presentation; if the first chunk after the restore is refused, the presentation
+is reset once and fed the same samples again, and a second refusal stops with
+`reason=4`. The two boundary counts are not compared until the presentation
+counts its next boundary. A frontend that restores before every call, as
+run-ahead and continuous rewind do, restarts both counts each time, so neither
+the never-completing stop (`reason=6`) nor the no-sync stop (`reason=4`) may
+fire on the continuing game; each call stays bounded. The
+`libretro_restore_continuity` lane covers the restore and short-frame cases.
+
+A call ends at the machine's frame boundary. A guest whose VSYNC-off write lands
+on a line's last color clock reaches that boundary one chunk before the
+presentation sees the edge. This is a known limitation: such a guest publishes
+on every second call, so it runs at half speed, and nearly all of its audio is
+discarded with the calls that publish nothing.
 
 ## Audio
 
@@ -252,8 +284,8 @@ bounded refusal that leaves the live machine and the caller buffer unchanged.
 A snapshot from a different board is likewise refused without changing the live
 machine, even if the image bytes and extent match. A
 successful restore discards the per-call audio accumulator and marks the cached
-guest clock for re-anchor; the presentation is deliberately not reset. The
-one-line chunk fixed point is the run-ahead foundation: with the presentation
+guest clock for re-anchor; the presentation is not reset unless it refuses the
+next chunk. The one-line chunk fixed point is the run-ahead foundation: with the presentation
 phase invariant at each call boundary, the machine-only 692-byte payload is
 sufficient. The Linux lane proves the run-ahead model at depths 1-3 against a
 live uninterrupted reference, and each of the four broken-host controls carries

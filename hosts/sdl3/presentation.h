@@ -20,6 +20,10 @@
 #define TWX_PRESENTATION_HBLANK_CLOCKS 68u
 #define TWX_NTSC_CROP_TOP 38u
 #define TWX_NTSC_NO_SYNC_BOUND_CLOCKS 72960u
+/* Some software waits on a timer before its first VSYNC, so until the first
+ * frame boundary the no-sync bound is 280 lines longer: 600 lines NTSC and 632
+ * PAL. The same allowance applies again after a restore. */
+#define TWX_NTSC_STARTUP_NO_SYNC_BOUND_CLOCKS 136800u
 /* The NTSC 262-line whole-sample count (floor(59,736 * 528000 / 39,375,000) =
  * 801). 809 is the PAL 262-line ceiling, a different quantity that was copied
  * here by mistake; the presentation row stores this value but only the host
@@ -49,6 +53,7 @@
  * clipping picture rows 48-50 and presenting three overscan rows. */
 #define TWX_PAL_CROP_TOP 45u
 #define TWX_PAL_NO_SYNC_BOUND_CLOCKS 80256u
+#define TWX_PAL_STARTUP_NO_SYNC_BOUND_CLOCKS 144096u
 #define TWX_PAL_NOMINAL_FRAME_SAMPLES 963u
 #define TWX_PAL_PACING_NUM 3546894u
 #define TWX_PAL_PACING_DEN 1u
@@ -85,7 +90,9 @@ typedef struct twx_presentation_row {
     unsigned pixel_aspect_num, pixel_aspect_den;
     unsigned crop_width, crop_height, crop_top, hblank_clocks;
     unsigned publish_min_row, publish_max_row, publish_exact;
-    uint64_t no_sync_bound_clocks;
+    /* The refusal bounds: clocks without a frame boundary once one has been
+     * seen, and the longer allowance until then. */
+    uint64_t no_sync_bound_clocks, startup_no_sync_bound_clocks;
     unsigned pacing_num, pacing_den, frame_color_clocks;
     unsigned nominal_frame_samples;
     twx_palette_id default_palette;
@@ -114,6 +121,8 @@ typedef struct twx_presentation {
     uint64_t boundaries, clocks_since_sync;
     unsigned h, row, high_lines, written;
     bool initialized, previous_blank, previous_sync, anchored, palette_ready, line_combed;
+    /* A frame boundary has been seen since the last reset or restore. */
+    bool sync_seen;
 } twx_presentation;
 uint32_t twx_palette(uint8_t code);
 /* Region-aware lookup. TWX_PALETTE_NTSC reads the frozen NTSC table and
@@ -136,6 +145,10 @@ twx_profile_id twx_presentation_profile_for_region(twx_presentation_region regio
 void twx_presentation_select_region(twx_presentation *p, twx_presentation_region region);
 void twx_presentation_select_palette(twx_presentation *p, twx_palette_id id);
 void twx_presentation_reset(twx_presentation *p);
+/* Tells a kept presentation that the machine was restored: the no-sync count
+ * restarts and the startup bound applies until the next frame boundary.
+ * Assembly state and the published front are kept. */
+void twx_presentation_mark_restored(twx_presentation *p);
 bool twx_presentation_consume(twx_presentation *p, const twx_av_sample *s, size_t count);
 bool twx_presentation_copy(const twx_presentation *p, void *pixels, size_t extent, size_t pitch);
 #endif

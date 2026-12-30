@@ -42,6 +42,10 @@ _Static_assert(TWX_NTSC_NO_SYNC_BOUND_CLOCKS == TWX_NTSC_COLOR_CLOCKS_PER_LINE *
                "the NTSC bound is 320 lines");
 _Static_assert(TWX_PAL_NO_SYNC_BOUND_CLOCKS == TWX_PAL_COLOR_CLOCKS_PER_LINE * 352,
                "the PAL bound is 352 lines");
+_Static_assert(TWX_NTSC_STARTUP_NO_SYNC_BOUND_CLOCKS == TWX_NTSC_COLOR_CLOCKS_PER_LINE * 600,
+               "the NTSC startup bound is 600 lines");
+_Static_assert(TWX_PAL_STARTUP_NO_SYNC_BOUND_CLOCKS == TWX_PAL_COLOR_CLOCKS_PER_LINE * 632,
+               "the PAL startup bound is 632 lines");
 
 /* The frozen 128-entry presentation palette. This is the project-authored
  * 16-hue x 8-luminance derivation, not a copied third-party table: for code
@@ -114,7 +118,7 @@ static const twx_presentation_row twx_presentation_rows[TWX_PRESENTATION_REGION_
         TWX_PRESENTATION_CROP_WIDTH, TWX_PRESENTATION_CROP_HEIGHT, TWX_NTSC_CROP_TOP,
         TWX_PRESENTATION_HBLANK_CLOCKS,
         230u, 320u, TWX_PRESENTATION_CROP_WIDTH * TWX_PRESENTATION_CROP_HEIGHT,
-        TWX_NTSC_NO_SYNC_BOUND_CLOCKS,
+        TWX_NTSC_NO_SYNC_BOUND_CLOCKS, TWX_NTSC_STARTUP_NO_SYNC_BOUND_CLOCKS,
         TWX_NTSC_PACING_NUM, TWX_NTSC_PACING_DEN, TWX_NTSC_FRAME_RATE_DEN,
         TWX_NTSC_NOMINAL_FRAME_SAMPLES,
         TWX_PALETTE_NTSC, twx_palette_table
@@ -127,7 +131,7 @@ static const twx_presentation_row twx_presentation_rows[TWX_PRESENTATION_REGION_
         TWX_PRESENTATION_CROP_WIDTH, TWX_PAL_CROP_HEIGHT, TWX_PAL_CROP_TOP,
         TWX_PRESENTATION_HBLANK_CLOCKS,
         TWX_PAL_CROP_TOP + 1u, 0u, 0u,
-        TWX_PAL_NO_SYNC_BOUND_CLOCKS,
+        TWX_PAL_NO_SYNC_BOUND_CLOCKS, TWX_PAL_STARTUP_NO_SYNC_BOUND_CLOCKS,
         TWX_PAL_PACING_NUM, TWX_PAL_PACING_DEN, TWX_PAL_FRAME_RATE_DEN,
         TWX_PAL_NOMINAL_FRAME_SAMPLES,
         TWX_PALETTE_PAL, twx_palette_pal_table
@@ -225,6 +229,13 @@ void twx_presentation_reset(twx_presentation *p)
     memset((unsigned char *)p + offsetof(twx_presentation, working), 0,
         sizeof(*p) - offsetof(twx_presentation, working));
 }
+void twx_presentation_mark_restored(twx_presentation *p)
+{
+    /* The restored machine may be anywhere, including before its first VSYNC. */
+    if (!p) return;
+    p->clocks_since_sync = 0;
+    p->sync_seen = false;
+}
 bool twx_presentation_copy(const twx_presentation *p, void *pixels, size_t extent, size_t pitch)
 {
     const twx_presentation_row *row;
@@ -293,7 +304,9 @@ bool twx_presentation_consume(twx_presentation *p, const twx_av_sample *s, size_
                 p->initialized = true; p->h = 0; p->line_combed = false;
             }
         }
-        if (++p->clocks_since_sync > row->no_sync_bound_clocks) return false;
+        if (++p->clocks_since_sync > (p->sync_seen ? row->no_sync_bound_clocks
+                                                   : row->startup_no_sync_bound_clocks))
+            return false;
         if (p->initialized) {
             /* Documented Phase 21 comb: an early HMOVE extends HBLANK from 68
              * to 76 clocks. Infer the line-level comb from the clock-68 blank,
@@ -326,7 +339,8 @@ bool twx_presentation_consume(twx_presentation *p, const twx_av_sample *s, size_
                         for (size_t k = 0; k < pixels; ++k) p->working[k] = 0xff000000u;
                         memset(p->working_codes, 0, pixels);
                     }
-                    ++p->boundaries; p->anchored = true; p->row = 0;
+                    ++p->boundaries; p->anchored = true; p->sync_seen = true;
+                    p->row = 0;
                     p->written = 0; p->clocks_since_sync = p->h;
                 }
                 p->high_lines = 0;

@@ -151,6 +151,11 @@ palette is a deterministic project-authored conversion, not measured composite/C
 color or original hardware.
 The admitted game's normal single-player source draws the inactive P1 score black-on-black; the host preserves those guest pixels.
 
+Some software waits on a timer before its first VSYNC. Until the first frame
+boundary after a start, reboot, replacement or resume, the presentation allows
+600 lines (NTSC) or 632 (PAL) without one; after it, 320 or 352. A longer run
+without a boundary stops the host.
+
 Audio is the core-owned band-limited integer output stage: a 64-phase,
 16-tap Q23 resampler with an exact528000/39375000 rational accumulator, a Q30
 high-pass with pole1070934451 and an int16 clamp. The host copies the core

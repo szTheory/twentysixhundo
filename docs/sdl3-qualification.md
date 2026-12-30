@@ -17,11 +17,13 @@ for that exact package and test set. The current state-file lane checks
 ## Current qualification policy
 
 The regular deadline is 180 seconds and the sanitized deadline is 240 seconds
-per canonical run. The current UNIX inventory is 273 required core lanes,
-103 installed consumer lanes, 39 SDL3 host lanes (142 combined), and 121
+per canonical run. The current UNIX inventory is 274 required core lanes,
+103 installed consumer lanes, 41 SDL3 host lanes (144 combined), and 124
 required libretro lanes; non-UNIX uses 267 core and 139 combined installed
-lanes. Current snapshots are 692 bytes, formats 8 and 9. The latest completed
-pair is the Phase 67 observation below; release publication remains a separate gate.
+lanes. The sanitized UNIX mode requires 273 core lanes: the `release_controls`
+lane, which runs the publisher and qualification controls, is registered in the
+regular mode only. Current snapshots are 692 bytes, formats 8 and 9. The latest completed
+pair is the preview.3 observation below; release publication remains a separate gate.
 
 Phase 63 measured the guest expansion and retained all guests after eliminating
 duplicate keyed sweep work. Phase 65 completed sanitized in 172.843 s; Phase 66
@@ -42,9 +44,9 @@ cmake -DTWX_DASM_ARCHIVE=build/inputs/dasm-v2.20.18.tar.gz \
   -DTWX_ENABLE_SDL3_HOST=ON -P scripts/qualify.cmake
 ```
 
-Full mode requires installed SDL3 CONFIG discovery and all 273 required core lanes
-plus 142 installed consumer and host lanes: 103 installed consumer lanes and
-39 SDL3 host lanes. On non-UNIX platforms the core inventory is 267 lanes,
+Full mode requires installed SDL3 CONFIG discovery and all 274 required core lanes
+plus 144 installed consumer and host lanes: 103 installed consumer lanes and
+41 SDL3 host lanes. On non-UNIX platforms the core inventory is 267 lanes,
 because six determinism lint lanes are UNIX-only; the installed set is 139
 (103 consumers and 36 host lanes). The UNIX inventory is 172 pre-Phase-26 core lanes plus 10 Phase 26
 core lanes plus 4 Phase 30 core lanes plus 4 Phase 38 core lanes
@@ -54,17 +56,17 @@ lanes plus 4 Phase 42 doc-gate core lanes plus 12 Phase 43 core lanes plus 1
 Phase 45 core lane plus 2 Phase 50 core lanes plus 5 Phase 52 core lanes plus 5
 Phase 54 core lanes plus 7 Phase 56 core lanes plus 5 Phase 57 core lanes plus 6
 Phase 58 core lanes plus 2 Phase 59 core lanes plus 2 Phase 60 core lanes plus 1
-Phase 61 core lane plus 2 Phase 62 core lanes plus 3 Phase 63 cartridge lanes plus 6 SuperChip guest/control lanes plus 7 Phase 64 E0 lanes plus 2 Phase 66 host parity lanes, 103
+Phase 61 core lane plus 2 Phase 62 core lanes plus 3 Phase 63 cartridge lanes plus 6 SuperChip guest/control lanes plus 7 Phase 64 E0 lanes plus 2 Phase 66 host parity lanes plus 1 release-control lane in the regular mode, 103
 installed consumer lanes, and 28 pre-Phase-26 SDL3 host lanes plus one
 Phase 26 host lane plus four Phase 42 host lanes plus one Phase 43 host lane plus
-five Phase 58 host lanes.
+five Phase 58 host lanes plus two Phase 67.1 host lanes.
 The canonical check's Phase 45 sweep stage is core check evidence only: it builds
 the dedicated title-replay driver with `TWX_BUILD_TITLE_REPLAY_HARNESS=ON` and
 the SDL3 host off, runs the authored roster and the planted, zero, drop,
 expected, timeout, sentinel, nonzero-exit and invalid-receipt controls, and
 asserts the `SWEEP_CONTROLS_PASSED` and `SWEEP_PASSED` markers. It adds no SDL3
 host lane.
-The required libretro inventory is 121 lanes. Only this route emits `FULL_HOST_CHECK_PASSED`. The paired driver
+The required libretro inventory is 124 lanes. Only this route emits `FULL_HOST_CHECK_PASSED`. The paired driver
 requires that completion marker independently in fresh regular and ASan+UBSan
 runs and retains both transcripts under
 `build/qualification-<run-id>/{regular.log,asan-ubsan.log}`. Every mode uses one
@@ -76,7 +78,7 @@ The core inventory includes `pal_diagnostic_timing`
 (`PAL_DIAGNOSTIC_TIMING_CONTROLS_PASS`). They were added after the v0.12 pair
 and do not change that run's recorded totals.
 
-Omitting the flag, or explicitly passing `OFF`, retains the SDL-free 273 core
+Omitting the flag, or explicitly passing `OFF`, retains the SDL-free 274 core
 and 103 consumer headless check and its `CHECK PASSED` marker. `ON` and `OFF` are the only
 accepted spellings. Full mode rejects focused, documentation, control and
 performance-handoff selectors; paired qualification owns both sanitizer modes.
@@ -91,7 +93,7 @@ load-insensitive.
 |---|---|
 | `installed_sdl3_tracer` | Complete frame, bounded PCM submission, dummy drivers and cleanup |
 | `installed_sdl3_build_controls` | Exact package/version, missing SDL refusal, SDL-free root, interleaved contexts, retained-path ownership/FIFO/symlink/hard-link/canary controls and owned cleanup |
-| `installed_sdl3_presentation` | Containing-line/pending-edge parser, complete buffers, crop, palette literals, extents and canaries |
+| `installed_sdl3_presentation` | Containing-line/pending-edge parser, complete buffers, crop, palette literals, extents and canaries; startup and running no-sync bounds, the restore mark, and late-first-VSYNC guests across reboot, save and resume |
 | `installed_sdl3_palette` | The 160x192 color-chart card publishes one frame; every entry matches the independent expected table, the native-index hash is printed, and the selection survives `twx_presentation_reset`; pass line `SDL3_PALETTE_PASS:` with `entries=128` and `reset-preserved` |
 | `installed_sdl3_palette_drift` | Named control: a mutated expected entry 42 makes the runtime comparison reject (`SDL3_PALETTE_DRIFT_PASS`) |
 | `installed_sdl3_palette_native_index` | Named control: a mutated expected card code makes the published native-index plane reject at (0,0), after the real plane is compared first (`SDL3_PALETTE_NATIVE_INDEX_PASS`) |
@@ -139,6 +141,16 @@ and requires hidden/software output. Wrong requested automation backends fail
 without desktop/audio fallback. Processes run in the background on the shared
 computer. Queue bytes describe stream input, never device latency.
 
+## Changed board-state lanes (2026-12-28)
+
+`installed_sdl3_board_state` saves changed SuperChip RAM and changed E0
+selectors with F6, resumes in a fresh host with F7 and requires the pictures and
+the final snapshot to equal the uninterrupted run.
+`installed_sdl3_board_state_skipped_restore` leaves out F7 and passes only when
+both differ. Both are UNIX only, because they use state files. The libretro
+counterparts and their limits are in
+[qualification](qualification.md#changed-board-state-lanes-2026-12-28).
+
 ## Preview.3 paired qualification (2026-12-28)
 
 Reviewed base `c7f5803b9cd97520b14cb02f3cbca0a20bc30610`, token
@@ -177,6 +189,17 @@ x86_64 ran under emulation on arm64, not as native performance evidence. See
 for receipts, reassessment, rights and limits. No preview.2 post-record check or
 publication is asserted.
 
+## Preview.4 paired qualification (2026-12-30)
+
+The reviewed base `50f32eeff1622929a60781b50046c3fd5215aac3`, run token
+`dcde542030a39ecf8bdd8f42` and ordered 368-file manifest SHA-256
+`ad7ef3585c5ed8f4e7af7d646ab9d5f3c42b0fadee4500ebb60bb80f22f0e9d5`
+identify both passing modes. On Darwin arm64 with dummy video and audio, each
+passed 144 installed lanes (103 consumer and 41 SDL3 host) with no skips or
+sanitizer findings. See
+[the core record](qualification.md#preview4-local-qualification-2026-12-30) for
+counts, timings and limits. No publication result is asserted here.
+
 ## Phase 67 paired qualification (2026-12-24)
 
 This preview.1 observation is historical; its publication attempt failed at a
@@ -211,9 +234,9 @@ LADDER-03 result, post-record check or release publication is inferred.
 This retained heading precedes historical observations. The latest pair is
 recorded in [preview.3 paired qualification](#preview3-paired-qualification-2026-12-28).
 
-The current required inventory is 273 required core lanes, 142 installed
-consumer and host lanes (103 installed consumer lanes and 39 SDL3 host lanes)
-and 121 required libretro lanes. The historical Phase 63 full-host pair passed 264 core
+The current required inventory is 274 required core lanes, 144 installed
+consumer and host lanes (103 installed consumer lanes and 41 SDL3 host lanes)
+and 124 required libretro lanes. The historical Phase 63 full-host pair passed 264 core
 and 142 installed consumer and host lanes in each mode on source tree SHA-256
 `8706ed84d23a842072d737cf3d3b8ff7474ded88641165a38b6605f0e03bd341`.
 Regular took 52.7535 s and ASan+UBSan took 119.418 s, within the unchanged
@@ -299,8 +322,8 @@ consumer and host lanes: 201 required core lanes and
 Those counts remain that run's observation. Phase 42 adds four core lanes,
 four host lanes and three libretro lanes; the savestate PCM-vacuity control is
 a later required lane, and Phase 43 adds twelve core lanes, one host lane and
-three libretro lanes. The current required inventory is 273 required core
-lanes, 142 installed consumer and host lanes and 121 required libretro lanes.
+three libretro lanes. The current required inventory is 274 required core
+lanes, 144 installed consumer and host lanes and 124 required libretro lanes.
 
 The `7c193be5a23e98e5a4170f90` pair of 2026-12-16 remains historical: it
 recorded 190/190 core and 131/131 installed consumer/host lanes at base commit
@@ -329,8 +352,8 @@ lanes) and the nine Phase 24 installed lanes; its 149/120 counts remain that
 run's observation. The 2026-12-10 pair predates the Phase 25 owner-launch host
 lane and the Phase 26 diagnostics lanes; its 172/129 counts remain that run's
 observation (102 consumer and 27 SDL3 host). The exact current
-inventory is 273 required core lanes and 142 installed consumer and host lanes
-(103 consumer and 39 SDL3 host), with 121 required libretro lanes. The eight
+inventory is 274 required core lanes and 144 installed consumer and host lanes
+(103 consumer and 41 SDL3 host), with 124 required libretro lanes. The eight
 Phase 39 core lanes are the six stage/accessor lanes and the two spectral
 acceptance lanes; the two Phase 39 libretro lanes are the combined parity lane
 and its wrong-sample control. The three Phase 41 core lanes are the PC ring

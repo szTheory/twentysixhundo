@@ -14,13 +14,13 @@
  * restore after a run-ahead detour is deterministic. */
 #define TWX_LIBRETRO_CHUNK 228u
 
-/* The outer safety bound on a single retro_run. Even a guest that consumes
- * every clock without publishing stops at this many chunks. The presentation's
- * own no-sync refusal normally fires first: NTSC at 228 * 320 = 72,960 clocks,
- * on the 321st chunk, and PAL at 228 * 352 = 80,256 clocks, on the 353rd chunk
- * (80,257 clocks). The cap must exceed the larger 352-chunk PAL bound so the
- * PAL refusal fires rather than the loop running silently to the cap. See
- * video.c. */
+/* The outer safety bound on a single retro_run: a call never consumes more
+ * chunks than this. Once a frame boundary has been seen the presentation's
+ * no-sync refusal fires within it: NTSC past 228 * 320 = 72,960 clocks, on the
+ * 321st chunk, and PAL past 228 * 352 = 80,256 clocks, on the 353rd. The cap
+ * must exceed that 352-line PAL bound. The startup bounds (600 and 632 lines)
+ * are longer than one call, so before the first boundary the cap ends the call
+ * and the refusal comes in the next one. See video.c. */
 #define TWX_LIBRETRO_MAX_CHUNKS 353u
 
 /* The bounded-loop stop reasons carried by the `reason=` diagnostic field.
@@ -68,10 +68,12 @@ void twx_libretro_video_run(const twx_input *input);
  * retro_run still polls input once but reads no state and advances nothing. */
 bool twx_libretro_video_is_stopped(void);
 
-/* Mark the adapter for a guest-clock re-anchor after a successful restore. The
- * native machine jumped back to the saved clock, so the next advance accepts
- * the restored clock instead of the continuous-session equality. The stable
- * published front and the assembly state are deliberately left untouched. */
+/* Mark the adapter after a successful restore. The presentation's no-sync count
+ * restarts with the startup bound, the boundary counters restart from the
+ * presentation, and the next advance accepts the restored guest clock
+ * instead of the continuous-session equality. The stable published front and the
+ * assembly state are left untouched; if the presentation refuses that next
+ * chunk, it is reset once and fed the same samples again. */
 void twx_libretro_video_mark_restored(void);
 
 /* Submit the stable published front to video_refresh when a callback exists. */

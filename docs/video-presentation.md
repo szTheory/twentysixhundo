@@ -389,6 +389,15 @@ presents black in the RGB plane while the native seven-bit code plane retains
 the machine's raw code. The crop and blanking rule is presentation policy,
 distinct from machine timing.
 
+A frame boundary is a VSYNC fall after at least three lines that start with
+VSYNC set. The presentation refuses a stream that runs too long without one:
+past 320 lines (NTSC) or 352 (PAL) after the first boundary, and past 600 or 632
+before it. The longer startup limit is presentation policy for software that
+waits on a timer before its first VSYNC. It applies again after a state restore.
+A libretro frontend that restores before every call, as run-ahead and rewind do,
+restarts the count each time, so the refusal may not be reached; each call stays
+bounded.
+
 ## Limits
 
 The presented RGB is a deterministic project-authored conversion. It is not a measured composite or CRT color. The palette is not a claim about analog
@@ -400,7 +409,8 @@ evidence classes and derivation. This page cites it and does not restate the
 PAL frame rational. SECAM remains a documented limit and is never a selector
 value on any host surface. The named PAL limits are colour loss, the palette
 model fit, the CO11903/CO12296 PAL TIA revision ambiguity and the 352-line
-no-sync refusal policy; each is recorded in the figure authority.
+no-sync refusal policy (632 lines before the first boundary); each is recorded
+in the figure authority.
 
 Reopen a SECAM profile only when all four conditions exist: a permitted PAL workload;
 a reviewed primary-source timing, color and palette derivation; an

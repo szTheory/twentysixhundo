@@ -1,4 +1,7 @@
 #include "host.h"
+#include "../fixtures/restore_guest.h"
+#include <SDL3/SDL_filesystem.h>
+#include <SDL3/SDL_scancode.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -73,6 +76,67 @@ static bool feed_comb(twx_presentation *p, unsigned begin, unsigned end,
     }
     return true;
 }
+/* Feeds samples without VSYNC until the presentation has counted `limit` clocks,
+ * then one more, which must be refused. `clock` is the next wire clock, so that
+ * HBLANK stays in phase with the line position. */
+static int require_no_sync_limit(twx_presentation *p, uint64_t clock, uint64_t limit)
+{
+    for(;;) {
+        const bool last = p->clocks_since_sync >= limit;
+        twx_av_sample s={7,(uint8_t)(clock%228<68?TWX_VIDEO_HBLANK:0),0,0};
+        const bool accepted = twx_presentation_consume(p,&s,1);
+        if (last) { REQUIRE(!accepted,"one past the no-sync bound refused"); return 0; }
+        REQUIRE(accepted,"exact no-sync bound allowed");
+        ++clock;
+    }
+}
+
+/* The late-sync guest's first VSYNC comes after the running bound, so these
+ * cases only publish while the startup bound applies. All paths are relative to
+ * the test's own working directory. */
+#define LATE_ROM "late-sync-guest.bin"
+#define LATE_DIR "late-sync-state"
+#define LATE_STATE LATE_DIR "/continue.tws"
+
+static int host_publish(twx_host *h, unsigned frames)
+{
+    const uint64_t target = h->presentation.frames + frames;
+    for (unsigned i = 0; i < 400 && h->presentation.frames < target; ++i)
+        REQUIRE(twx_host_advance(h,4096),"late-sync guest stopped the host");
+    REQUIRE(h->presentation.frames >= target,"late-sync guest published no frame");
+    return 0;
+}
+static int host_late_sync(bool pal)
+{
+    static twx_host h;
+    uint8_t image[TWX_RESTORE_GUEST_SIZE];
+    REQUIRE(restore_build_late_guest(image,sizeof image,pal)==sizeof image,"late-sync guest build");
+    FILE *f=fopen(LATE_ROM,"wb");
+    REQUIRE(f,"late-sync guest create");
+    const size_t written=fwrite(image,1,sizeof image,f);
+    REQUIRE(!fclose(f) && written==sizeof image,"late-sync guest write");
+    REQUIRE(SDL_CreateDirectory(LATE_DIR),"late-sync state directory");
+    REQUIRE(twx_host_open_region(&h,LATE_ROM,TWX_CART_UNBANKED_4K,
+        pal?TWX_PRESENTATION_PAL:TWX_PRESENTATION_NTSC),"late-sync guest open");
+    h.state_directory=LATE_DIR;
+    if (host_publish(&h,2)) return 1;
+    /* F5 restarts the guest and resets the presentation. */
+    REQUIRE(twx_host_key(&h,SDL_SCANCODE_F5,true,false,0),"F5");
+    if (host_publish(&h,2)) return 1;
+    /* A state saved during startup, resumed in this warmed session. */
+    REQUIRE(twx_host_key(&h,SDL_SCANCODE_F5,true,false,0),"F5 before saving");
+    REQUIRE(twx_host_key(&h,SDL_SCANCODE_F6,true,false,0) &&
+        h.state_action==TWX_HOST_STATE_SAVED,"startup state saved");
+    if (host_publish(&h,2)) return 1;
+    REQUIRE(twx_host_key(&h,SDL_SCANCODE_F7,true,false,0) &&
+        h.state_action==TWX_HOST_STATE_RESUMED,"startup state resumed");
+    if (host_publish(&h,2)) return 1;
+    twx_host_close(&h);
+    REQUIRE(SDL_RemovePath(LATE_STATE) && SDL_RemovePath(LATE_DIR) &&
+        SDL_RemovePath(LATE_ROM),"late-sync cleanup");
+    return 0;
+}
+
 int main(int argc,char **argv)
 {
     struct { uint64_t before; twx_presentation p; uint64_t after; } guarded = {0};
@@ -137,6 +201,7 @@ int main(int argc,char **argv)
         REQUIRE(ntsc->publish_min_row == 230u && ntsc->publish_max_row == 320u, "ntsc row publish window");
         REQUIRE(ntsc->publish_exact == TWX_PRESENTATION_CROP_WIDTH * TWX_PRESENTATION_CROP_HEIGHT, "ntsc row publish_exact");
         REQUIRE(ntsc->no_sync_bound_clocks == TWX_NTSC_NO_SYNC_BOUND_CLOCKS, "ntsc row no_sync_bound_clocks");
+        REQUIRE(ntsc->startup_no_sync_bound_clocks == TWX_NTSC_STARTUP_NO_SYNC_BOUND_CLOCKS, "ntsc row startup bound");
         REQUIRE(ntsc->pacing_num == TWX_NTSC_PACING_NUM && ntsc->pacing_den == TWX_NTSC_PACING_DEN, "ntsc row pacing");
         REQUIRE(ntsc->frame_color_clocks == TWX_NTSC_FRAME_RATE_DEN, "ntsc row frame_color_clocks");
         REQUIRE(ntsc->nominal_frame_samples == TWX_NTSC_NOMINAL_FRAME_SAMPLES, "ntsc row nominal_frame_samples");
@@ -155,6 +220,7 @@ int main(int argc,char **argv)
         REQUIRE(pal->publish_min_row == TWX_PAL_CROP_TOP + 1u && pal->publish_max_row == 0u, "pal row publish window");
         REQUIRE(pal->publish_exact == 0u, "pal row publish_exact");
         REQUIRE(pal->no_sync_bound_clocks == TWX_PAL_NO_SYNC_BOUND_CLOCKS, "pal row no_sync_bound_clocks");
+        REQUIRE(pal->startup_no_sync_bound_clocks == TWX_PAL_STARTUP_NO_SYNC_BOUND_CLOCKS, "pal row startup bound");
         REQUIRE(pal->pacing_num == TWX_PAL_PACING_NUM && pal->pacing_den == TWX_PAL_PACING_DEN, "pal row pacing");
         REQUIRE(pal->frame_color_clocks == TWX_PAL_FRAME_RATE_DEN, "pal row frame_color_clocks");
         REQUIRE(pal->nominal_frame_samples == TWX_PAL_NOMINAL_FRAME_SAMPLES, "pal row nominal_frame_samples");
@@ -261,12 +327,30 @@ int main(int argc,char **argv)
         REQUIRE(p->frames==(complete==230?1:0),"230 complete row starts required");
     }
     memset(p,0,sizeof *p);
-    for(unsigned c=0;c<72960;++c) {
+    for(unsigned c=0;c<600*228;++c) {
         twx_av_sample s={7,(uint8_t)(c%228<68?TWX_VIDEO_HBLANK:0),0,0};
-        REQUIRE(twx_presentation_consume(p,&s,1),"exact no-sync bound allowed");
+        REQUIRE(twx_presentation_consume(p,&s,1),"exact startup no-sync bound allowed");
     }
     twx_av_sample s={7,TWX_VIDEO_HBLANK,0,0};
-    REQUIRE(!twx_presentation_consume(p,&s,1),"one past no-sync bound refused");
+    REQUIRE(!twx_presentation_consume(p,&s,1),"one past startup no-sync bound refused");
+    /* After a boundary the bound is 320 lines, counted from the start of the
+     * boundary's line. */
+    memset(p,0,sizeof *p);
+    REQUIRE(feed(p,100,4*228+13,4096) && p->boundaries==1,"anchor for the running bound");
+    if (require_no_sync_limit(p,4*228+13,320*228)) return 1;
+    /* A restore mark restarts the count with the startup bound and keeps the
+     * assembly state; the next boundary ends the allowance. */
+    memset(p,0,sizeof *p);
+    REQUIRE(feed(p,100,4*228+13,4096) && p->boundaries==1,"anchor for the restore mark");
+    twx_presentation_mark_restored(p);
+    REQUIRE(!p->clocks_since_sync && p->anchored && p->boundaries==1,
+        "restore mark keeps the assembly state");
+    if (require_no_sync_limit(p,4*228+13,600*228)) return 1;
+    memset(p,0,sizeof *p);
+    REQUIRE(feed(p,100,4*228+13,4096),"anchor before a second restore mark");
+    twx_presentation_mark_restored(p);
+    REQUIRE(feed(p,4*228+13,266*228+13,4096) && p->boundaries==2,"boundary after the restore mark");
+    if (require_no_sync_limit(p,266*228+13,320*228)) return 1;
     memset(p,0,sizeof *p);
     twx_av_sample bad[2]={{7,0,0,0},{128,0,0,0}};
     REQUIRE(!twx_presentation_consume(p,bad,2) && !p->clocks_since_sync,"validate entire prefix before mutation");
@@ -299,6 +383,7 @@ int main(int argc,char **argv)
     uint64_t clock=host.guest_cc;
     REQUIRE(!twx_host_advance(&host,0) && !twx_host_advance(&host,4097) && host.guest_cc==clock,"native budget extents refused");
     twx_host_close(&host);
+    if (host_late_sync(false) || host_late_sync(true)) return 1;
     /* Selecting the test-only alternate palette must change only presented
      * RGB: codes, frames and boundaries stay byte-identical, pixels differ. */
     {
@@ -338,6 +423,6 @@ int main(int argc,char **argv)
         REQUIRE(alt.palette_selected && alt.palette_id == TWX_PALETTE_PAL,
                 "reset cleared the explicit palette selection");
     }
-    puts("SDL3_PRESENTATION_PASS: crop splits palette lifecycle bounds malformed prefixes comb canaries");
+    puts("SDL3_PRESENTATION_PASS: crop splits palette lifecycle bounds startup late-sync malformed prefixes comb canaries");
     return 0;
 }

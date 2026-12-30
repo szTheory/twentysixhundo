@@ -102,8 +102,8 @@ typedef struct twx_harness_recorder {
      * TWX_LIBRETRO_AUDIO_CAPACITY interleaved int16 frames, and an overflow
      * flag when a batch exceeds the capture buffer. The bound is the adapter's
      * own TWX_LIBRETRO_AUDIO_CAPACITY (1152), not a harness copy, so a full PAL
-     * 352-line batch (1,087 samples) is never truncated and the harness cannot
-     * lag a future adapter capacity change. */
+     * call at the chunk cap (1,090 samples) is never truncated and the harness
+     * cannot lag a future adapter capacity change. */
     unsigned audio_batch_frames;
     int16_t audio_batch_data[2u * TWX_LIBRETRO_AUDIO_CAPACITY];
     bool audio_batch_overflow;

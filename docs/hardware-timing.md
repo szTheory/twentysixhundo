@@ -407,7 +407,7 @@ state: INTIM reads `$FF`, the prescale is divide-by-64, the phase is 1, and the
 timer runs. This deterministic power-on state is a model policy, not a claimed hardware value.
 Any TIM1T/TIM8T/TIM64T/T1024T write overrides it exactly as the write path
 specifies. The choice is recorded so a snapshot taken before any timer write is
-deterministic and round-trips through the unchanged 562-byte wire.
+deterministic and round-trips through the current 692-byte wire.
 
 The timer guest records five-byte observations in public RIOT RAM offsets
 `$00–$04` (divide-by-1), `$05–$09` (divide-by-8), `$0A–$0E`

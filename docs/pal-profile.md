@@ -196,7 +196,9 @@ gated: the presentation clears at a frame boundary so an unwritten row presents
 blank rather than stale pixels.
 
 The no-sync bound is profile-derived: 228 clocks per line times 352 lines equals
-80256 clocks, with a refusal lane that fires at the bound. The shipped crop top is 45,
+80256 clocks, with a refusal lane that fires at the bound. Before the first frame
+boundary, and again after a restore, the bound is 632 lines (144,096 clocks), the
+same 280-line extension NTSC applies to reach 600 lines. The shipped crop top is 45,
 so the first drawn line 48 sits at the top of the published window; the
 window still admits a 262-line NTSC-authored picture without clipping. The SDL3
 aspect static assert is per-profile, so the logical area follows the selected
@@ -268,7 +270,9 @@ claim that the chain expires inside one frame.
 The 352-line no-sync bound is a policy with prior-art support, not a hardware
 claim. It sits above the surveyed 284-342 line range by design, so a real
 342-line frame is admitted with margin; the bound is a refusal threshold, not a
-measured device limit.
+measured device limit. The longer startup bound is project policy for software
+that waits on a timer before its first VSYNC. The surveyed line range does not
+cover startup, and it is not a hardware claim either.
 
 A PAL build of the pinned missingno fixture is not admitted in this phase. Its
 assembly from the pinned source, with its digest and provenance recorded, is

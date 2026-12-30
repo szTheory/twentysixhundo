@@ -1,5 +1,15 @@
 cmake_minimum_required(VERSION 3.21)
 
+# A Git hook exports GIT_DIR and others, which override `git -C`: the fixtures
+# below would commit into the caller's repository. Drop every inherited one.
+execute_process(COMMAND "${CMAKE_COMMAND}" -E environment
+  OUTPUT_VARIABLE INHERITED_DUMP)
+string(REGEX MATCHALL "(^|\n)GIT_[A-Za-z0-9_]+=" INHERITED "${INHERITED_DUMP}")
+foreach(ENTRY IN LISTS INHERITED)
+  string(REGEX REPLACE "[\n=]" "" VARIABLE "${ENTRY}")
+  unset(ENV{${VARIABLE}})
+endforeach()
+
 get_filename_component(PROJECT_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." REALPATH)
 get_filename_component(TWX_DASM_ARCHIVE "${TWX_DASM_ARCHIVE}" ABSOLUTE
   BASE_DIR "${PROJECT_ROOT}")

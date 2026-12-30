@@ -10,17 +10,20 @@
 # Phase 59 plan 02: add the version-7 PAL wire and the profile-resolved phase bound.
 # Phase 65: refresh seven reviewed snapshot and SDL3 state paths.
 # Phase 62 plan 02: refresh the six reviewed cartridge metadata and mapping sources.
-fc375e63d3a650211e894abc8135939cf202f61cd73722183ffb6c7e7e723c43  hosts/sdl3/CMakeLists.txt
+# Phase 67.1 plan 04: add the SDL3 changed board-state lanes.
+30f065da8a2c89dd1a9c4f7362d6fa8496cc6716e4d48792b53bdd6b18662b3e  hosts/sdl3/CMakeLists.txt
 # Phase 61 plan 04: describe the region surface and both snapshot formats in the host README.
-61a8e89690d13fd356889bc357558aad35bb45dda2a2e10f083f3e5b80544ab1  hosts/sdl3/README.md
+# Phase 67.1 plan 02: document the startup no-sync bound for the SDL3 host.
+bb33b8f55c8cf4c844379a66940787b98ac65de050211c82335aa7d9e71db89b  hosts/sdl3/README.md
 2de01eac9fbd031f40d2eb540eb22af0e286f02673586e41880adae56e2cbdf3  hosts/sdl3/app.c
 bd7c96314380b98f475cd4563b39ca8933f052c993b6e59ab81b3d041c9ebd21  hosts/sdl3/app.h
 9b5f6819480aee72936021a976481b2ec03fe369ca87a013f6591ee26b34cf4a  hosts/sdl3/driver_probe.c
 779b54ba5862b891166fab0ab50c89997df7efe158bae55ff5b78a4033fc1d67  hosts/sdl3/host.c
 92e540611e41dd90cd1e801b398966b277a0fe50c4d89d1680e029ac25dca014  hosts/sdl3/host.h
 9c1b170612013f35406d40f221e6468d45232c94d2657916e81451bb4017215f  hosts/sdl3/main.c
-390113653e3b4a898b17f13994546393c1a2382c06611e853ca655157e990be2  hosts/sdl3/presentation.c
-acc6470bcc5d76df9d8af6df9134151e7b44049cc09845681447cb1238252e12  hosts/sdl3/presentation.h
+# Phase 67.1 plan 02: add the startup no-sync bound and the restore mark.
+090df0703e2dee503361b3731f5407274a74e1457138a1c32e5fcbca9f8b4709  hosts/sdl3/presentation.c
+2ac3233a7ba4e8993a949244d7b165bf792799d7210e756c19b93f9e31ae4364  hosts/sdl3/presentation.h
 283a8a5262b485b68483e82e5db3a6cc6391e41cad4e804971f4f9509d486165  hosts/sdl3/rom.c
 c8803ed0945d8a2f920918bece46dc69e85e66d4dee029b7263fea8142d326e3  hosts/sdl3/rom.h
 bd1ddf376e42ead29d3d0d46c0b56bebeb3bd6ee12cb11b118597f238d0565cc  hosts/sdl3/state_file.c

@@ -19,7 +19,7 @@ if(TWX_ENABLE_SDL3_HOST)
   endif()
 endif()
 if(DEFINED TWX_HOST_FOCUSED_LANE)
-  if(NOT TWX_HOST_FOCUSED_LANE MATCHES "^(installed_sdl3_tracer|installed_sdl3_build_controls|installed_sdl3_presentation|installed_sdl3_source_pixels|installed_sdl3_palette|installed_sdl3_palette_pal|installed_sdl3_palette_pal_drift|installed_sdl3_palette_pal_native_index|installed_sdl3_pal_presentation|installed_sdl3_pal_presentation_controls|installed_sdl3_video|installed_sdl3_files|installed_sdl3_controls|installed_sdl3_events|installed_sdl3_pcm|installed_sdl3_pacing|installed_sdl3_audio_queue|installed_sdl3_perf_controls|installed_sdl3_inventory_controls|installed_sdl3_f8game|installed_sdl3_object_picture|installed_sdl3_first_fault|installed_sdl3_owner_launch_controls)$")
+  if(NOT TWX_HOST_FOCUSED_LANE MATCHES "^(installed_sdl3_tracer|installed_sdl3_build_controls|installed_sdl3_presentation|installed_sdl3_source_pixels|installed_sdl3_palette|installed_sdl3_palette_pal|installed_sdl3_palette_pal_drift|installed_sdl3_palette_pal_native_index|installed_sdl3_pal_presentation|installed_sdl3_pal_presentation_controls|installed_sdl3_video|installed_sdl3_files|installed_sdl3_controls|installed_sdl3_events|installed_sdl3_pcm|installed_sdl3_pacing|installed_sdl3_audio_queue|installed_sdl3_perf_controls|installed_sdl3_inventory_controls|installed_sdl3_f8game|installed_sdl3_object_picture|installed_sdl3_first_fault|installed_sdl3_owner_launch_controls|installed_sdl3_board_state|installed_sdl3_board_state_skipped_restore)$")
     message(FATAL_ERROR "HOST_SELECTOR_INVALID: unknown focused lane")
   endif()
   set(TWX_BUILD_HOST ON)
@@ -108,7 +108,7 @@ include("${TWX_PROJECT_ROOT}/scripts/owned-tree.cmake")
 # length assertions catch a deleted or renamed lane before the frozen
 # documentation literals can drift silently. The expected values are
 # platform-conditional: six determinism_lint core lanes and three host lanes are
-# registered only under UNIX. Keep the frozen literals as the independent
+# registered only under UNIX, and release_controls only in the regular UNIX mode. Keep the frozen literals as the independent
 # ratchet; this asserts beside them (T-50-03).
 function(twx_assert_required_counts)
   set(TWX_COUNT_CORE 0)
@@ -123,14 +123,19 @@ function(twx_assert_required_counts)
   list(LENGTH TWX_REQUIRED_HOST_TESTS TWX_COUNT_HOST)
   list(LENGTH TWX_REQUIRED_LIBRETRO_TESTS TWX_COUNT_LIBRETRO)
   if(UNIX)
-    set(TWX_COUNT_EXPECTED_CORE 273)
-    set(TWX_COUNT_EXPECTED_HOST 39)
+    # The sanitized mode leaves release_controls to the regular mode.
+    if(TWX_ENABLE_SANITIZERS)
+      set(TWX_COUNT_EXPECTED_CORE 273)
+    else()
+      set(TWX_COUNT_EXPECTED_CORE 274)
+    endif()
+    set(TWX_COUNT_EXPECTED_HOST 41)
   else()
     set(TWX_COUNT_EXPECTED_CORE 267)
     set(TWX_COUNT_EXPECTED_HOST 36)
   endif()
   set(TWX_COUNT_EXPECTED_CONSUMER 103)
-  set(TWX_COUNT_EXPECTED_LIBRETRO 121)
+  set(TWX_COUNT_EXPECTED_LIBRETRO 124)
   foreach(TWX_COUNT_PAIR
       "core;${TWX_COUNT_CORE};${TWX_COUNT_EXPECTED_CORE}"
       "consumer;${TWX_COUNT_CONSUMER};${TWX_COUNT_EXPECTED_CONSUMER}"
@@ -396,8 +401,9 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
   function(twx_current_fields SECTION KIND OUT)
     if(KIND STREQUAL "policy")
       set(FIELDS "regular deadline is 180 seconds" "sanitized deadline is 240 seconds"
-        "273 required core lanes" "103 installed consumer lanes" "39 SDL3 host lanes"
-        "121" "267 core" "139 combined" "692 bytes" "172.843 s" "75.3333 s"
+        "274 required core lanes" "sanitized UNIX mode requires 273 core lanes"
+        "103 installed consumer lanes" "41 SDL3 host lanes"
+        "124" "267 core" "139 combined" "692 bytes" "172.843 s" "75.3333 s"
         "156.392 s" "Two Phase 66 paired" "attempts timed out at 180 s"
         "186.283 s" "77.62%" "53.717 s" "192 s"
         "stage and per-test" "(snapshot-format-v8.md)")
@@ -440,7 +446,7 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
         "reset preserves" "`$1FE0–$1FE7`" "`$1FE8–$1FEF`" "`$1FF0–$1FF7`"
         "`$1FF8`" "4/5/6" "physical hardware behavior")
     elseif(KIND STREQUAL "release")
-      set(FIELDS "v0.13.0-preview.3" "F8SC" "F6SC" "F4SC" "E0" "692 bytes"
+      set(FIELDS "v0.13.0-preview.4" "F8SC" "F6SC" "F4SC" "E0" "692 bytes"
         "format 8" "format 9" "/docs/snapshot-format-v8.md)" "LADDER-03"
         "physical-console" "compatibility rate" "SECAM" "PAL-M" "0.13.0"
         "colour loss is unmodelled" "`$1FF7`" "4/5/6" "352-line")
@@ -479,7 +485,7 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
   twx_current_section("docs/snapshot-format-v8.md" "## Validation and refusal" "" WIRE_REFUSAL)
   twx_current_section("hosts/sdl3/README.md" "Board identity and image size" "in the [native snapshot format]" SDL_CURRENT)
   twx_current_section("docs/hardware-timing.md" "### SuperChip RAM" "\n## Documented NMOS" HARDWARE_CURRENT)
-  twx_current_section("docs/releases/v0.13.0-preview.3.md" "# twentysixhundo v0.13.0-preview.3" "" RELEASE_CURRENT)
+  twx_current_section("docs/releases/v0.13.0-preview.4.md" "# twentysixhundo v0.13.0-preview.4" "" RELEASE_CURRENT)
   twx_current_section("docs/snapshot-format.md" "## Current formats and historical records" "\n## Format 1" OVERVIEW_CURRENT)
   twx_current_section("docs/native-api.md" "## Machine snapshots" "" NATIVE_CURRENT)
   twx_current_section("hosts/libretro/README.md" "## Savestates" "\n## " LIBRETRO_CURRENT)
@@ -988,10 +994,11 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "103 installed consumer lanes"
     "29 SDL3 host lanes"
     "131 installed consumer and host lanes"
-    "273 required core lanes"
-    "142 installed consumer and host lanes"
-    "39 SDL3 host lanes"
+    "274 required core lanes"
+    "144 installed consumer and host lanes"
+    "41 SDL3 host lanes"
     "121 required libretro lanes"
+    "124 required libretro lanes"
     "## Phase 66 host selection matrix"
     "HOST_BOARD_PARITY_PASS boards=9 surfaces=19"
     "HOST_BOARD_PARITY_CONTROLS_PASS surfaces=19"
@@ -1053,10 +1060,10 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
     "201/201 core and 131/131"
     "101 required libretro lanes"
     "101/101 libretro"
-    "273 required core lanes"
-    "142 installed consumer and host lanes"
-    "39 SDL3 host lanes"
-    "121 required libretro lanes")
+    "274 required core lanes"
+    "144 installed consumer and host lanes"
+    "41 SDL3 host lanes"
+    "124 required libretro lanes")
   # Check present-tense claims independently of the current totals elsewhere.
   function(twx_validate_stale_count PATH OUT_ERROR)
     file(READ "${PATH}" TEXT)
@@ -2402,13 +2409,15 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
   # lanes (the direct-adapter lane and its wrong-sample control), raising it to
   # 116. Phase 60 adds the region-option lane and the PAL stop-silence control,
   # raising it to 118, then the wrong-fps, post-load-change and auto region
-  # controls, raising it to 121.
+  # controls, raising it to 121. Phase 67.1 adds the restore continuity lane,
+  # raising it to 122, then the changed board-state lane and its
+  # skipped-restore control, raising it to 124.
   # The Phase 34 section keeps its historical
   # 49-lane statement; the live count is asserted here and again by the Phase
   # 35, Phase 36 and Phase 41 blocks.
-  if(NOT TWX_REQUIRED_LIBRETRO_COUNT EQUAL 121)
+  if(NOT TWX_REQUIRED_LIBRETRO_COUNT EQUAL 124)
     message(FATAL_ERROR
-      "INVENTORY_MATRIX_MISSING: required libretro inventory has ${TWX_REQUIRED_LIBRETRO_COUNT}, expected 121")
+      "INVENTORY_MATRIX_MISSING: required libretro inventory has ${TWX_REQUIRED_LIBRETRO_COUNT}, expected 124")
   endif()
   foreach(TWX_PHASE34_FIELD IN ITEMS
       "7 Phase 34 lanes"
@@ -2502,9 +2511,9 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
       "INVENTORY_MATRIX_MISSING: Phase 35 lane list has ${TWX_PHASE35_LANE_COUNT}, expected 25")
   endif()
   list(LENGTH TWX_REQUIRED_LIBRETRO_TESTS TWX_REQUIRED_LIBRETRO_COUNT)
-  if(NOT TWX_REQUIRED_LIBRETRO_COUNT EQUAL 121)
+  if(NOT TWX_REQUIRED_LIBRETRO_COUNT EQUAL 124)
     message(FATAL_ERROR
-      "INVENTORY_MATRIX_MISSING: required libretro inventory has ${TWX_REQUIRED_LIBRETRO_COUNT}, expected 121")
+      "INVENTORY_MATRIX_MISSING: required libretro inventory has ${TWX_REQUIRED_LIBRETRO_COUNT}, expected 124")
   endif()
   foreach(TWX_PHASE35_FIELD IN ITEMS
       "25 Phase 35 lanes"
@@ -2587,9 +2596,9 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
       "INVENTORY_MATRIX_MISSING: Phase 36 lane list has ${TWX_PHASE36_LANE_COUNT}, expected 7")
   endif()
   list(LENGTH TWX_REQUIRED_LIBRETRO_TESTS TWX_REQUIRED_LIBRETRO_COUNT)
-  if(NOT TWX_REQUIRED_LIBRETRO_COUNT EQUAL 121)
+  if(NOT TWX_REQUIRED_LIBRETRO_COUNT EQUAL 124)
     message(FATAL_ERROR
-      "INVENTORY_MATRIX_MISSING: required libretro inventory has ${TWX_REQUIRED_LIBRETRO_COUNT}, expected 121")
+      "INVENTORY_MATRIX_MISSING: required libretro inventory has ${TWX_REQUIRED_LIBRETRO_COUNT}, expected 124")
   endif()
   foreach(TWX_PHASE36_FIELD IN ITEMS
       "7 Phase 36 lanes"
@@ -2737,9 +2746,9 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
       "INVENTORY_MATRIX_MISSING: Phase 42 lane list has ${TWX_PHASE42_LANE_COUNT}, expected 11")
   endif()
   foreach(TWX_PHASE42_FIELD IN ITEMS
-      "273 required core lanes"
-      "142 installed consumer and host lanes"
-      "121 required libretro lanes")
+      "274 required core lanes"
+      "144 installed consumer and host lanes"
+      "124 required libretro lanes")
     string(FIND "${TWX_PHASE42_MATRIX_SECTION}" "${TWX_PHASE42_FIELD}"
       TWX_PHASE42_FIELD_POSITION)
     if(TWX_PHASE42_FIELD_POSITION EQUAL -1)
@@ -2820,9 +2829,9 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
       "INVENTORY_MATRIX_MISSING: Phase 43 lane list has ${TWX_PHASE43_LANE_COUNT}, expected 16")
   endif()
   foreach(TWX_PHASE43_FIELD IN ITEMS
-      "273 required core lanes"
-      "142 installed consumer and host lanes"
-      "121 required libretro lanes")
+      "274 required core lanes"
+      "144 installed consumer and host lanes"
+      "124 required libretro lanes")
     string(FIND "${TWX_PHASE43_MATRIX_SECTION}" "${TWX_PHASE43_FIELD}"
       TWX_PHASE43_FIELD_POSITION)
     if(TWX_PHASE43_FIELD_POSITION EQUAL -1)
@@ -2880,9 +2889,9 @@ if(DEFINED TWX_CHECK_DOCUMENTATION_ONLY AND TWX_CHECK_DOCUMENTATION_ONLY)
       "INVENTORY_MATRIX_MISSING: Phase 45 lane list has ${TWX_PHASE45_LANE_COUNT}, expected 1")
   endif()
   foreach(TWX_PHASE45_FIELD IN ITEMS
-      "273 required core lanes"
-      "142 installed consumer and host lanes"
-      "121 required libretro lanes"
+      "274 required core lanes"
+      "144 installed consumer and host lanes"
+      "124 required libretro lanes"
       "SWEEP_CONTROLS_PASSED"
       "SWEEP_PASSED")
     string(FIND "${TWX_PHASE45_MATRIX_SECTION}" "${TWX_PHASE45_FIELD}"
@@ -4372,6 +4381,8 @@ if(TWX_BUILD_HOST)
   file(COPY "${TWX_PROJECT_ROOT}/tests/fixtures/diagnostic_recipe.c"
     "${TWX_PROJECT_ROOT}/tests/fixtures/diagnostic_recipe_internal.h"
     "${TWX_PROJECT_ROOT}/tests/fixtures/diagnostic_expectations.h"
+    "${TWX_PROJECT_ROOT}/tests/fixtures/restore_guest.h"
+    "${TWX_PROJECT_ROOT}/tests/fixtures/board_state_guest.h"
     DESTINATION "${TWX_EXTERNAL_SOURCE}/tests/fixtures")
   file(MAKE_DIRECTORY "${TWX_EXTERNAL_SOURCE}/tests/perf")
   file(COPY "${TWX_PROJECT_ROOT}/tests/perf/game2048_perf.c" "${TWX_PROJECT_ROOT}/tests/perf/game2048_controls.cmake" "${TWX_PROJECT_ROOT}/tests/perf/launch_probe.c"

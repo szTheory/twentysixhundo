@@ -8,12 +8,10 @@
 #include <stdint.h>
 
 /* One bounded retro_run accumulates at most this many mono 48 kHz samples
- * before it must publish or discard them. The presentation's own no-sync
- * refusal bounds a non-publishing span per domain: NTSC at 228 * 320 = 72,960
- * color clocks (979 samples at 528000/39375000), PAL at 228 * 352 = 80,256
- * color clocks (1,087 samples at 528000/39015834). Both fit within 1,152,
- * the hard ceiling that turns an unexpected
- * span into a bounded adapter stop rather than a buffer write. */
+ * before it must publish or discard them. One call consumes at most 353 chunks,
+ * 80,484 color clocks: 1,080 samples at 528000/39375000 (NTSC) or 1,090 at
+ * 528000/39015834 (PAL). Both fit within 1,152, the hard ceiling that turns an
+ * unexpected span into a bounded adapter stop rather than a buffer write. */
 #define TWX_LIBRETRO_AUDIO_CAPACITY 1152u
 
 /* The core accessor produces at most 4 samples for one 228-clock chunk

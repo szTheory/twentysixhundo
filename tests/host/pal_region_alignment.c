@@ -10,8 +10,8 @@
  * The admitted diagnostic cannot publish from reset: its first eight frames use
  * 1- and 2-line VSYNC pulses (measured; see 60-RESEARCH.md Pitfall 1) while the
  * presentation only qualifies a boundary after three consecutive VSYNC-high h=0
- * samples, so a from-reset presentation refuses at the 80,257-clock no-sync
- * bound during frame 2. That refusal is the bound working as designed. This
+ * samples, so a from-reset presentation refuses at the 144,097-clock startup
+ * no-sync bound during frame 3. That refusal is the bound working as designed. This
  * lane warms the machine 2,400 lines and never re-admits or edits the fixture.
  *
  * Line convention. The presentation anchors on the line on which VSYNC *falls*,

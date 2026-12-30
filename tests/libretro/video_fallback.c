@@ -2,22 +2,27 @@
  *
  * The harness dlopens the built module through harness_common, loads the
  * authored "frame-stall" guest (a guest that consumes clocks but never writes
- * VSYNC) and drives four bounded retro_run calls. The adapter must stop at the
- * presentation's own 72,960-color-clock no-sync refusal, publish no frame,
- * emit exactly one bounded path-free diagnostic after load, and return
- * immediately on later calls while still polling input once per call.
+ * VSYNC) and drives five bounded retro_run calls. The first call ends at the
+ * chunk cap with a NULL frame and no stop. The second must stop at the
+ * presentation's own 136,800-color-clock startup no-sync refusal, publish no
+ * frame and emit exactly one bounded path-free diagnostic after load. Later
+ * calls return immediately while still polling input once per call.
  *
  * The message baseline is captured after load, not assumed to be zero: the
  * shared recording environment refuses RETRO_ENVIRONMENT_GET_VARIABLE, so the
  * mapper resolution emits one unset/unknown-mapper warning during
  * retro_load_game. Only the post-load diagnostic is counted.
  *
+ * Two guests are then each restored once and must still stop, for the same
+ * reasons, with no further restore.
+ *
  * A live lockstep reference runs the same machine, fixture, all-zero input and
  * 228-clock chunks through its own twx_presentation_consume. It proves the
- * actual trigger is the presentation's no-sync bound at or before chunk 321,
- * not the 352-chunk outer safety cap. The "unbounded" control models a harness
- * loop that ignores the consume refusal and shows it would advance far past
- * both the cap and 72,960 clocks, while the real adapter stays bounded. */
+ * actual trigger is the presentation's startup no-sync bound on chunk 601, in
+ * the second call, and not an outer safety cap. The "unbounded" control models
+ * a harness loop that ignores the consume refusal and shows it would advance
+ * far past both the cap and 136,800 clocks, while the real adapter stays
+ * bounded. */
 
 #include "harness_common.h"
 #include "instance.h"
@@ -37,18 +42,24 @@
 #define TWX_CHUNK TWX_LIBRETRO_CHUNK
 #define TWX_MAX_CHUNKS TWX_LIBRETRO_MAX_CHUNKS
 
-/* Pinned mirror: 228 clocks per line times the 320-line maximum frame length,
- * the bound twx_presentation_consume enforces. It is private to
- * hosts/sdl3/presentation.c, which this phase's protected-tree rule keeps
- * unchanged, so the harness pins the documented value and the lane fails
- * closed if the presentation contract moves. */
-#define TWX_NO_SYNC_BOUND (228u * 320u)
+/* Pinned mirror: 228 clocks per line times the 600-line NTSC startup bound
+ * twx_presentation_consume enforces before the first frame boundary. The
+ * harness pins the documented value so the lane fails closed if the
+ * presentation contract moves. */
+#define TWX_NO_SYNC_BOUND (228u * 600u)
 
 /* The refusal lands on the first chunk whose cumulative clocks exceed the
  * bound; derive that 1-based chunk index from the pinned bound and the adapter
  * chunk rather than hardcoding it. At 228 clocks the bound is reached exactly
- * at chunk 320, so the refusal fires on chunk 321. */
-#define TWX_NO_SYNC_MAX_CHUNKS ((TWX_NO_SYNC_BOUND / TWX_CHUNK) + 1u)
+ * at chunk 600, so the refusal fires on chunk 601: the 248th of the second
+ * call. */
+#define TWX_NO_SYNC_REFUSAL_CHUNK ((TWX_NO_SYNC_BOUND / TWX_CHUNK) + 1u)
+_Static_assert(TWX_NO_SYNC_REFUSAL_CHUNK > TWX_MAX_CHUNKS &&
+                   TWX_NO_SYNC_REFUSAL_CHUNK <= 2u * TWX_MAX_CHUNKS,
+               "a never-VSYNC guest must stop in its second call");
+
+/* The serialized payload is the frozen NTSC snapshot. */
+#define TWX_FALLBACK_STATE_SIZE 692u
 
 /* The diagnostic is capped at the adapter's message capacity. */
 #define TWX_DIAGNOSTIC_CAPACITY TWX_LIBRETRO_MESSAGE_CAPACITY
@@ -152,13 +163,13 @@ static bool reference_chunk(twx_fallback_reference *ref)
     return true;
 }
 
-/* Advance until the presentation refuses the never-VSYNC span or the outer cap
- * is reached, recording the 1-based chunk index at refusal. */
+/* Advance until the presentation refuses the never-VSYNC span, for at most two
+ * calls' worth of chunks, recording the 1-based chunk index at refusal. */
 static void reference_advance_until_refusal(twx_fallback_reference *ref)
 {
     unsigned chunk;
 
-    for (chunk = 1; chunk <= TWX_MAX_CHUNKS; ++chunk) {
+    for (chunk = 1; chunk <= 2u * TWX_MAX_CHUNKS; ++chunk) {
         if (!reference_chunk(ref)) {
             ref->refused = true;
             ref->stop_chunk = chunk;
@@ -221,6 +232,8 @@ static void assert_no_audio_batch(unsigned before_audio, unsigned before_batch)
 static void assert_diagnostic(void)
 {
     const char *text = twx_harness_rec.last_message;
+    unsigned long long reason = 0;
+    unsigned long long chunks = 0;
     unsigned long long native_boundaries = 0;
     unsigned long long published_frames = 0;
 
@@ -234,6 +247,12 @@ static void assert_diagnostic(void)
     twx_harness_require(strstr(text, "reason=") != NULL &&
                         strstr(text, "chunks=") != NULL,
         "the stop diagnostic lacks the reason/chunks fields");
+    twx_harness_require(parse_counter(text, "reason=", &reason) &&
+                        reason == TWX_VIDEO_STOP_PRESENTATION_REFUSED,
+        "the never-VSYNC guest did not stop at the presentation refusal");
+    twx_harness_require(parse_counter(text, "chunks=", &chunks) &&
+                        chunks == TWX_NO_SYNC_REFUSAL_CHUNK - TWX_MAX_CHUNKS,
+        "the never-VSYNC stop did not land on the startup bound");
     twx_harness_require(
         parse_counter(text, "native_boundaries=", &native_boundaries),
         "the stop diagnostic lacks native_boundaries=");
@@ -248,9 +267,10 @@ static void assert_diagnostic(void)
         "native_boundaries - published_frames exceeded the difference bound");
 }
 
-/* The qualified-sync guest must stop for the documented difference invariant,
- * not for the presentation refusal or an advance failure, and the diagnostic
- * must carry the native count that exceeded the presentation's frame count. */
+/* The qualified-sync guest must stop for the unpublished-boundary bound, not
+ * for the presentation refusal or an advance failure, and the diagnostic must
+ * carry four boundaries: the one that only anchored and three in a row that
+ * published nothing. */
 static void assert_invariant_diagnostic(void)
 {
     const char *text = twx_harness_rec.last_message;
@@ -272,16 +292,17 @@ static void assert_invariant_diagnostic(void)
         "the invariant stop diagnostic lacks published_frames=");
     twx_harness_require(published_frames == 0u,
         "the qualified-sync guest reported a complete frame");
-    twx_harness_require(native_boundaries > published_frames + 1u,
-        "the stop did not report a native boundary difference above one");
+    twx_harness_require(native_boundaries == 4u,
+        "the stop did not come on the third unpublished boundary after the "
+        "anchor");
 }
 
 /* Publish one complete frame in a prior content session, then unload. The
  * unload is a full reset: native_boundaries is cleared and the adapter captures
  * the presentation's preserved lifetime frame generation as frames_base. The
- * qualified-sync guest loaded next must still stop on its second boundary,
- * which proves the difference invariant is measured reset-relative rather than
- * against the lifetime generation. */
+ * qualified-sync guest loaded next must still stop on its fourth boundary, which
+ * proves the unpublished-boundary count restarts at a reset rather than
+ * carrying the previous session's publications. */
 static int run_publish_before_sync_phase(twx_harness_lib *api)
 {
     struct retro_game_info game;
@@ -313,8 +334,9 @@ static int run_publish_before_sync_phase(twx_harness_lib *api)
 }
 
 /* Second guest in the same module instance: qualified VSYNC falls without a
- * complete frame. Call 1 observes one boundary and does not stop; call 2
- * observes the next and must stop with exactly one diagnostic. */
+ * complete frame. Each call observes one boundary. The first only anchors, so
+ * calls 1 to 3 do not stop; call 4 is the third in a row to publish nothing and
+ * must stop with exactly one diagnostic. */
 static int run_sync_no_frame_phase(twx_harness_lib *api)
 {
     struct retro_game_info game;
@@ -342,23 +364,27 @@ static int run_sync_no_frame_phase(twx_harness_lib *api)
      * publication during this guest rather than a lifetime zero. */
     nonnull_before = twx_harness_rec.video_nonnull_calls;
 
-    before_video = twx_harness_rec.video_calls;
-    before_audio = twx_harness_rec.audio_calls;
-    before_batch = twx_harness_rec.audio_batch_calls;
-    before_poll = twx_harness_rec.input_poll_calls;
-    api->run();
-    twx_harness_require(twx_harness_rec.video_calls == before_video + 1u,
-        "the qualified-sync first call did not emit exactly one video callback");
-    twx_harness_require(!twx_harness_rec.video_has_frame &&
-                        twx_harness_rec.video_width == 0u &&
-                        twx_harness_rec.video_height == 0u &&
-                        twx_harness_rec.video_pitch == 0u,
-        "the qualified-sync first call did not submit a zero-geometry NULL frame");
-    twx_harness_require(twx_harness_rec.input_poll_calls == before_poll + 1u,
-        "the qualified-sync first call did not poll input once");
-    twx_harness_require(twx_harness_rec.message_count == messages_after_load,
-        "the qualified-sync first call stopped before exceeding the bound");
-    assert_no_audio_batch(before_audio, before_batch);
+    for (call = 1u; call <= 3u; ++call) {
+        before_video = twx_harness_rec.video_calls;
+        before_audio = twx_harness_rec.audio_calls;
+        before_batch = twx_harness_rec.audio_batch_calls;
+        before_poll = twx_harness_rec.input_poll_calls;
+        api->run();
+        twx_harness_require(twx_harness_rec.video_calls == before_video + 1u,
+            "a qualified-sync call did not emit exactly one video callback");
+        twx_harness_require(!twx_harness_rec.video_has_frame &&
+                            twx_harness_rec.video_width == 0u &&
+                            twx_harness_rec.video_height == 0u &&
+                            twx_harness_rec.video_pitch == 0u,
+            "a qualified-sync call did not submit a zero-geometry NULL frame");
+        twx_harness_require(
+            twx_harness_rec.input_poll_calls == before_poll + 1u,
+            "a qualified-sync call did not poll input once");
+        twx_harness_require(
+            twx_harness_rec.message_count == messages_after_load,
+            "the qualified-sync guest stopped before its fourth boundary");
+        assert_no_audio_batch(before_audio, before_batch);
+    }
 
     before_video = twx_harness_rec.video_calls;
     before_audio = twx_harness_rec.audio_calls;
@@ -398,6 +424,123 @@ static int run_sync_no_frame_phase(twx_harness_lib *api)
     twx_harness_phase = TWX_PHASE_UNLOADING;
     api->unload_game();
     return 0;
+}
+
+/* One restore must not leave a stop rule off. After `calls_before` calls the
+ * guest is restored once, to `saved` or with no `saved` to its own state at that
+ * point, and then runs on with no further restore. It must stop for `reason` on
+ * call `stop_call`, not before, and the diagnostic must count its boundaries
+ * from the restore. */
+static void run_restored_stop_phase(twx_harness_lib *api, const uint8_t *image,
+    const uint8_t *saved, unsigned calls_before, unsigned stop_call,
+    unsigned reason, unsigned boundaries)
+{
+    struct retro_game_info game;
+    uint8_t state[TWX_FALLBACK_STATE_SIZE];
+    unsigned long long reported_reason = 0;
+    unsigned long long native_boundaries = 0;
+    unsigned long long published_frames = 0;
+    unsigned messages;
+    unsigned call;
+
+    memset(&game, 0, sizeof game);
+    game.data = image;
+    game.size = TWX_FIXTURE_ROM_SIZE;
+    twx_harness_phase = TWX_PHASE_LOADED;
+    twx_harness_require(api->load_game(&game),
+        "restored-stop content load was refused");
+
+    messages = twx_harness_rec.message_count;
+    for (call = 0u; call < calls_before; ++call)
+        api->run();
+    if (saved)
+        memcpy(state, saved, sizeof state);
+    else
+        twx_harness_require(api->serialize(state, sizeof state),
+            "retro_serialize refused a state before the stop");
+    twx_harness_require(api->unserialize(state, sizeof state),
+        "retro_unserialize refused a state before the stop");
+    for (call = 1u; call < stop_call; ++call) {
+        api->run();
+        twx_harness_require(twx_harness_rec.message_count == messages,
+            "a restored guest stopped too early");
+    }
+    api->run();
+    twx_harness_require(twx_harness_rec.message_count == messages + 1u,
+        "a restored guest that must stop kept running");
+    twx_harness_require(
+        parse_counter(twx_harness_rec.last_message, "reason=",
+            &reported_reason) && reported_reason == reason,
+        "a restored guest stopped for another reason");
+    twx_harness_require(
+        parse_counter(twx_harness_rec.last_message, "published_frames=",
+            &published_frames) && published_frames == 0u,
+        "a restored guest reported a complete frame");
+    twx_harness_require(
+        parse_counter(twx_harness_rec.last_message, "native_boundaries=",
+            &native_boundaries) && native_boundaries == boundaries,
+        "a restored guest did not count its boundaries from the restore");
+
+    twx_harness_phase = TWX_PHASE_UNLOADING;
+    api->unload_game();
+}
+
+/* A native state taken part way through a line, ten lines after the guest's
+ * second boundary. The session's kept presentation is at a line start, so it
+ * refuses the first chunk after this restore and is reset and fed again. */
+static void make_mid_line_state(const uint8_t *image, uint8_t *state)
+{
+    twx_fallback_reference ref;
+    twx_av_sample samples[TWX_CHUNK];
+    twx_output_buffers output;
+    twx_advance_result result;
+    twx_input input;
+    size_t written = 0u;
+    unsigned line;
+
+    reference_open(&ref, image, TWX_FIXTURE_ROM_SIZE);
+    while (ref.native_boundaries < 2u)
+        twx_harness_require(reference_chunk(&ref),
+            "the reference refused a span before the mid-line state");
+    for (line = 0; line < 10u; ++line)
+        twx_harness_require(reference_chunk(&ref),
+            "the reference refused a span before the mid-line state");
+    memset(&input, 0, sizeof input);
+    memset(&result, 0, sizeof result);
+    output.samples = samples;
+    output.capacity_color_clocks = 117u;
+    output.requested_channels = TWX_CAPTURE_VIDEO | TWX_CAPTURE_AUDIO;
+    twx_harness_require(
+        twx_machine_advance(ref.machine, &input, 117u, &output,
+            &result) == TWX_OK &&
+        twx_machine_save_snapshot(ref.machine, state, TWX_FALLBACK_STATE_SIZE,
+            &written) == TWX_OK &&
+        written == TWX_FALLBACK_STATE_SIZE,
+        "mid-line state save failed");
+    reference_close(&ref);
+}
+
+/* The never-VSYNC guest ends its first call after the restore at the chunk cap
+ * and is refused in the second. The never-completing guest's first boundary
+ * after the restore is not counted, so it stops on its fourth call. */
+static void run_restored_stop_phases(twx_harness_lib *api)
+{
+    uint8_t image[TWX_FIXTURE_ROM_SIZE];
+    uint8_t state[TWX_FALLBACK_STATE_SIZE];
+
+    twx_harness_require(
+        twx_fixture_build_frame_stall(image, sizeof image) == sizeof image,
+        "frame-stall fixture build failed");
+    run_restored_stop_phase(api, image, NULL, 1u, 2u,
+        TWX_VIDEO_STOP_PRESENTATION_REFUSED, 0u);
+
+    twx_harness_require(build_sync_no_frame_image(image),
+        "qualified-sync fixture build failed");
+    run_restored_stop_phase(api, image, NULL, 2u, 4u,
+        TWX_VIDEO_STOP_BOUNDARY_INVARIANT, 4u);
+    make_mid_line_state(image, state);
+    run_restored_stop_phase(api, image, state, 2u, 4u,
+        TWX_VIDEO_STOP_BOUNDARY_INVARIANT, 4u);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -451,7 +594,27 @@ static int run_fallback_lane(const char *path, twx_fallback_measure *measure,
      * adapter's post-load diagnostic is counted. */
     messages_after_load = twx_harness_rec.message_count;
 
-    /* Call 1: the presentation refuses the never-VSYNC span and the adapter
+    /* Call 1: the chunk cap ends the call inside the startup bound, with one
+     * zero-geometry NULL frame, no audio and no stop. */
+    before_video = twx_harness_rec.video_calls;
+    before_audio = twx_harness_rec.audio_calls;
+    before_batch = twx_harness_rec.audio_batch_calls;
+    before_poll = twx_harness_rec.input_poll_calls;
+    api.run();
+    twx_harness_require(twx_harness_rec.video_calls == before_video + 1u,
+        "the startup call did not emit exactly one video callback");
+    twx_harness_require(!twx_harness_rec.video_has_frame &&
+                        twx_harness_rec.video_width == 0u &&
+                        twx_harness_rec.video_height == 0u &&
+                        twx_harness_rec.video_pitch == 0u,
+        "the startup call did not submit a zero-geometry NULL frame");
+    assert_no_audio_batch(before_audio, before_batch);
+    twx_harness_require(twx_harness_rec.input_poll_calls == before_poll + 1u,
+        "the startup call did not poll input exactly once");
+    twx_harness_require(twx_harness_rec.message_count == messages_after_load,
+        "the never-VSYNC guest stopped in its first call");
+
+    /* Call 2: the presentation refuses the never-VSYNC span and the adapter
      * enters the stopped state, then submits one zero-geometry NULL frame. */
     before_video = twx_harness_rec.video_calls;
     before_audio = twx_harness_rec.audio_calls;
@@ -459,12 +622,12 @@ static int run_fallback_lane(const char *path, twx_fallback_measure *measure,
     before_poll = twx_harness_rec.input_poll_calls;
     api.run();
     twx_harness_require(twx_harness_rec.video_calls == before_video + 1u,
-        "the first retro_run did not emit exactly one video callback");
+        "the stop call did not emit exactly one video callback");
     twx_harness_require(!twx_harness_rec.video_has_frame &&
                         twx_harness_rec.video_width == 0u &&
                         twx_harness_rec.video_height == 0u &&
                         twx_harness_rec.video_pitch == 0u,
-        "the first retro_run did not submit a zero-geometry NULL frame");
+        "the stop call did not submit a zero-geometry NULL frame");
     twx_harness_require(twx_harness_rec.video_nonnull_calls == 0u,
         "a never-VSYNC guest published a non-NULL frame");
     twx_harness_require(twx_harness_rec.audio_calls == before_audio,
@@ -474,13 +637,13 @@ static int run_fallback_lane(const char *path, twx_fallback_measure *measure,
         "retro_run did not poll input exactly once");
     twx_harness_require(
         twx_harness_rec.message_count == messages_after_load + 1u,
-        "the first retro_run did not emit exactly one post-load diagnostic");
+        "the stop call did not emit exactly one post-load diagnostic");
     assert_diagnostic();
     measure->message_delta = twx_harness_rec.message_count - messages_after_load;
 
-    /* Calls 2-4: the stopped state returns immediately and polls input once,
+    /* Calls 3-5: the stopped state returns immediately and polls input once,
      * adding no video callback and no further diagnostic. */
-    for (call = 2u; call <= 4u; ++call) {
+    for (call = 3u; call <= 5u; ++call) {
         before_video = twx_harness_rec.video_calls;
         before_audio = twx_harness_rec.audio_calls;
         before_batch = twx_harness_rec.audio_batch_calls;
@@ -499,16 +662,13 @@ static int run_fallback_lane(const char *path, twx_fallback_measure *measure,
     }
 
     /* The live reference proves the presentation's no-sync refusal is the
-     * trigger, at or before chunk 321, and never the 352-chunk cap. */
+     * trigger, on chunk 601, and never an outer cap. */
     reference_open(&ref, image, sizeof image);
     reference_advance_until_refusal(&ref);
     twx_harness_require(ref.refused,
         "the reference presentation never refused the never-VSYNC span");
-    twx_harness_require(ref.stop_chunk > 0u &&
-                        ref.stop_chunk <= TWX_NO_SYNC_MAX_CHUNKS,
-        "the reference refusal was not at or before the derived no-sync chunk");
-    twx_harness_require(ref.stop_chunk < TWX_MAX_CHUNKS,
-        "the reference reached the 352-chunk cap instead of the no-sync refusal");
+    twx_harness_require(ref.stop_chunk == TWX_NO_SYNC_REFUSAL_CHUNK,
+        "the reference refusal was not on the derived no-sync chunk");
     twx_harness_require(ref.presentation.frames == 0u,
         "the reference published a frame for a never-VSYNC guest");
     twx_harness_require(ref.native_boundaries == 0u,
@@ -523,17 +683,18 @@ static int run_fallback_lane(const char *path, twx_fallback_measure *measure,
 
     /* Publish a frame in a prior session, unload (a full reset), then load the
      * qualified-sync guest. The reset-relative bound must still stop on the
-     * guest's second boundary even though the presentation preserved its
+     * guest's third boundary even though the presentation preserved its
      * lifetime frame generation. */
     if (run_publish_before_sync_phase(&api) != 0)
         return 1;
 
     /* The never-VSYNC guest proves the presentation refusal. A second guest in
      * the same module instance qualifies VSYNC falls but never completes a
-     * frame, proving the documented native_boundaries - published_frames
-     * bound is enforced by the adapter itself. */
+     * frame, proving the adapter's own bound on unpublished boundaries. */
     if (run_sync_no_frame_phase(&api) != 0)
         return 1;
+
+    run_restored_stop_phases(&api);
 
     twx_harness_phase = TWX_PHASE_DEINITING;
     api.deinit();
@@ -561,7 +722,7 @@ static int run_fallback_lane(const char *path, twx_fallback_measure *measure,
 /* ------------------------------------------------------------------------- */
 
 /* A model loop that ignores the consume refusal keeps advancing past both the
- * 352-chunk budget and the 72,960-clock no-sync bound. The real adapter must
+ * 353-chunk cap and the 136,800-clock startup bound. The real adapter must
  * stay bounded; a model that also stops is a control failure. */
 static int run_control_unbounded(const char *path)
 {

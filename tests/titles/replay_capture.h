@@ -20,7 +20,8 @@
 
 /* The derived no-sync chunk bound: 228 clocks per line times the
  * presentation's 320-line maximum frame length is 72,960 clocks, which is
- * reached exactly at chunk 320, so the refusal fires on chunk 321. */
+ * reached exactly at chunk 320, so the refusal fires on chunk 321. That is the
+ * bound after a frame boundary; before the first one it is 600 lines. */
 #define TWX_TITLE_NO_SYNC_CHUNKS 321u
 
 _Static_assert((uint64_t)TWX_TITLE_NO_SYNC_CHUNKS * (uint64_t)TWX_TITLE_CHUNK >

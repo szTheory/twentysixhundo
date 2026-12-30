@@ -404,6 +404,13 @@ if(UNIX)
     "determinism_lint_refusals|core")
 endif()
 
+# The release safety controls run no compiled project code, so sanitized builds
+# leave them to the regular mode, which publication also requires.
+if(UNIX AND NOT TWX_ENABLE_SANITIZERS)
+  list(APPEND TWX_REQUIRED_TESTS
+    "release_controls|core")
+endif()
+
 # Host registrations are separate from the invariant headless inventory.
 set(TWX_REQUIRED_HOST_TESTS installed_sdl3_tracer installed_sdl3_build_controls installed_sdl3_presentation installed_sdl3_source_pixels installed_sdl3_video installed_sdl3_files installed_sdl3_controls installed_sdl3_events installed_sdl3_pcm installed_sdl3_pacing installed_sdl3_audio_queue installed_sdl3_perf_controls installed_sdl3_inventory_controls installed_sdl3_f8game installed_sdl3_object_picture)
 list(APPEND TWX_REQUIRED_HOST_TESTS installed_sdl3_beacon_f6_route)
@@ -495,6 +502,12 @@ if(UNIX)
   list(APPEND TWX_REQUIRED_HOST_TESTS installed_sdl3_first_fault)
   list(APPEND TWX_REQUIRED_HOST_MARKERS
     "installed_sdl3_first_fault|SDL3_FIRST_FAULT_PASS")
+  list(APPEND TWX_REQUIRED_HOST_TESTS
+    installed_sdl3_board_state
+    installed_sdl3_board_state_skipped_restore)
+  list(APPEND TWX_REQUIRED_HOST_MARKERS
+    "installed_sdl3_board_state|SDL3_BOARD_STATE_PASS"
+    "installed_sdl3_board_state_skipped_restore|SDL3_BOARD_STATE_SKIPPED_RESTORE_PASS")
 endif()
 
 # Linux-only libretro lanes. These are registered only when the opt-in
@@ -547,6 +560,9 @@ set(TWX_REQUIRED_LIBRETRO_TESTS
   libretro_audio_lifecycle_missing_stop_silence
   libretro_audio_lifecycle_audio_after_stop
   libretro_audio_lifecycle_pal_stop_silence
+  libretro_restore_continuity
+  libretro_board_state
+  libretro_board_state_skipped_restore
   libretro_savestate
   libretro_savestate_refusal
   libretro_savestate_legacy_extents

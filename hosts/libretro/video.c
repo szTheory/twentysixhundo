@@ -9,12 +9,16 @@
  * and only the presentation's stable published front is ever submitted: the
  * in-progress assembly array is never named here.
  *
- * The loop is bounded twice: TWX_LIBRETRO_MAX_CHUNKS is the outer cap, and the
- * presentation itself refuses a span once clocks_since_sync exceeds the
- * selected region's bound: 72,960 clocks for NTSC or 80,256 for PAL. A guest that never asserts
- * VSYNC therefore stops at the presentation refusal before the cap is reached;
- * the refusal is a fatal bounded stop, never a retry. There is no sleep, host
- * clock read or self-pacing call anywhere in this file or the presentation. */
+ * The loop is bounded twice: TWX_LIBRETRO_MAX_CHUNKS caps one call, and the
+ * presentation refuses a span once clocks_since_sync exceeds the selected
+ * region's bound. Once a frame boundary has been seen that is 72,960 clocks for
+ * NTSC or 80,256 for PAL. Before the first boundary, and again after a restore,
+ * it is 136,800 or 144,096, which is more than one call: a guest that never
+ * asserts VSYNC spends the cap on its first call and stops at the refusal on its
+ * second. The refusal is a fatal bounded stop. The one exception is the first
+ * chunk after a restore, which may be fed a second time to a reset presentation.
+ * There is no sleep, host clock read or self-pacing call anywhere in this file
+ * or the presentation. */
 
 #include "instance.h"
 #include "video.h"
@@ -36,19 +40,32 @@ typedef struct twx_libretro_video_state {
      * submitted height is always the loaded row's crop height. */
     uint16_t rgb565[TWX_HOST_WIDTH * TWX_PRESENTATION_MAX_HEIGHT];
     enum retro_pixel_format pixel_format;
+    /* The machine's boundary count, held level with the kept presentation's so
+     * the two can be compared: it restarts at a reset, and a restore sets it to
+     * the presentation's. */
     uint64_t native_boundaries;
-    /* The presentation's complete-frame generation captured at the last reset.
-     * native_boundaries is cleared on every reset while the presentation
-     * deliberately preserves frames, so the documented difference invariant
-     * must be measured against frames published since this baseline. */
+    /* native_boundaries at the last reset or restore. The diagnostic's
+     * native_boundaries= counts from this baseline. */
+    uint64_t boundaries_base;
+    /* The presentation's complete-frame generation captured at the last reset
+     * or restore. The presentation preserves frames across both, so the
+     * diagnostic's published_frames= counts from this baseline. */
     uint64_t frames_base;
+    /* The presentation's boundary count where the unpublished run last
+     * restarted. Boundaries past it have published nothing. */
+    uint64_t published_boundaries;
     uint64_t guest_cc;
     bool last_frame_valid;
     bool stopped;
-    /* Set by a successful restore: the native machine's guest clock jumped
-     * back, so the next advance re-anchors instead of comparing against the
-     * continuous-session clock. */
-    bool guest_clock_pending;
+    /* Set by a successful restore and cleared by the next chunk. That chunk
+     * re-anchors the guest clock, which jumped to the saved value, and may
+     * restart assembly once if the kept presentation refuses it. */
+    bool restore_pending;
+    /* Set by a successful restore until the presentation counts its next
+     * boundary. Until then the two boundary counters cannot be compared: the
+     * kept presentation may count an edge the restored machine never counted,
+     * or miss one it did. */
+    bool boundaries_unsettled;
     int stop_reason;
     unsigned last_chunk_count;
 } twx_libretro_video_state;
@@ -111,7 +128,8 @@ void twx_libretro_video_stop(int reason)
         "twentysixhundo: video stopped reason=%d chunks=%u "
         "native_boundaries=%llu published_frames=%llu",
         reason, g_video.last_chunk_count,
-        (unsigned long long)g_video.native_boundaries,
+        (unsigned long long)(g_video.native_boundaries -
+            g_video.boundaries_base),
         (unsigned long long)(g_video.presentation.frames - g_video.frames_base));
     twx_libretro_emit_message(text, RETRO_LOG_ERROR);
 }
@@ -165,18 +183,21 @@ void twx_libretro_video_reset(bool full)
 {
     /* A native lifecycle operation invalidates assembly but preserves the
      * complete front image and its publication generation. Capture that
-     * preserved generation so the difference invariant below stays
-     * reset-relative: native_boundaries is cleared here while frames is not. */
+     * preserved generation so the diagnostic's counters stay reset-relative:
+     * the boundary counts are cleared here while frames is not. */
     twx_presentation_reset(&g_video.presentation);
     /* The audio accumulator and stop flag live in the same lifecycle funnel as
      * the video state, so init, machine reset, unload and deinit all clear
      * them; only a full reset also zeroes the interleaved scratch. */
     twx_libretro_audio_reset(full);
     g_video.native_boundaries = 0;
+    g_video.boundaries_base = 0;
     g_video.frames_base = g_video.presentation.frames;
+    g_video.published_boundaries = g_video.presentation.boundaries;
     g_video.guest_cc = 0;
     g_video.stopped = false;
-    g_video.guest_clock_pending = false;
+    g_video.restore_pending = false;
+    g_video.boundaries_unsettled = false;
     g_video.stop_reason = 0;
     g_video.last_chunk_count = 0;
     if (full) {
@@ -194,10 +215,17 @@ bool twx_libretro_video_is_stopped(void)
 
 void twx_libretro_video_mark_restored(void)
 {
-    /* The restore already applied the machine state; only the cached clock and
-     * the stopped latch are adapter bookkeeping. A restore is not a lifecycle
-     * reset, so the presentation and the published front are preserved. */
-    g_video.guest_clock_pending = true;
+    /* The restore already applied the machine state. A restore is not a
+     * lifecycle reset, so the presentation and the published front are
+     * preserved; only the no-sync count and the adapter's counters restart,
+     * because what was counted so far belongs to the abandoned timeline. */
+    twx_presentation_mark_restored(&g_video.presentation);
+    g_video.native_boundaries = g_video.presentation.boundaries;
+    g_video.boundaries_base = g_video.presentation.boundaries;
+    g_video.published_boundaries = g_video.presentation.boundaries;
+    g_video.frames_base = g_video.presentation.frames;
+    g_video.restore_pending = true;
+    g_video.boundaries_unsettled = true;
     g_video.stopped = false;
     g_video.stop_reason = 0;
 }
@@ -205,8 +233,8 @@ void twx_libretro_video_mark_restored(void)
 void twx_libretro_video_run(const twx_input *input)
 {
     const uint64_t frames_before = g_video.presentation.frames;
-    const uint64_t pres_bounds_before = g_video.presentation.boundaries;
-    const uint64_t native_before = g_video.native_boundaries;
+    uint64_t pres_bounds_before = g_video.presentation.boundaries;
+    uint64_t native_before = g_video.native_boundaries;
     unsigned chunk;
 
     g_video.last_chunk_count = 0;
@@ -220,6 +248,7 @@ void twx_libretro_video_run(const twx_input *input)
         twx_av_sample samples[TWX_LIBRETRO_CHUNK];
         twx_output_buffers output;
         twx_advance_result result;
+        bool restored;
 
         output.samples = samples;
         output.capacity_color_clocks = TWX_LIBRETRO_CHUNK;
@@ -241,9 +270,9 @@ void twx_libretro_video_run(const twx_input *input)
          * against the continuous-session clock. */
         if (result.requested_color_clocks != TWX_LIBRETRO_CHUNK ||
             result.consumed_color_clocks > TWX_LIBRETRO_CHUNK ||
-            (!g_video.guest_clock_pending &&
+            (!g_video.restore_pending &&
              g_video.guest_cc > UINT64_MAX - result.consumed_color_clocks) ||
-            (g_video.guest_clock_pending
+            (g_video.restore_pending
                  ? result.guest_color_clock_after < result.consumed_color_clocks
                  : result.guest_color_clock_after !=
                        g_video.guest_cc + result.consumed_color_clocks) ||
@@ -254,7 +283,8 @@ void twx_libretro_video_run(const twx_input *input)
             break;
         }
         g_video.guest_cc = result.guest_color_clock_after;
-        g_video.guest_clock_pending = false;
+        restored = g_video.restore_pending;
+        g_video.restore_pending = false;
 
         if (g_video.native_boundaries >
             UINT64_MAX - result.observed_frame_boundaries) {
@@ -264,15 +294,47 @@ void twx_libretro_video_run(const twx_input *input)
         g_video.native_boundaries += result.observed_frame_boundaries;
 
         /* Any refusal, including the selected region's no-sync bound, is fatal: the
-         * presentation may already have advanced partial state. */
+         * presentation may already have advanced partial state. The first chunk
+         * after a restore is the exception: the kept presentation may be at
+         * another line phase than the restored machine. */
         if (result.samples_written) {
             int16_t pcm[TWX_LIBRETRO_AUDIO_SCRATCH_MAX];
             size_t pcm_count = 0u;
+            uint64_t bounds_before_chunk = g_video.presentation.boundaries;
+            bool consumed = twx_presentation_consume(&g_video.presentation,
+                samples, result.samples_written);
 
-            if (!twx_presentation_consume(&g_video.presentation, samples,
-                    result.samples_written)) {
+            if (!consumed && restored) {
+                /* Restart assembly once and feed the same samples again. The
+                 * presentation's boundary count restarts at zero, so both sides
+                 * rebase and this call's stop rule follows them. */
+                twx_presentation_reset(&g_video.presentation);
+                g_video.native_boundaries = result.observed_frame_boundaries;
+                g_video.boundaries_base = 0u;
+                g_video.published_boundaries = 0u;
+                bounds_before_chunk = 0u;
+                pres_bounds_before = 0u;
+                native_before = g_video.native_boundaries;
+                consumed = twx_presentation_consume(&g_video.presentation,
+                    samples, result.samples_written);
+            }
+            if (!consumed) {
                 twx_libretro_video_stop(TWX_VIDEO_STOP_PRESENTATION_REFUSED);
                 break;
+            }
+            /* A publication restarts the unpublished run. So does a boundary
+             * that publishes nothing whatever the guest does: the first after a
+             * presentation reset, which only anchors, and the first counted
+             * after a restore. */
+            if (g_video.presentation.frames != frames_before ||
+                (g_video.presentation.boundaries != bounds_before_chunk &&
+                 (bounds_before_chunk == 0u || g_video.boundaries_unsettled)))
+                g_video.published_boundaries =
+                    g_video.presentation.boundaries;
+            if (g_video.boundaries_unsettled &&
+                g_video.presentation.boundaries != bounds_before_chunk) {
+                g_video.native_boundaries = g_video.presentation.boundaries;
+                g_video.boundaries_unsettled = false;
             }
             /* Read the core accessor after the video consume. It returns only
              * this chunk's mono samples; a refusal (a count above the local
@@ -289,22 +351,24 @@ void twx_libretro_video_run(const twx_input *input)
             }
         }
 
-        if (g_video.native_boundaries < g_video.presentation.boundaries ||
-            g_video.native_boundaries - g_video.presentation.boundaries > 1) {
+        if (!g_video.boundaries_unsettled &&
+            (g_video.native_boundaries < g_video.presentation.boundaries ||
+             g_video.native_boundaries - g_video.presentation.boundaries >
+                 1)) {
             twx_libretro_video_stop(TWX_VIDEO_STOP_BOUNDARY_INVARIANT);
             break;
         }
 
-        /* The documented invariant compares native boundaries against complete
-         * assembled frames published since the last reset, not only the
-         * presentation's boundary counter. A guest can qualify VSYNC falls
-         * without ever completing the selected region's cropped frame; then presentation.boundaries
-         * rises with native_boundaries, so the check above stays at zero while
-         * native_boundaries grows once per call. Compare against the
-         * reset-relative publication count (frames_base was captured in the
-         * reset) and fail closed when the documented difference is exceeded. */
-        if (g_video.native_boundaries >
-            (g_video.presentation.frames - g_video.frames_base) + 1u) {
+        /* A guest can qualify VSYNC falls without ever completing the selected
+         * region's cropped frame; then both counters rise together and the check
+         * above stays satisfied. Stop after more than two boundaries in a row
+         * publish nothing, not counting the ones that restart the run above.
+         * Count the presentation's boundaries, because a VSYNC-off write on a
+         * line's last clock reaches the machine's count one chunk before the
+         * frame it publishes. A guest the presentation never counts still ends
+         * at its no-sync refusal. */
+        if (g_video.presentation.boundaries - g_video.published_boundaries >
+            2u) {
             twx_libretro_video_stop(TWX_VIDEO_STOP_BOUNDARY_INVARIANT);
             break;
         }

@@ -1295,7 +1295,7 @@ file(READ "${PROJECT_SOURCE_DIR}/hosts/sdl3/presentation.h" TWX_AUDIO_CONTROL_HE
 foreach(region baseline NTSC PAL)
   set(dir "${TWX_AUDIO_CONTROL_ROOT}/${region}")
   file(MAKE_DIRECTORY "${dir}/libretro" "${dir}/sdl3")
-  foreach(name audio.c audio.h instance.h libretro.h)
+  foreach(name audio.c audio.h video.h instance.h libretro.h)
     configure_file("${PROJECT_SOURCE_DIR}/hosts/libretro/${name}"
       "${dir}/libretro/${name}" COPYONLY)
   endforeach()
@@ -1459,6 +1459,19 @@ set_tests_properties(negative_controls PROPERTIES
   TIMEOUT 10
 )
 
+# Release safety controls: the publisher control groups and the qualification
+# controls, run together. UNIX only, and not in sanitized builds: the lane runs
+# no compiled project code and would add to the mode nearest its bound.
+if(UNIX AND NOT TWX_ENABLE_SANITIZERS)
+  add_test(NAME release_controls
+    COMMAND sh "${PROJECT_SOURCE_DIR}/tests/release_controls.sh"
+      "${CMAKE_COMMAND}" "${TWX_DASM_ARCHIVE}")
+  set_tests_properties(release_controls PROPERTIES
+    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+    TIMEOUT 180
+    PASS_REGULAR_EXPRESSION "RELEASE_CONTROLS_PASS")
+endif()
+
 set(TWX_REQUIRED_INVENTORY_ROOT
   "${CMAKE_CURRENT_BINARY_DIR}/required-inventory controls $(touch shell-injection-marker)")
 file(MAKE_DIRECTORY "${TWX_REQUIRED_INVENTORY_ROOT}")
@@ -1469,6 +1482,7 @@ add_test(NAME required_inventory
     "-DTWX_INVENTORY_CONTROL_ROOT=${TWX_REQUIRED_INVENTORY_ROOT}"
     "-DTWX_CTEST_EXECUTABLE=${CMAKE_CTEST_COMMAND}"
     "-DTWX_INVENTORY_CRASH_EXE=$<TARGET_FILE:negative_controls>"
+    "-DTWX_ENABLE_SANITIZERS=${TWX_ENABLE_SANITIZERS}"
     -DTWX_INVENTORY_CONTROL_ONLY=ON
     -P "${PROJECT_SOURCE_DIR}/scripts/verify-required-tests.cmake"
 )

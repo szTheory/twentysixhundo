@@ -6,8 +6,10 @@ selected target is qualified only by a fresh successful run of
 (without the host flag the same driver runs the SDL-free inventory),
 which runs the full canonical check once with the regular C17 configuration
 and once with AddressSanitizer plus UBSan. Each
-configuration uses a new marked build root and the same required core and
-relocated-consumer inventory. The script retains the transcripts under the
+configuration uses a new marked build root and the same required
+relocated-consumer inventory. Both also require the same core inventory, except
+that on UNIX the sanitized configuration omits `release_controls`, which runs
+no compiled project code. The script retains the transcripts under the
 ignored local `build/qualification-<run-id>/` directory after the check removes
 its marked build and external-consumer roots. It records toolchain identity,
 artifact hashes and the admitted fixture hashes before cleanup.
@@ -15,11 +17,13 @@ artifact hashes and the admitted fixture hashes before cleanup.
 ## Current qualification policy
 
 The regular deadline is 180 seconds and the sanitized deadline is 240 seconds
-per canonical run. The current UNIX inventory is 273 required core lanes,
-103 installed consumer lanes, 39 SDL3 host lanes (142 combined), and 121
+per canonical run. The current UNIX inventory is 274 required core lanes,
+103 installed consumer lanes, 41 SDL3 host lanes (144 combined), and 124
 required libretro lanes; non-UNIX uses 267 core and 139 combined installed
-lanes. Current snapshots are 692 bytes, formats 8 and 9. The latest completed
-pair is the Phase 67 observation below; release publication remains a separate gate.
+lanes. The sanitized UNIX mode requires 273 core lanes: the `release_controls`
+lane, which runs the publisher and qualification controls, is registered in the
+regular mode only. Current snapshots are 692 bytes, formats 8 and 9. The latest completed
+pair is the preview.3 observation below; release publication remains a separate gate.
 
 Phase 63 measured the guest expansion and retained all guests after eliminating
 duplicate keyed sweep work. Phase 65 completed sanitized in 172.843 s; Phase 66
@@ -30,6 +34,61 @@ headroom. Reassess at 192 s; a run reaching 240 s is incomplete, not an
 automatic reason to increase the bound. Regular remains at 180 s because its
 measured cost does not support a change. Full coverage, stage and per-test
 caps remain intact. See the [current wire contract](snapshot-format-v8.md).
+
+## Release control lane (2026-12-28)
+
+The required core lane `release_controls` runs `tests/release_controls.sh`: the
+snapshot, tag and workflow groups of `tests/publish_release_controls.sh` and
+`tests/qualification_controls.cmake`, all four at the same time. It passes only
+when all four exit 0 and each prints its own final marker. The qualification
+group runs with `GIT_DIR` naming a decoy repository, as a Git hook would leave
+it, and the lane fails if anything is written there. The publisher groups use a
+local Git remote and a stand-in `gh`, so none of them reaches GitHub. The lane
+needs `sh`, `git`, `python3`, `jq` and CMake and has a 180 s per-test
+timeout. It is registered on UNIX in the regular mode only, which the canonical
+check runs locally and in CI and which publication requires.
+
+Cost was measured on Darwin arm64 with 18 CPUs at commit `80738b5`, with other
+work on the host (load average 35 to 89):
+
+| Run | Snapshot | Tag | Workflow | Qualification | Elapsed |
+|---|---|---|---|---|---|
+| Groups one after another | 16 s | 27 s | 19 s | 10 s | 72 s |
+| Lane inside the canonical check | 11 s | 21 s | 11 s | 9 s | 21.35 s |
+
+That canonical check, regular mode with the SDL3 host, took 139 s wall: 60.38 s
+of core CTest and 25.28 s of installed CTest. It passed 274 core and 142
+installed lanes. Two earlier runs at lower load took 78 and 86 s with the lane at
+11.38 and 13.66 s, before four workflow cases were added. The sanitized check on
+the same commit passed 273 core and 142 installed lanes.
+
+On Linux the four groups ran once in a throwaway `ubuntu:24.04` container on
+arm64 (dash, mawk, Git 2.43.0, Python 3.12.3, jq 1.7, CMake 3.28.3) and passed
+in 9 s. That is a container observation, not a run on the x86_64 CI runner. No
+deadline was changed.
+
+## Changed board-state lanes (2026-12-28)
+
+Four required lanes save and restore board state that a guest has changed, using
+the two original guests in `tests/fixtures/board_state_guest.h`. Each publishes a
+frame on every loop. The F8SC guest keeps its frame counter only in SuperChip
+RAM, and the E0 guest moves all three slice selectors every frame. Every lane
+first requires the saved state to differ from the state at power-on.
+
+| Lane | Surface | What must hold |
+|---|---|---|
+| `installed_sdl3_board_state` | SDL3 host, UNIX | After an F6 save and an F7 resume in a fresh host, the pictures and the final 692-byte snapshot equal the uninterrupted run |
+| `installed_sdl3_board_state_skipped_restore` | SDL3 host, UNIX | Leaves out F7 and passes only when both the pictures and the snapshot differ |
+| `libretro_board_state` | built libretro module, Linux x86_64 | After a save, unload, reload and load of the state, the states match on every call and the pictures and audio from the second; a mid-run snapshot from the native API loads and keeps publishing in step with a native mirror |
+| `libretro_board_state_skipped_restore` | built libretro module, Linux x86_64 | Leaves out the load and passes only when both cases differ |
+
+Each lane restores into a fresh SDL3 host or a reloaded module. Its presentation
+only anchors on the first frame boundary, so no picture is compared for that
+boundary. These lanes do not cover a load into a session that has already
+published. They run NTSC, and of the SuperChip boards they run F8SC only. They do
+not load a state file written by the SDL3 application into the module. The
+application writes the native snapshot bytes unchanged, so a snapshot from the
+native API stands in for that file.
 
 ## Preview.3 local qualification (2026-12-28)
 
@@ -77,6 +136,51 @@ Whether that workflow token can list draft releases is unproven. The operator
 check before tagging does list drafts. A draft created after tagging could be
 missed, so before re-running any publish job an operator runs
 `sh scripts/publish-release.sh --assert-release-absent TAG`.
+
+## Preview.4 local qualification (2026-12-30)
+
+Reviewed base `50f32eeff1622929a60781b50046c3fd5215aac3`, token `dcde542030a39ecf8bdd8f42` and ordered 368-file manifest SHA-256
+`ad7ef3585c5ed8f4e7af7d646ab9d5f3c42b0fadee4500ebb60bb80f22f0e9d5`
+identify both passing modes. Manifest bytes matched the reviewed Git blobs and
+working tree. Darwin arm64 with SDL dummy drivers passed 274 core and 144
+installed lanes (103 consumer and 41 SDL3 host) regular, and 273 core and 144
+installed lanes under ASan+UBSan, with no skips or sanitizer findings.
+
+The pair took 238 s, inside the 180 s regular and 240 s sanitized bounds. From
+log times, the sanitized mode took about 151 s. Core and installed CTest took
+36.50 and 15.84 s regular, 50.40 and 41.47 s sanitized. Load was about 8 to 11.
+Earlier runs on the same day at load near 100 failed one 2 s control in
+`installed_game2048_play_controls`; no limit was changed.
+
+The pinned libretro driver passed 129 release and 112 sanitized tests with 124
+inventory names per mode, including the restore-continuity, board-state and
+skipped-restore lanes. The release-only packaging receipt staged
+`v0.13.0-preview.4`; the live version was `0.13.0`. CTest took 73.84 s release
+and 168.74 s sanitized; the driver took 474 s. The image ID was
+`sha256:ca69ab0b67f53a18b43c0bdda3b5a49c23bb1a6a46de8c77b060dec21b6b678d`.
+Linux x86_64 ran under emulation on arm64, not as native performance evidence.
+Physical-console accuracy and compatibility rates are not established;
+LADDER-03 remains owner-held. No publication result is asserted here.
+
+## v0.13.0-preview.3 release (2026-12-28)
+
+This is a local post-publication record. It is not part of the tagged tree or
+the published note.
+
+- Tag `v0.13.0-preview.3` dereferences to snapshot
+  `46407fe9d70be1263cd54f00165213898d9dbd41`, whose tree
+  `a650fe93467c3caac6f2393ee093987db4600b7e` equals qualified HEAD
+  `3de39488f11e4de7cea4cd04cbd3466034422069`.
+- Main CI run `52359751667` and tag run `52360400156` passed; all eight tag jobs
+  succeeded on attempt 1. The publish job confirmed access from installation
+  identity and merge settings.
+- The prerelease has four assets. Downloaded archives match their checksum files
+  and the package job logs: libretro
+  `b91040ec18213256c7ea9b54528677f1d08cb283e5b579756cfbe11dcee83bb5`, SDL3
+  `6066c4c91636cf9b5341e7de24dd9d245f6c0bdcdab6e5b886c386fd29ea71c5`. The
+  libretro artifact verifier passed against those bytes.
+- The release-test job took 700 s, of which the sanitized check took 322 s and
+  libretro 218 s.
 
 ## Preview.2 local qualification (2026-12-24)
 
@@ -188,11 +292,11 @@ The following table records the historical v0.12 target and inventory.
 | Core runtime dependencies | None |
 
 The core and installed additions are registered exactly once in the fail-closed inventory:
-the exact 273 core, 103 consumer and 39 SDL3 host entries match the committed
+the exact 274 core, 103 consumer and 41 SDL3 host entries match the committed
 manifest, no required lane is disabled, skipped or `WILL_FAIL`, and every host
 lane is matched to its own numbered marker row. The canonical check rejects a
 missing, extra, duplicated, disabled, skipped or inverted required lane before
-acceptance. The required libretro inventory is 121 lanes, measured in the pinned
+acceptance. The required libretro inventory is 124 lanes, measured in the pinned
 Linux release lane. Non-UNIX platforms require 267 core lanes; the six
 determinism lint lanes are UNIX-only. The non-UNIX installed set is 139
 (103 consumers and 36 host lanes).
@@ -215,7 +319,7 @@ The 2026-12-08 paired run predates the twenty-three core lanes added in Phases
 installed lanes; its recorded 149/120 counts remain that run's observation. The 2026-12-10 pair predates the Phase 25 owner-launch host lane
 and the Phase 26 diagnostics lanes; its recorded 172/129 counts remain that
 run's observation (102 consumer and 27 SDL3 host lanes). The exact current
-inventory is 273 required core lanes and 142
+inventory is 274 required core lanes and 144
 installed consumer and host lanes: 172 pre-Phase-26 core lanes plus 10 Phase 26
 core lanes plus 4 Phase 30 core lanes plus 4 Phase 38 core lanes
 (`tia_audio_model_freeze`, `tia_audio_model`, `tia_audio_model_controls`,
@@ -224,10 +328,10 @@ lanes plus 4 Phase 42 doc-gate core lanes plus 12 Phase 43 core lanes plus 1
 Phase 45 core lane plus 2 Phase 50 core lanes plus 5 Phase 52 core lanes plus 5
 Phase 54 core lanes plus 7 Phase 56 core lanes plus 5 Phase 57 core lanes plus 6
 Phase 58 core lanes plus 2 Phase 59 core lanes plus 2 Phase 60 core lanes plus 1
-Phase 61 core lane plus 2 Phase 62 core lanes plus 3 Phase 63 cartridge lanes plus 6 SuperChip guest/control lanes plus 7 Phase 64 E0 lanes plus 2 Phase 66 host parity lanes, 103
+Phase 61 core lane plus 2 Phase 62 core lanes plus 3 Phase 63 cartridge lanes plus 6 SuperChip guest/control lanes plus 7 Phase 64 E0 lanes plus 2 Phase 66 host parity lanes plus 1 release-control lane in the regular mode, 103
 installed consumer lanes, and 28 pre-Phase-26 SDL3 host lanes plus one
 Phase 26 host lane plus four Phase 42 host lanes plus one Phase 43 host lane plus
-five Phase 58 host lanes.
+five Phase 58 host lanes plus two Phase 67.1 host lanes.
 The `33ba3bf` pair is the v0.10 historical qualification: it recorded 220/220
 core lanes and 136/136 installed consumer and host lanes for the 220-lane
 inventory that predates the five Phase 52 core lanes. The v0.12 pair under "Current paired run" predates
@@ -812,8 +916,8 @@ combined consumer and host, then libretro.
 
 | Platform | Required totals |
 |---|---|
-| `UNIX` | `273/103/39/142/121` |
-| `non-UNIX` | `267/103/36/139/121` |
+| `UNIX` | `274/103/41/144/124` |
+| `non-UNIX` | `267/103/36/139/124` |
 
 ## Control matrix for banked cartridges, the F8 game and host selection
 
@@ -1157,7 +1261,7 @@ than a stored golden.
 | `libretro_video_frame_wrong_hash` | 31 | Named control: a single flipped pixel must be rejected as parity. Marker `LIBRETRO_VIDEO_FRAME_WRONG_HASH_PASS`. |
 | `libretro_video_rgb565` | 31 | An RGB565-only frontend refuses XRGB8888, receives the documented high-bit-truncation conversion at pitch 320, and every `uint16_t` pixel matches the live reference through the same formula with the five palette literals as a channel-order cross-check. Marker `LIBRETRO_VIDEO_RGB565_PASS requests=2 pitch=320`. |
 | `libretro_video_rgb565_wrong_truncation` | 31 | Named control: a red/blue-swapped conversion must disagree with the module frame. Marker `LIBRETRO_VIDEO_RGB565_WRONG_TRUNCATION_PASS`. |
-| `libretro_video_fallback` | 31 | The real module loads the authored never-VSYNC `frame-stall` guest and drives four bounded `retro_run` calls. The presentation's own no-sync refusal stops the first call, one zero-geometry NULL frame is submitted, no non-NULL frame is ever published, exactly one post-load bounded path-free diagnostic is emitted with numeric counters, and calls 2-4 return immediately while polling input once each. A second harness-authored guest qualifies VSYNC falls but never completes a frame; the adapter's own `native_boundaries - published_frames <= 1` stop (`reason=6`) fires on the second call, with no publication. Marker `LIBRETRO_VIDEO_FALLBACK_PASS chunk=18 clocks=73728 native_boundaries=0 published_frames=0 messages=1`. |
+| `libretro_video_fallback` | 31 | The real module loads the authored never-VSYNC `frame-stall` guest and drives five bounded `retro_run` calls. The first ends at the 353-chunk cap with a zero-geometry NULL frame, no audio and no diagnostic. The presentation's own startup no-sync refusal stops the second call, which submits one zero-geometry NULL frame; no non-NULL frame is ever published, exactly one post-load bounded path-free diagnostic is emitted with numeric counters, and calls 3-5 return immediately while polling input once each. A second harness-authored guest qualifies VSYNC falls but never completes a frame; the adapter stops it (`reason=6`) on the fourth call, with no publication: the first boundary only anchors and the next three publish nothing. Both guests are then restored once from their own state and run on without further restores: they still stop, the first with `reason=4` on its second call and the second with `reason=6` on its fourth, reporting `native_boundaries=4` counted from the restore. The second is also restored from a mid-line native state, which resets and re-feeds the presentation, with the same result. Marker `LIBRETRO_VIDEO_FALLBACK_PASS chunk=601 clocks=137028 native_boundaries=0 published_frames=0 messages=1`. |
 | `libretro_video_fallback_unbounded` | 31 | Named control: a harness-side model loop that ignores the consume refusal advances 1024 chunks and 4,194,304 color clocks, proving the real adapter's bound is load-bearing. A model that also stopped would fail with `LIBRETRO_HARNESS_MISMATCH`. Marker `LIBRETRO_VIDEO_FALLBACK_UNBOUNDED_PASS model_chunks=1024 model_clocks=4194304`. |
 
 The no-pacing proof is recorded inside the platform-independent
@@ -1178,10 +1282,24 @@ chunk (228 color clocks) moves the current refusal to chunk 321 after 72,960
 color clocks, the current outer cap to 352 chunks, and the unbounded model loop
 to 1024 chunks and 233,472 color clocks. The same Phase 31 lane then loads a
 harness-authored guest that qualifies VSYNC
-falls but never completes a 160x192 frame; the adapter's own difference check
-stops it on the second call with `reason=6` and `native_boundaries >
-published_frames + 1`, proving the documented invariant is enforced and not only
-observed at zero. The diagnostic carries the numeric `native_boundaries=` and
+falls but never completes a 160x192 frame; the adapter stops it on the fourth
+call with `reason=6`, `native_boundaries=4` and `published_frames=0`. The stop
+comes after more than two boundaries in a row that publish nothing, not
+counting the first after a reset, which only anchors, or the first after a
+restore, so one or two short frames do not stop a guest. A restore keeps the
+presentation and restarts the boundary counters and that count from it; if the
+presentation refuses the first chunk after the restore, it is reset once and fed
+the same samples again. Under continuous rewind the count restarts on every call, so this
+stop may not fire; each call stays bounded. The
+`libretro_restore_continuity` lane covers the restore and short-frame cases.
+Phase 67.1 also lengthens the no-sync bound before the first frame boundary, to
+600 lines NTSC and 632 PAL, and restarts it on restore; the bound after a
+boundary stays 320 and 352 lines. A never-VSYNC guest now ends its first call at
+the 353-chunk cap and is refused on chunk 601, after 137,028 color clocks, in its
+second. The unbounded model loop's 233,472 clocks still exceed that bound. The
+same lane runs authored NTSC and PAL guests whose first VSYNC comes on line 438
+and line 470: they publish from the third call on.
+The diagnostic carries the numeric `native_boundaries=` and
 `published_frames=` fields, contains no path separator, and never echoes a
 frontend-supplied `game.path`; the message baseline is captured after load so
 the load-time mapper warning is excluded. The release artifact keeps
@@ -1257,7 +1375,7 @@ stored golden.
 | `libretro_audio_frame_dropped_sample` | 32 | Named control: a chunk-boundary sample loss must be rejected. Marker `LIBRETRO_AUDIO_FRAME_DROPPED_SAMPLE_PASS`. |
 | `libretro_audio_frame_duplicated_sample` | 32 | Named control: a chunk-boundary sample repeat must be rejected. Marker `LIBRETRO_AUDIO_FRAME_DUPLICATED_SAMPLE_PASS`. |
 | `libretro_audio_frame_state_reset` | 32 | Named control: a per-call reset of the DC blocker and resampler state must be rejected. Marker `LIBRETRO_AUDIO_FRAME_STATE_RESET_PASS`. |
-| `libretro_audio_lifecycle` | 32 | A non-full reset, an unload and a reload each clear the presentation and accumulator state: the first post-reset and post-reload publishing batch equals a freshly created reference exactly. The authored `frame-stall` guest's stop call submits exactly one 801-frame all-zero batch and three later stopped calls submit none. Marker `LIBRETRO_AUDIO_LIFECYCLE_PASS`. |
+| `libretro_audio_lifecycle` | 32 | A non-full reset, an unload and a reload each clear the presentation and accumulator state: the first post-reset and post-reload publishing batch equals a freshly created reference exactly. The authored `frame-stall` guest's first call submits no audio batch; its second call stops and submits exactly one 801-frame all-zero batch, and three later stopped calls submit none. Marker `LIBRETRO_AUDIO_LIFECYCLE_PASS`. |
 | `libretro_audio_lifecycle_missing_stop_silence` | 32 | Named control: a stop with no silent batch must be rejected. Marker `LIBRETRO_AUDIO_LIFECYCLE_MISSING_STOP_SILENCE_PASS`. |
 | `libretro_audio_lifecycle_audio_after_stop` | 32 | Named control: a repeated silent batch on later stopped calls must be rejected. Marker `LIBRETRO_AUDIO_LIFECYCLE_AUDIO_AFTER_STOP_PASS`. |
 | `libretro_audio_lifecycle_null_callback` | 32 | A NULL `audio_batch_cb` is skipped without a crash, without a batch and without the single-sample fallback while video still publishes. Marker `LIBRETRO_AUDIO_LIFECYCLE_NULL_CALLBACK_PASS`. |
@@ -1715,7 +1833,7 @@ fail-closed lists were 201/201 core, 131/131 installed consumer and
 host, and 101/101 libretro. Phase 41 later raised the core list from 198 to 201
 and the libretro list from 99 to 101. The savestate PCM-vacuity control and
 the Phase 42 and Phase 43 lanes are later required lanes,
-so the libretro inventory was 112 at that point (the current inventory is 121).
+so the libretro inventory was 112 at that point (the current inventory is 124).
 
 | Lane | Kind | Registration and named control |
 |---|---|---|
@@ -1787,9 +1905,9 @@ Phase 42 replaces the hand-authored presentation palette with the documented
 before host conversion, declares the exact video rationals and exposes a
 presentation-only Palette core option. The Phase 42 additions are four core
 doc-gate lanes, four host lanes and three libretro lanes. The current inventory
-is 273 required core lanes, 142 installed consumer and host lanes (103
-installed consumer lanes and 39 SDL3 host lanes) and
-121 required libretro lanes. Each lane below is registered exactly once in the
+is 274 required core lanes, 144 installed consumer and host lanes (103
+installed consumer lanes and 41 SDL3 host lanes) and
+124 required libretro lanes. Each lane below is registered exactly once in the
 fail-closed inventory.
 
 | Lane | Kind | Registration and named control |
@@ -1812,7 +1930,7 @@ and three Phase 42 libretro lanes. They raise the required core inventory from
 installed consumer lanes and 33 SDL3 host lanes) and the required libretro
 inventory from 101 to 104. The savestate PCM-vacuity control is a later
 required lane, and Phase 43 adds three more,
-so the libretro inventory was 112 at that point (the current inventory is 121). Every Phase 42 lane is
+so the libretro inventory was 112 at that point (the current inventory is 124). Every Phase 42 lane is
 registered exactly once in the fail-closed inventory, and the canonical check
 rejects a missing, extra, duplicated, disabled, skipped or inverted lane.
 
@@ -1822,8 +1940,8 @@ Phase 43 adds twelve core lanes, one host lane and three libretro lanes. They
 raise the required core inventory from 205 to 217, the installed consumer and
 host inventory from 135 to 136 (102 consumer and 34 SDL3 host) and the required
 libretro inventory from 105 to 108. The current inventory is
-273 required core lanes, 142 installed consumer and host lanes and
-121 required libretro lanes. Each lane below is registered exactly once in the
+274 required core lanes, 144 installed consumer and host lanes and
+124 required libretro lanes. Each lane below is registered exactly once in the
 fail-closed inventory.
 
 | Lane | Kind | Registration and named control |
@@ -1863,8 +1981,8 @@ independent data with a static row-count assertion. The source reading is the
 authority and no row is copied from a run's self-report: the Plan 03 observe
 run was only a cross-check that flagged one authored value (latency-probe) for
 correction from the source before the first strict run. The current inventory
-is 273 required core lanes,
-142 installed consumer and host lanes and 121 required libretro lanes. The
+is 274 required core lanes,
+144 installed consumer and host lanes and 124 required libretro lanes. The
 Phase 45 lane is registered exactly once in the fail-closed inventory.
 
 | Lane | Kind | Registration and named control |
@@ -1874,7 +1992,7 @@ Phase 45 lane is registered exactly once in the fail-closed inventory.
 
 The sweep stage is check evidence, not a CTest lane, so it does not change the
 225/136/112 inventory arithmetic as it stood then (the current inventory is
-273/142/121). Its dedicated build keeps the harness out of
+274/144/124). Its dedicated build keeps the harness out of
 the SDL-free core build, and the core compile metadata is asserted harness-free.
 
 The arithmetic is one Phase 45 core lane, which raises the required core

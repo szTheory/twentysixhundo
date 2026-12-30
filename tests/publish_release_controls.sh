@@ -2,8 +2,11 @@
 # Offline controls: all Git transport is restricted to a disposable local remote.
 set -eu
 case "${1:-snapshot}" in snapshot|tag|workflow) ;; *) echo "unknown control group: $1" >&2; exit 2 ;; esac
-mkdir -p build/phase67-03
-python3 - "$PWD" "${1:-snapshot}" <<'PY'
+# One work directory per group, so groups that run at the same time cannot
+# remove each other's parent.
+work=build/phase67-03-${1:-snapshot}
+mkdir -p "$work"
+python3 - "$PWD" "${1:-snapshot}" "$work" <<'PY'
 import os
 import json
 import pathlib
@@ -15,15 +18,21 @@ import textwrap
 import hashlib
 import unittest
 
+work = sys.argv.pop()
 group = sys.argv.pop()
 root = pathlib.Path(sys.argv.pop())
+work = root / work
 git = shutil.which('git')
 url = 'https://github.com/szTheory/twentysixhundo.git'
-tag = 'v0.13.0-preview.3'
+tag = 'v0.13.0-preview.4'
+# A CI runner exports GITHUB_* and may export a token, and a Git hook exports
+# GIT_DIR. No fixture may inherit them; each test class sets what it needs.
+for name in [n for n in os.environ if n.startswith(('GITHUB_', 'GH_', 'GIT_'))]:
+    del os.environ[name]
 
 class SnapshotControls(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory(prefix='snapshot-', dir=root / 'build/phase67-03')
+        self.tmp = tempfile.TemporaryDirectory(prefix='snapshot-', dir=work)
         self.addCleanup(self.tmp.cleanup)
         self.dir = pathlib.Path(self.tmp.name)
         self.repo, self.remote, self.bin = (self.dir / n for n in ('repo', 'remote.git', 'bin'))
@@ -160,6 +169,40 @@ class SnapshotControls(unittest.TestCase):
         self.run_git('remote', 'set-url', '--delete', '--push', 'public', 'https://invalid.example/repo')
         self.refusal('--release-snapshot', 'v0.14.0', self.head)
 
+    def refused_release(self, diagnostic):
+        before = self.refs()
+        result = self.invoke('--release-snapshot', tag, self.head)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn(diagnostic, result.stderr)
+        self.assertEqual(self.refs(), before)
+        self.assertFalse((self.dir / 'push.log').exists())
+
+    # Each destination below would be published to without its guard.
+    def test_release_accepts_only_public_main(self):
+        self.run_git('remote', 'add', 'mirror', self.remote.as_uri())
+        self.run_git('push', 'public', 'HEAD:refs/heads/side')
+        for name, value in (('TWX_PUBLIC_REMOTE', 'mirror'), ('TWX_PUBLIC_BRANCH', 'side')):
+            self.env[name] = value
+            self.refused_release('release requires public main')
+            del self.env[name]
+
+    def test_other_configured_or_effective_destinations_refuse(self):
+        other = 'https://github.com/someone/else.git'
+        rewrite = 'url.' + self.remote.as_uri() + '.insteadOf'
+        # Another configured repository, rewritten to the same local remote.
+        self.run_git('config', '--global', '--add', rewrite, other)
+        self.run_git('remote', 'set-url', 'public', other)
+        self.refused_release('unexpected remote URL')
+        self.run_git('remote', 'set-url', 'public', url)
+        # A local destination while other transports are allowed.
+        self.env['GIT_ALLOW_PROTOCOL'] = 'file:https'
+        self.refused_release('local transport must be isolated')
+        self.env['GIT_ALLOW_PROTOCOL'] = 'file'
+        # The configured URL rewritten to something else, here a plain path.
+        self.run_git('config', '--global', '--unset-all', rewrite)
+        self.run_git('config', '--global', 'url.' + str(self.remote) + '.insteadOf', url)
+        self.refused_release('unexpected effective destination')
+
 class TagControls(SnapshotControls):
     def setUp(self):
         super().setUp()
@@ -181,10 +224,11 @@ class TagControls(SnapshotControls):
         self.env['GH_JOBS_RESPONSE'] = json.dumps(self.jobs)
         return self.invoke('--release-tag', tag, self.head, self.snapshot, '12345')
 
-    def tag_refusal(self):
+    def tag_refusal(self, diagnostic=''):
         refs, pushes = self.refs(), (self.dir / 'push.log').read_text()
         result = self.tag_call()
         self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn(diagnostic, result.stderr)
         self.assertEqual(self.refs(), refs)
         self.assertEqual((self.dir / 'push.log').read_text(), pushes)
 
@@ -208,11 +252,29 @@ class TagControls(SnapshotControls):
         for key, value in [('head_sha', self.head), ('status', 'queued'), ('conclusion', 'skipped'), ('run_attempt', 2)]:
             saved = job[key]; job[key] = value
             self.tag_refusal(); job[key] = saved
-        job['steps'][0]['conclusion'] = 'skipped'; self.tag_refusal()
-        job['steps'][0]['conclusion'] = 'success'
+        for step in job['steps']:
+            step['conclusion'] = 'skipped'; self.tag_refusal()
+            step['conclusion'] = 'success'
         self.jobs[0]['total_count'] = 2; self.tag_refusal()
         self.jobs[0]['total_count'] = 1
         self.jobs.append(self.jobs[0]); self.tag_refusal()
+
+    def test_snapshot_with_another_tree_refuses(self):
+        # Public main moves to a commit with a different tree and green CI.
+        other = self.run_git('commit-tree', 'HEAD:scripts', '-p', self.snapshot, '-m', 'other tree').stdout.strip()
+        self.run_git('push', 'public', other + ':refs/heads/main')
+        self.snapshot = self.run_data['head_sha'] = self.jobs[0]['jobs'][0]['head_sha'] = other
+        self.tag_refusal('snapshot tree differs from qualified tree')
+
+    def test_remote_tag_moved_by_the_push_is_not_a_release(self):
+        # The remote accepts the push, then points the tag somewhere else.
+        hook = self.remote / 'hooks' / 'post-receive'
+        hook.parent.mkdir(exist_ok=True)
+        hook.write_text('#!/bin/sh\nexec ' + git + ' update-ref refs/tags/' + tag + ' ' + self.head + '\n')
+        hook.chmod(0o755)
+        result = self.tag_call()
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn('remote peeled tag differs from snapshot', result.stderr)
 
     def test_changed_main_or_new_tag_refuses(self):
         self.run_git('--git-dir', str(self.remote), 'update-ref', 'refs/heads/main', self.head)
@@ -255,7 +317,7 @@ class WorkflowControls(unittest.TestCase):
         self.assertNotIn('gh release upload', publish, 'existing releases must be refused before mutation')
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory(prefix='workflow-', dir=root / 'build/phase67-03')
+        self.tmp = tempfile.TemporaryDirectory(prefix='workflow-', dir=work)
         self.addCleanup(self.tmp.cleanup)
         self.dir = pathlib.Path(self.tmp.name)
         for name in ('scripts', 'docs/releases', 'dist', 'bin'):
@@ -384,6 +446,91 @@ class WorkflowControls(unittest.TestCase):
         self.env['GH_INSTALL_STATUS'] = '1'
         self.assertNotEqual(probe('--assert-read-only-workflow').returncode, 0)
 
+    # The refusal cases below each start from answers the guard accepts and
+    # change one thing, then require the refusal that names it.
+    def probe(self, *args):
+        return subprocess.run(['sh', 'scripts/publish-release.sh', *args], cwd=self.dir,
+                              env=self.env, capture_output=True, text=True)
+
+    def answers(self, repo, entry):
+        self.env['GH_REPO_RESPONSE'] = json.dumps(repo)
+        self.env['GH_INSTALL_RESPONSE'] = json.dumps([dict(total_count=1, repositories=[entry])])
+
+    def accepted(self, *args):
+        result = self.probe(*args)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def refused(self, diagnostic, *args):
+        result = self.probe(*args)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn(diagnostic, result.stderr)
+
+    def test_read_only_proof_refuses_any_write_evidence(self):
+        self.env['GITHUB_JOB'] = 'build-host'
+        bare = dict(full_name='szTheory/twentysixhundo', private=False)
+        self.answers(bare, bare)
+        self.accepted('--assert-read-only-workflow')
+        for extra in (dict(permissions=dict(push=True)), dict(allow_merge_commit=True),
+                      dict(allow_squash_merge=True), dict(allow_rebase_merge=True)):
+            self.answers(dict(bare, **extra), bare)
+            self.refused('read-only repository evidence', '--assert-read-only-workflow')
+        self.answers(bare, dict(bare, permissions=dict(push=True)))
+        self.refused('read-only installation evidence', '--assert-read-only-workflow')
+        for repo in (dict(bare, full_name='fork/twentysixhundo'), dict(bare, private=True)):
+            self.answers(repo, bare)
+            self.refused('read-only repository evidence', '--assert-read-only-workflow')
+
+    def test_installation_entry_must_be_this_public_repository(self):
+        bare = dict(full_name='szTheory/twentysixhundo', private=False)
+        merge = dict(bare, allow_merge_commit=True, allow_squash_merge=True, allow_rebase_merge=True)
+        for job, mode, repo, diagnostic in (
+                ('build-host', '--assert-read-only-workflow', bare, 'read-only installation evidence'),
+                ('publish', '--assert-workflow-access', merge, 'installation repository evidence')):
+            self.env['GITHUB_JOB'] = job
+            self.answers(repo, bare)
+            self.accepted(mode)
+            for entry in (dict(bare, full_name='fork/twentysixhundo'), dict(bare, private=True)):
+                self.answers(repo, entry)
+                self.refused(diagnostic, mode)
+
+    def test_release_check_without_push_permission_needs_the_publish_context(self):
+        bare = dict(full_name='szTheory/twentysixhundo', private=False)
+        merge = dict(bare, allow_merge_commit=True, allow_squash_merge=True, allow_rebase_merge=True)
+        self.answers(merge, bare)
+        self.accepted('--assert-release-absent', tag)
+        for name, value, diagnostic in (
+                ('GITHUB_REPOSITORY', 'fork/twentysixhundo', 'repository access evidence is insufficient'),
+                ('GITHUB_EVENT_NAME', 'workflow_dispatch', 'repository access evidence is insufficient'),
+                ('GITHUB_JOB', 'build-host', 'workflow access context is invalid'),
+                ('GITHUB_REF', 'refs/heads/main', 'workflow ref is invalid')):
+            saved = self.env[name]
+            self.env[name] = value
+            self.refused(diagnostic, '--assert-release-absent', tag)
+            self.env[name] = saved
+
+    def test_disabled_or_late_main_ci_check_is_rejected(self):
+        workflow = (root / '.github/workflows/release-linux.yml').read_text()
+        line = '          sh scripts/publish-release.sh --assert-main-ci "$GITHUB_SHA"\n'
+        last = '            --prerelease\n'
+        self.assertEqual(workflow.count(line), 1)
+        self.assertEqual(workflow.count(last), 1)
+
+        def contract(text):
+            (self.dir / 'mutated.yml').write_text(text)
+            return subprocess.run(['sh', str(root / 'tests/libretro/release_workflow_contract.sh'),
+                                   str(self.dir / 'mutated.yml')], env=self.env, capture_output=True, text=True)
+
+        result = contract(workflow)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for name, mutated in (
+                ('commented', workflow.replace(line, line.replace('sh ', '# sh ', 1))),
+                ('suffixed', workflow.replace(line, line.rstrip('\n') + ' || true\n')),
+                ('after the create', workflow.replace(line, '').replace(last, last + line))):
+            self.assertNotEqual(mutated, workflow, name)
+            result = contract(mutated)
+            self.assertNotEqual(result.returncode, 0, name)
+            self.assertIn('publish job lacks exact-main CI verification', result.stderr, name)
+
     def test_publish_with_scoped_installation_evidence(self):
         self.env['GH_REPO_RESPONSE'] = json.dumps(dict(full_name='szTheory/twentysixhundo', private=False, allow_merge_commit=True, allow_squash_merge=False, allow_rebase_merge=False))
         self.env['GH_INSTALL_RESPONSE'] = json.dumps([dict(total_count=1, repositories=[dict(full_name='szTheory/twentysixhundo', private=False)])])
@@ -474,4 +621,4 @@ if not result.wasSuccessful():
 print({'snapshot': 'RELEASE_SNAPSHOT_CONTROLS_PASS', 'tag': 'RELEASE_TAG_CONTROLS_PASS',
        'workflow': 'RELEASE_CREATE_CONTROLS_PASS'}[group])
 PY
-rmdir build/phase67-03 2>/dev/null || :
+rmdir "$work" 2>/dev/null || :

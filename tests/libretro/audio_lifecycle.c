@@ -19,7 +19,8 @@
  *
  * The stop phase uses the authored "frame-stall" guest (a guest that consumes
  * clocks but never writes VSYNC), which drives the adapter into its bounded
- * stop state. Two named controls make the stop-silence requirement observable:
+ * stop state on the second call: the first ends at the chunk cap inside the
+ * presentation's startup bound and submits no audio. Two named controls make the stop-silence requirement observable:
  * "missing-stop-silence" rejects a model that omits the one silence batch and
  * "audio-after-stop" rejects a model that repeats it on the later stopped
  * calls. */
@@ -40,9 +41,9 @@
 #define TWX_CHUNK TWX_LIBRETRO_CHUNK
 #define TWX_MAX_CHUNKS TWX_LIBRETRO_MAX_CHUNKS
 
-/* A call publishes at most one frame and a non-publishing span is bounded by
- * the presentation's 72,960-clock refusal, so 1024 mono int16 samples (the
- * adapter's own accumulator capacity) always cover one reference call. */
+/* A call publishes at most one frame and consumes at most 353 chunks, so 1,152
+ * mono int16 samples (the adapter's own accumulator capacity) always cover one
+ * reference call. */
 #define TWX_LIFECYCLE_CALL_FRAMES TWX_LIBRETRO_AUDIO_CAPACITY
 
 /* Generous call cap: the initial phase drives two publications and each
@@ -266,16 +267,36 @@ typedef struct twx_lifecycle_capture {
     bool stop_all_zero;
 } twx_lifecycle_capture;
 
-/* Drive the stop transition and three later stopped calls. The stopping call
- * submits exactly one 801-frame all-zero batch; every later call submits no
- * audio batch and no single-sample sample. */
+/* The first call of a never-VSYNC guest: inside the startup bound, so it
+ * neither stops nor submits audio. */
+static void run_startup_call(twx_harness_lib *api)
+{
+    const unsigned before_batch = twx_harness_rec.audio_batch_calls;
+    const unsigned before_audio = twx_harness_rec.audio_calls;
+    const unsigned before_message = twx_harness_rec.message_count;
+
+    api->run();
+    twx_harness_require(twx_harness_rec.audio_batch_calls == before_batch,
+        "the startup call submitted an audio batch");
+    twx_harness_require(twx_harness_rec.audio_calls == before_audio,
+        "the startup call used the single-sample audio callback");
+    twx_harness_require(twx_harness_rec.message_count == before_message,
+        "the never-VSYNC guest stopped in its first call");
+}
+
+/* Drive the startup call, the stop transition and three later stopped calls. The
+ * stopping call submits exactly one 801-frame all-zero batch; every later call
+ * submits no audio batch and no single-sample sample. */
 static void run_stop_phase(twx_harness_lib *api, twx_lifecycle_capture *cap)
 {
-    unsigned before_batch = twx_harness_rec.audio_batch_calls;
-    unsigned before_audio = twx_harness_rec.audio_calls;
+    unsigned before_batch;
+    unsigned before_audio;
     unsigned call;
     size_t i;
 
+    run_startup_call(api);
+    before_batch = twx_harness_rec.audio_batch_calls;
+    before_audio = twx_harness_rec.audio_calls;
     api->run();
     cap->stop_batch_delta =
         twx_harness_rec.audio_batch_calls - before_batch;
@@ -428,8 +449,8 @@ static int run_lane(const char *path, twx_lifecycle_capture *cap,
     reference_destroy(&ref);
 
     /* Stop phase: a guest that never asserts VSYNC drives the adapter into its
-     * bounded stop, which submits exactly one 801-frame all-zero batch and then
-     * no audio. */
+     * bounded stop on its second call, which submits exactly one 801-frame
+     * all-zero batch and then no audio. */
     twx_harness_phase = TWX_PHASE_UNLOADING;
     api.unload_game();
     memset(&game, 0, sizeof game);
@@ -604,6 +625,7 @@ static int run_pal_stop_silence_lane(const char *path)
     twx_harness_require(api.load_game(&game),
         "frame-stall PAL content load was refused");
 
+    run_startup_call(&api);
     before_batch = twx_harness_rec.audio_batch_calls;
     before_audio = twx_harness_rec.audio_calls;
     api.run();
