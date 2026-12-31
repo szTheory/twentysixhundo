@@ -191,9 +191,9 @@ publication is asserted.
 
 ## Preview.4 paired qualification (2026-12-30)
 
-The reviewed base `50f32eeff1622929a60781b50046c3fd5215aac3`, run token
-`dcde542030a39ecf8bdd8f42` and ordered 368-file manifest SHA-256
-`ad7ef3585c5ed8f4e7af7d646ab9d5f3c42b0fadee4500ebb60bb80f22f0e9d5`
+The reviewed base `44044b71bd56249c72d0a1ff06e31ef0a95da939`, run token
+`c373fd91813416d302a10310` and ordered 368-file manifest SHA-256
+`3a5a218c510b1f012aeda13a3f6723749ba187c404f24da3b7c47eebb874a493`
 identify both passing modes. On Darwin arm64 with dummy video and audio, each
 passed 144 installed lanes (103 consumer and 41 SDL3 host) with no skips or
 sanitizer findings. See

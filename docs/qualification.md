@@ -139,28 +139,33 @@ missed, so before re-running any publish job an operator runs
 
 ## Preview.4 local qualification (2026-12-30)
 
-Reviewed base `50f32eeff1622929a60781b50046c3fd5215aac3`, token `dcde542030a39ecf8bdd8f42` and ordered 368-file manifest SHA-256
-`ad7ef3585c5ed8f4e7af7d646ab9d5f3c42b0fadee4500ebb60bb80f22f0e9d5`
+Reviewed base `44044b71bd56249c72d0a1ff06e31ef0a95da939`, token `c373fd91813416d302a10310` and ordered 368-file manifest SHA-256
+`3a5a218c510b1f012aeda13a3f6723749ba187c404f24da3b7c47eebb874a493`
 identify both passing modes. Manifest bytes matched the reviewed Git blobs and
 working tree. Darwin arm64 with SDL dummy drivers passed 274 core and 144
 installed lanes (103 consumer and 41 SDL3 host) regular, and 273 core and 144
 installed lanes under ASan+UBSan, with no skips or sanitizer findings.
 
-The pair took 238 s, inside the 180 s regular and 240 s sanitized bounds. From
-log times, the sanitized mode took about 151 s. Core and installed CTest took
-36.50 and 15.84 s regular, 50.40 and 41.47 s sanitized. Load was about 8 to 11.
+The pair took 219 s, inside the 180 s regular and 240 s sanitized bounds. From
+log times, the sanitized mode took about 137 s. Core and installed CTest took
+34.03 and 15.84 s regular, 47.00 and 37.21 s sanitized. Load was about 7 to 12.
 Earlier runs on the same day at load near 100 failed one 2 s control in
 `installed_game2048_play_controls`; no limit was changed.
 
 The pinned libretro driver passed 129 release and 112 sanitized tests with 124
 inventory names per mode, including the restore-continuity, board-state and
 skipped-restore lanes. The release-only packaging receipt staged
-`v0.13.0-preview.4`; the live version was `0.13.0`. CTest took 73.84 s release
-and 168.74 s sanitized; the driver took 474 s. The image ID was
+`v0.13.0-preview.4`; the live version was `0.13.0`. CTest took 88.83 s release
+and 222.90 s sanitized; the driver took 634 s. The image ID was
 `sha256:ca69ab0b67f53a18b43c0bdda3b5a49c23bb1a6a46de8c77b060dec21b6b678d`.
 Linux x86_64 ran under emulation on arm64, not as native performance evidence.
 Physical-console accuracy and compatibility rates are not established;
 LADDER-03 remains owner-held. No publication result is asserted here.
+
+An earlier qualified tree of this preview passed Linux CI but failed the macOS
+platform check: jq 1.8 bound two filters in the publisher differently and the
+publisher refused good CI evidence. It was not tagged. This record covers the
+corrected tree; the publisher controls pass with jq 1.7.1 and 1.8.1.
 
 ## v0.13.0-preview.3 release (2026-12-28)
 

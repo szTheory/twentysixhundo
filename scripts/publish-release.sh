@@ -142,7 +142,7 @@ assert_ci_success() {
     printf '%s\n' "$jobs" | jq -se --arg sha "$snapshot" --argjson attempt "$attempt" '
       length == 1 and (.[0] | type == "array" and length > 0 and
         all(.[]; type == "object" and (.total_count | type == "number" and . >= 0 and floor == .) and (.jobs | type == "array")) and
-        (.[0].total_count) as $total |
+        ((.[0].total_count) as $total |
         all(.[]; .total_count == $total) and
         ([.[].jobs[]] | length == $total and length == 1 and
           all(.[]; type == "object" and (.id | type == "number" and . > 0) and (.name | type == "string" and length > 0)) and
@@ -151,7 +151,7 @@ assert_ci_success() {
             (.[0] | .head_sha == $sha and .run_attempt == $attempt and .status == "completed" and .conclusion == "success" and
               (.steps | type == "array" and
                 ([.[] | select(.name == "Canonical check (core + installed host)")] | length == 1 and .[0].status == "completed" and .[0].conclusion == "success") and
-                ([.[] | select(.name == "Libretro release lanes")] | length == 1 and .[0].status == "completed" and .[0].conclusion == "success"))))))' >/dev/null || fail 'CI job evidence is malformed or unsuccessful'
+                ([.[] | select(.name == "Libretro release lanes")] | length == 1 and .[0].status == "completed" and .[0].conclusion == "success")))))))' >/dev/null || fail 'CI job evidence is malformed or unsuccessful'
 }
 
 assert_main_ref() {
@@ -167,10 +167,10 @@ if [ "$mode" = --assert-main-ci ]; then
     run_id=$(printf '%s\n' "$runs" | jq -ser --arg sha "$snapshot" '
       if length == 1 and (.[0] | type == "array" and length > 0 and
         all(.[]; type == "object" and (.total_count | type == "number" and . >= 0 and floor == .) and (.workflow_runs | type == "array")) and
-        (.[0].total_count) as $total | all(.[]; .total_count == $total) and
+        ((.[0].total_count) as $total | all(.[]; .total_count == $total) and
         ([.[].workflow_runs[]] | length == $total and all(.[]; type == "object" and (.id | type == "number" and . > 0) and (.head_sha | type == "string") and (.event | type == "string") and (.head_branch | type == "string")) and
           ([.[].id] | length == (unique | length)) and
-          ([.[] | select(.head_sha == $sha and .event == "push" and .head_branch == "main")] | length == 1)))
+          ([.[] | select(.head_sha == $sha and .event == "push" and .head_branch == "main")] | length == 1))))
       then [.[0][].workflow_runs[] | select(.head_sha == $sha and .event == "push" and .head_branch == "main")][0].id else empty end') || fail 'CI inventory is malformed or ambiguous'
     case "$run_id" in ''|0*|*[!0-9]*) fail 'CI inventory is malformed or ambiguous' ;; esac
     [ "${#run_id}" -le 15 ] || fail 'invalid run ID'
